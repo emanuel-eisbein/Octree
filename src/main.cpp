@@ -7,7 +7,6 @@ using namespace Gui;
 
 int main(int argc, char* argv[])
 {
-    // make x11
     qputenv("QT_QPA_PLATFORM", "xcb");
 
     QApplication app(argc, argv);

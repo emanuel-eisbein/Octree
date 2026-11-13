@@ -1,6 +1,8 @@
 #pragma once
 
-//#include <QVulkanInstance>
+#include <vulkan/vulkan.h>
+
+
 class QVulkanInstance;
 
 namespace Gpu {
@@ -23,10 +25,12 @@ class VulkanEngin
         void initVulkan();
         void cleanup();
         void createInstance();
+        void pickPhysicalDevice();
         //--------------------------------------------------------------------------------------------------------------
 
 
         QVulkanInstance* mInstance{nullptr};
+        VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
         //--------------------------------------------------------------------------------------------------------------
 
 };
