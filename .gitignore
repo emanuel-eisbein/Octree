@@ -1,4 +1,4 @@
-build/
-cmake-build-*/
-.vscode/
-.idea/
+/build/
+/cmake-build-*/
+/.vscode/
+/.idea/

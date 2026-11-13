@@ -1,6 +1,4 @@
 #include <QApplication>
-#include <QVulkanWindow>
-#include <QVulkanInstance>
 
 #include "Gui/MainWindow.h"
 #include "Gpu/VulkanEngin.h"
