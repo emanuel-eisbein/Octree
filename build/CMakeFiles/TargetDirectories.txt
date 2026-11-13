@@ -1,0 +1,5 @@
+/srv/Programmierung/vulkan/build/CMakeFiles/VulkanQt.dir
+/srv/Programmierung/vulkan/build/CMakeFiles/edit_cache.dir
+/srv/Programmierung/vulkan/build/CMakeFiles/rebuild_cache.dir
+/srv/Programmierung/vulkan/build/CMakeFiles/VulkanQt_autogen_timestamp_deps.dir
+/srv/Programmierung/vulkan/build/CMakeFiles/VulkanQt_autogen.dir

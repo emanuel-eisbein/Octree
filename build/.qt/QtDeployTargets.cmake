@@ -1,0 +1,2 @@
+set(__QT_DEPLOY_TARGET_VulkanQt_FILE /srv/Programmierung/vulkan/build/VulkanQt)
+set(__QT_DEPLOY_TARGET_VulkanQt_TYPE EXECUTABLE)

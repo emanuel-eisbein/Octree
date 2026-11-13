@@ -1,0 +1,27 @@
+# ninja log v6
+253	1472	1794588058207918285	CMakeFiles/VulkanQt.dir/src/Gui/MainWindow.cpp.o	f860336edbb4169e
+253	1384	1794588058207918285	CMakeFiles/VulkanQt.dir/src/Gpu/VulkanEngin.cpp.o	90749aa5926efcdf
+253	1448	1794588058207918285	CMakeFiles/VulkanQt.dir/src/Gui/GpuView/GpuView.cpp.o	39e8e4b7f9347971
+253	1353	1794588058207918285	CMakeFiles/VulkanQt.dir/VulkanQt_autogen/mocs_compilation.cpp.o	e950a9b939244b19
+1129	1257	1794590566483903205	VulkanQt	1f9d142d2fca5923
+253	1373	1794588058207918285	CMakeFiles/VulkanQt.dir/src/Gui/SidePanel/SidePanel.cpp.o	b792cec0ee57808a
+2	19	1794590565355903212	/srv/Programmierung/vulkan/build/VulkanQt_autogen/mocs_compilation.cpp	4c881acefce372d7
+2	19	1794590565355903212	/srv/Programmierung/vulkan/build/VulkanQt_autogen/timestamp	4c881acefce372d7
+2	19	1794590565355903212	VulkanQt_autogen/mocs_compilation.cpp	4c881acefce372d7
+1	111	1794590711999902330	build.ninja	da2078471c36823a
+19	1129	1794590565371903212	CMakeFiles/VulkanQt.dir/src/main.cpp.o	d3845b90e6c5dc39
+2	19	1794590565355903212	VulkanQt_autogen/timestamp	4c881acefce372d7
+1	115	1794590711999902330	build.ninja	da2078471c36823a
+1	23	1794590712007902330	VulkanQt_autogen/timestamp	4c881acefce372d7
+1	23	1794590712007902330	VulkanQt_autogen/mocs_compilation.cpp	4c881acefce372d7
+1	23	1794590712007902330	/srv/Programmierung/vulkan/build/VulkanQt_autogen/timestamp	4c881acefce372d7
+1	23	1794590712007902330	/srv/Programmierung/vulkan/build/VulkanQt_autogen/mocs_compilation.cpp	4c881acefce372d7
+23	1132	1794590712027902330	CMakeFiles/VulkanQt.dir/src/main.cpp.o	d3845b90e6c5dc39
+1132	1260	1794590713139902323	VulkanQt	1f9d142d2fca5923
+2	25	1794591039883900359	VulkanQt_autogen/timestamp	4c881acefce372d7
+2	25	1794591039883900359	VulkanQt_autogen/mocs_compilation.cpp	4c881acefce372d7
+2	25	1794591039883900359	/srv/Programmierung/vulkan/build/VulkanQt_autogen/timestamp	4c881acefce372d7
+2	25	1794591039883900359	/srv/Programmierung/vulkan/build/VulkanQt_autogen/mocs_compilation.cpp	4c881acefce372d7
+25	1075	1794591039907900359	CMakeFiles/VulkanQt.dir/src/Gpu/VulkanEngin.cpp.o	90749aa5926efcdf
+25	1159	1794591039907900359	CMakeFiles/VulkanQt.dir/src/main.cpp.o	d3845b90e6c5dc39
+1159	1287	1794591041043900352	VulkanQt	1f9d142d2fca5923
