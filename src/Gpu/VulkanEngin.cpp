@@ -30,9 +30,6 @@ void VulkanEngin::initVulkan()
 
 void VulkanEngin::cleanup()
 {
-    qDebug() << "VulkanEngin::cleanup()";
-    //mInstance->destroy();
-
     delete mInstance;
     mInstance = nullptr;
 }
