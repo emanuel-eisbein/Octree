@@ -43,5 +43,8 @@ Mintgrünes/smaragdgrünes Schachbrett auf `#292A30`. Beim Resize wird die
 Swapchain von `QVulkanWindow` neu aufgebaut; Viewport und Scissor sind
 dynamisch, deshalb bleibt das Bild ohne Artefakte.
 
+Vertex-Daten werden beim Start über einen Staging-Buffer in device-lokalen
+Speicher (VRAM) kopiert; die Textur macht das in `createTexture()` genauso.
+
 Läuft der Validation Layer (sofern installiert), sollte die Konsole leer
 bleiben. Typische Fehler und ihre Ursachen stehen im Anhang des Tutorials.

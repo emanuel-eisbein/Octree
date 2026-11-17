@@ -34,6 +34,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
                           VkMemoryPropertyFlags memoryProperties, Buffer* out,
                           const void* data = nullptr, VkDeviceSize dataSize = 0);
+        void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
         void destroyBuffer(Buffer* buffer);
         void transitionImageLayout(VkCommandBuffer commandBuffer, VkImage image,
                                    VkImageLayout oldLayout, VkImageLayout newLayout);

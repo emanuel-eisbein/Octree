@@ -144,10 +144,68 @@ void VulkanRenderer::startNextFrame()
 
 void VulkanRenderer::createVertexBuffer()
 {
-    m_vertexBuffer = {};
-    createBuffer(sizeof(kQuad), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+    // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
+    Buffer staging;
+    createBuffer(sizeof(kQuad), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                 &m_vertexBuffer, kQuad, sizeof(kQuad));
+                 &staging, kQuad, sizeof(kQuad));
+
+    // 2. Ziel: schneller Device-Speicher (VRAM).
+    m_vertexBuffer = {};
+    createBuffer(sizeof(kQuad),
+                 VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &m_vertexBuffer);
+
+    // 3. Kopieren und Staging wieder freigeben.
+    copyBuffer(staging.buffer, m_vertexBuffer.buffer, sizeof(kQuad));
+    destroyBuffer(&staging);
+}
+
+void VulkanRenderer::copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size)
+{
+    VkCommandBufferAllocateInfo allocInfo = {};
+    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool = m_window->graphicsCommandPool();
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = 1;
+
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    m_deviceFunctions->vkAllocateCommandBuffers(m_device, &allocInfo, &commandBuffer);
+
+    VkCommandBufferBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    m_deviceFunctions->vkBeginCommandBuffer(commandBuffer, &beginInfo);
+
+    VkBufferCopy region = {};
+    region.size = size;
+    m_deviceFunctions->vkCmdCopyBuffer(commandBuffer, source, destination, 1, &region);
+
+    // Kopie -> Vertex-Fetch: Verfügbarkeit + Sichtbarkeit sicherstellen.
+    VkBufferMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = destination;
+    barrier.offset = 0;
+    barrier.size = size;
+    m_deviceFunctions->vkCmdPipelineBarrier(commandBuffer,
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+                                            0, 0, nullptr, 1, &barrier, 0, nullptr);
+
+    m_deviceFunctions->vkEndCommandBuffer(commandBuffer);
+
+    VkSubmitInfo submitInfo = {};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &commandBuffer;
+    m_deviceFunctions->vkQueueSubmit(m_window->graphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE);
+    m_deviceFunctions->vkQueueWaitIdle(m_window->graphicsQueue());
+
+    m_deviceFunctions->vkFreeCommandBuffers(m_device, m_window->graphicsCommandPool(), 1, &commandBuffer);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

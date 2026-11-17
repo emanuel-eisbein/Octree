@@ -515,6 +515,72 @@ hell heraus. Clear-Werte sind ebenfalls linear.
 
 ### Speichertypen richtig auswählen
 
+Vulkan kennt zwei Ebenen: **Heaps** (der tatsächliche physische Speicher,
+z. B. VRAM oder ein Host-Heap über PCIe) und **Speichertypen** innerhalb dieser
+Heaps. Jeder Typ trägt Flags, die sagen, wer darauf zugreifen darf und wie
+schnell das ist. `vkGetBufferMemoryRequirements()` liefert in `typeBits`, welche
+Typen für eine konkrete Ressource überhaupt zulässig sind – daraus wählt man
+den passenden aus.
+
+#### Die Flags im Überblick
+
+| Flag | Bedeutung | Typischer Einsatz |
+| --- | --- | --- |
+| `DEVICE_LOCAL_BIT` | liegt auf der GPU (VRAM), schnellste Anbindung für die GPU; ob die CPU mappen darf, sagt `HOST_VISIBLE` | Texturen, Vertex-/Index-/Uniform-Buffer, die die GPU liest |
+| `HOST_VISIBLE_BIT` | CPU darf den Speicher mappen (`vkMapMemory`) | Upload, Readback, Daten, die pro Frame von der CPU kommen |
+| `HOST_COHERENT_BIT` | CPU-Schreiben sind ohne `vkFlushMappedMemoryRanges()` für die GPU sichtbar | fast immer zusammen mit `HOST_VISIBLE` |
+| `HOST_CACHED_BIT` | CPU liest über den Cache (schnell); Schreiben brauchen ggf. einen Flush | Readback von Ergebnissen |
+| `LAZILY_ALLOCATED_BIT` | Speicher wird erst bei Bedarf belegt (mobile/tiled) | auf dem Desktop selten |
+| `PROTECTED_BIT` | geschützter Inhalt (DRM/Video) | Spezialfall |
+| `DEVICE_COHERENT_BIT_AMD` | Herstellerspezifisch: GPU-kohärent | nur mit aktiviertem Feature zulässig – für uns tabu |
+| `DEVICE_UNCACHED_BIT_AMD` | Herstellerspezifisch: ungecachter Zugriff | Spezialfall |
+
+Die drei wichtigen Kombinationen:
+
+| Ziel | Flags |
+| --- | --- |
+| **Schnell, nur GPU** | `DEVICE_LOCAL_BIT` (ohne `HOST_VISIBLE_BIT`) |
+| **Upload/Staging** | `HOST_VISIBLE_BIT \| HOST_COHERENT_BIT` |
+| **Readback** | `HOST_VISIBLE_BIT \| HOST_CACHED_BIT` (+ Flush/Invalidate) |
+
+Auf integrierten GPUs (und mit Resizable BAR) kann derselbe Typ **beides**
+sein: `DEVICE_LOCAL | HOST_VISIBLE`. Dann darf man direkt schreiben, ohne
+Staging – auf einer diskreten Karte ist der host-sichtbare Heap dagegen über
+PCIe angebunden und deutlich langsamer als VRAM.
+
+Die Indizes sind treiberabhängig. Weder „Typ 0 ist VRAM” noch „Typ 10 ist
+host-visible” sind garantiert – deshalb prüft man Flags, nicht Nummern. Zum
+Nachsehen eignet sich `vulkaninfo` (Abschnitt „Memory Heaps/Types”) oder eine
+kurze Debug-Ausgabe (Include: `<QDebug>`):
+
+```cpp
+for (uint32_t i = 0; i < m_memoryProperties.memoryTypeCount; ++i)
+{
+    const VkMemoryType& type = m_memoryProperties.memoryTypes[i];
+    const VkMemoryHeap& heap = m_memoryProperties.memoryHeaps[type.heapIndex];
+    qDebug("Typ %2u: flags=0x%03x heap=%u (%s, %llu MiB)", i, type.propertyFlags,
+           type.heapIndex,
+           (heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) ? "device-local" : "host",
+           static_cast<unsigned long long>(heap.size / (1024 * 1024)));
+}
+```
+
+Auf einer AMD RX 6900 XT (RADV) sieht die Ausgabe auszugsweise so aus
+(Indizes sind treiberabhängig!):
+
+```
+Typ  0: flags=0x001 heap=0 (device-local, 16128 MiB)   -> reines VRAM, schnell
+Typ  2: flags=0x006 heap=1 (host,         32063 MiB)   -> HOST_VISIBLE|HOST_COHERENT: Staging
+Typ 10: flags=0x0ce heap=1 (host,         32063 MiB)   -> zusätzlich DEVICE_COHERENT_AMD
+```
+
+Genau dieser Typ 10 ist es, den `hostVisibleMemoryIndex()` hier liefert – und
+der ohne aktiviertes AMD-Feature nicht benutzt werden darf. Unser
+`findMemoryType()` nimmt für `DEVICE_LOCAL` den Typ 0 (VRAM) und für Staging
+den Typ 2 (ohne AMD-Flags).
+
+#### Warum nicht einfach `hostVisibleMemoryIndex()`?
+
 `QVulkanWindow` bietet `hostVisibleMemoryIndex()`, aber der gewählte Typ kann
 auf AMD die Property `VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD` tragen. Ohne
 aktiviertes `deviceCoherentMemory`-Feature ist die Nutzung unzulässig, und die
@@ -525,10 +591,11 @@ vkAllocateMemory(): pAllocateInfo->memoryTypeIndex 10 includes the
 VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD memory property ...
 ```
 
-Wir suchen den Typ deshalb selbst – mit einer kleinen Hilfsfunktion. Dafür
-braucht man die Speicher-Eigenschaften des Physical Device. `QVulkanWindow`
-gibt das Gerät nicht heraus, also holen wir es uns über die Instance; Qt
-verwendet standardmäßig das erste Gerät:
+Dazu kommt: Der Typ ist host-sichtbar, also nicht der schnellste Speicher für
+Daten, die sich nie ändern. Wir suchen den Typ deshalb selbst – mit einer
+kleinen Hilfsfunktion. Dafür braucht man die Speicher-Eigenschaften des
+Physical Device. `QVulkanWindow` gibt das Gerät nicht heraus, also holen wir es
+uns über die Instance; Qt verwendet standardmäßig das erste Gerät:
 
 ```cpp
 void VulkanRenderer::queryMemoryProperties()
@@ -574,16 +641,117 @@ uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags
 }
 ```
 
-`typeBits` aus `vkGetBufferMemoryRequirements()` sagt, welche Typen für die
-Ressource überhaupt erlaubt sind; daraus nehmen wir den ersten passenden.
-Wer `setPhysicalDeviceIndex()` benutzt, muss den Index hier entsprechend
-mitziehen.
+`required` ist ein Mindest-Satz (alle Flags müssen gesetzt sein), `forbidden`
+schließt Typen aus. Wer `setPhysicalDeviceIndex()` benutzt, muss den Index hier
+entsprechend mitziehen.
+
+#### Schneller GPU-Speicher für das Dreieck
+
+Der einfache Weg – Vertex-Daten host-sichtbar ablegen – funktioniert, lässt
+die GPU aber bei jedem Draw über PCIe lesen. Für Daten, die sich nicht ändern,
+ist das verschenkte Bandbreite. Besser: einmal über einen Staging-Buffer in
+`DEVICE_LOCAL`-Speicher kopieren und danach nur noch von dort zeichnen.
+
+```cpp
+void VulkanRenderer::createVertexBuffer()
+{
+    // 1. Staging: host-sichtbar, nur als Zwischenstation.
+    Buffer staging;
+    createBuffer(sizeof(kTriangle), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 &staging, kTriangle, sizeof(kTriangle));
+
+    // 2. Ziel: schneller Device-Speicher (VRAM), nur für die GPU.
+    m_vertexBuffer = {};
+    createBuffer(sizeof(kTriangle),
+                 VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &m_vertexBuffer);
+
+    // 3. Kopieren und Staging wieder freigeben.
+    copyBuffer(staging.buffer, m_vertexBuffer.buffer, sizeof(kTriangle));
+    destroyBuffer(&staging);
+}
+```
+
+Wichtig sind die Usage-Flags: Der Ziel-Buffer braucht zusätzlich
+`VK_BUFFER_USAGE_TRANSFER_DST_BIT`, sonst darf nicht hineinkopiert werden.
+
+Die Kopie läuft über einen einmaligen Command-Buffer. Der Barrier danach macht
+die geschriebenen Daten für den Vertex-Fetch sichtbar:
+
+```cpp
+void VulkanRenderer::copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size)
+{
+    VkCommandBufferAllocateInfo allocInfo = {};
+    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool = m_window->graphicsCommandPool();
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = 1;
+
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    m_deviceFunctions->vkAllocateCommandBuffers(m_device, &allocInfo, &commandBuffer);
+
+    VkCommandBufferBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;   // nur einmal nutzen
+    m_deviceFunctions->vkBeginCommandBuffer(commandBuffer, &beginInfo);
+
+    VkBufferCopy region = {};
+    region.size = size;
+    m_deviceFunctions->vkCmdCopyBuffer(commandBuffer, source, destination, 1, &region);
+
+    // Kopie -> Vertex-Fetch: Verfügbarkeit + Sichtbarkeit sicherstellen.
+    VkBufferMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = destination;
+    barrier.offset = 0;
+    barrier.size = size;
+    m_deviceFunctions->vkCmdPipelineBarrier(commandBuffer,
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+                                            0, 0, nullptr, 1, &barrier, 0, nullptr);
+
+    m_deviceFunctions->vkEndCommandBuffer(commandBuffer);
+
+    VkSubmitInfo submitInfo = {};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &commandBuffer;
+    m_deviceFunctions->vkQueueSubmit(m_window->graphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE);
+    m_deviceFunctions->vkQueueWaitIdle(m_window->graphicsQueue());   // einmalig beim Start ok
+
+    m_deviceFunctions->vkFreeCommandBuffers(m_device, m_window->graphicsCommandPool(), 1, &commandBuffer);
+}
+```
+
+Im Header kommt die Deklaration dazu:
+
+```cpp
+void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
+```
+
+Dasselbe Muster gilt für den Index-Buffer (Kapitel 1.3) und für Texturen
+(`vkCmdCopyBufferToImage`, dort mit Bild-Layout-Übergängen). `vkQueueWaitIdle`
+ist beim einmaligen Upload während `initResources()` vertretbar; für Uploads
+mitten im Frame nimmt man Fences.
+
+Für Daten, die sich **jeden Frame** ändern (MVP-Matrix, Lichtparameter), lohnt
+der Umweg nicht: Sie bleiben in host-sichtbarem, kohärentem Speicher (oder
+werden als Push Constants übergeben). Das Muster lautet also:
+
+- **statisch** → einmal per Staging nach `DEVICE_LOCAL`
+- **pro Frame, klein** → host-visible/coherent oder Push Constants
+- **Readback** → host-visible + `HOST_CACHED`, danach `vkInvalidateMappedMemoryRanges`
 
 ### Buffer anlegen
 
-Für das Dreieck reicht host-sichtbarer, kohärenter Speicher (entspricht dem
-„shared storage“ im Metal-Tutorial). Ab Kapitel 1.3 kommt zusätzlich ein
-Staging-Buffer dazu.
+`createBuffer()` ist der gemeinsame Helfer für alle Buffer. Er bekommt die
+gewünschten Speicher-Flags übergeben und sucht sich den Typ selbst – so legt
+derselbe Code host-sichtbare Staging-Buffer und Device-lokale Ziel-Buffer an.
 
 ```cpp
 void VulkanRenderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
@@ -702,6 +870,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
                           VkMemoryPropertyFlags memoryProperties, Buffer* out,
                           const void* data = nullptr, VkDeviceSize dataSize = 0);
+        void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
         void destroyBuffer(Buffer* buffer);
         void queryMemoryProperties();
         uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
@@ -906,11 +1075,207 @@ void VulkanRenderer::startNextFrame()
 `releaseResources()` zerstört Pipeline, Layout und Buffer in umgekehrter
 Reihenfolge.
 
+### Variante A: Farbe fest im Shader
+
+Bevor Daten durch Vertex-Attribute wandern, lohnt der einfachste Fall: Die
+Farbe steht im Shader, und jede Ecke bekommt eine andere. Dafür braucht es
+**keine** Änderung an Buffer, Pipeline oder Vertex-Layout – nur zwei neue
+Shader.
+
+`triangle.vert`:
+
+```glsl
+#version 450
+
+layout(location = 0) in vec3 aPosition;
+
+// Ausgabe an den Fragment-Shader; wird über das Dreieck interpoliert.
+layout(location = 0) out vec3 vColor;
+
+vec3 srgbToLinear(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+void main()
+{
+    // gl_VertexIndex ist das Gegenstück zu [[vertex_id]] in Metal.
+    const vec3 cornerColors[3] = vec3[3](
+        vec3(0.90, 0.20, 0.25),   // Ecke 0: rot
+        vec3(0.20, 0.80, 0.45),   // Ecke 1: grün
+        vec3(0.25, 0.45, 0.95)    // Ecke 2: blau
+    );
+
+    gl_Position = vec4(aPosition, 1.0);
+    vColor = srgbToLinear(cornerColors[gl_VertexIndex]);
+}
+```
+
+`triangle.frag`:
+
+```glsl
+#version 450
+
+layout(location = 0) in vec3 vColor;
+layout(location = 0) out vec4 fragColor;
+
+void main()
+{
+    fragColor = vec4(vColor, 1.0);
+}
+```
+
+Was passiert:
+
+- Der Vertex-Shader läuft dreimal (einmal pro Ecke) und schreibt jeweils eine
+  andere Farbe in `vColor`.
+- Die Rasterisierung interpoliert `vColor` über die Dreiecksfläche – standardmäßig
+  perspektivkorrekt (`smooth`). In der Mitte entsteht automatisch die
+  Mischfarbe.
+- Der Fragment-Shader bekommt den interpolierten Wert und gibt ihn aus.
+
+Die Umrechnung sRGB→linear passiert **vor** der Interpolation, also im
+Vertex-Shader. Das ist genauer, als erst die sRGB-Werte zu mischen und
+anschließend umzurechnen; bei großen Farbunterschieden sieht man den
+Unterschied in der Mitte des Verlaufs.
+
+Drei Stolpersteine, die man hier kennen sollte:
+
+1. **`gl_VertexIndex` ist nicht „der wievielte Vertex”.** Bei
+   `vkCmdDrawIndexed()` steht dort der Wert aus dem Index-Buffer, nicht die
+   laufende Nummer. Wer beides mischt, landet schnell außerhalb des Arrays –
+   dann ist das Ergebnis undefiniert. Entweder nicht indiziert zeichnen
+   (`vkCmdDraw`) oder mit `switch (gl_VertexIndex)` bzw. Modulo arbeiten.
+2. **Attribute, die der Shader nicht liest, sind ein Validierungsfehler.**
+   Wer aus Kapitel 1.3 kommt und das Vertex-Layout mit Texturkoordinaten
+   weiterverwendet, bekommt:
+   `Vertex attribute at location 1 not consumed by vertex shader`.
+   Lösung: Attribut aus der Pipeline entfernen oder im Shader deklarieren.
+3. **Farben sind Geschmackssache, aber Farbraum nicht.** Die Werte oben sind
+   sRGB-Werte (so, wie man sie aus einem Farbwähler bekommt). Ohne
+   `srgbToLinear()` erscheint der Verlauf zu hell.
+
+In Metal entspricht das fast 1:1: `[[vertex_id]]` im Vertex-Shader, ein
+`[[stage_in]]`-Struct bzw. eine interpolierte Variable im Fragment-Shader.
+Vulkan nennt die Schnittstelle `gl_VertexIndex` und verlangt lediglich
+passende `layout(location = …)`-Nummern auf beiden Seiten.
+
+### Variante B: Farbe als Vertex-Attribut
+
+Jetzt dahin, wo Metal einen `MTLVertexDescriptor` hätte: Die Farbe steht pro
+Ecke in der Vertex-Struktur und wird als zweites Attribut durch die Pipeline
+gereicht. Das ist das Muster, mit dem später Normals, UVs und Tangenten
+dazukommen.
+
+Zuerst die Daten – `Vertex` wächst um drei Floats:
+
+```cpp
+struct Vertex
+{
+    float position[3];   // Offset  0
+    float color[3];      // Offset 12
+};
+
+constexpr Vertex kTriangle[] = {
+    { {  0.0f, -0.5f, 0.0f }, { 0.90f, 0.20f, 0.25f } },   // rot
+    { {  0.5f,  0.5f, 0.0f }, { 0.20f, 0.80f, 0.45f } },   // grün
+    { { -0.5f,  0.5f, 0.0f }, { 0.25f, 0.45f, 0.95f } },   // blau
+};
+```
+
+`sizeof(Vertex)` ist damit 24 Byte (2 × `vec3`, keine versteckten Lücken).
+Das ist gleichzeitig der `stride` im Vertex-Binding.
+
+Der Vertex-Shader liest das Attribut über seine Location:
+
+```glsl
+#version 450
+
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aColor;     // muss zur Pipeline passen
+
+layout(location = 0) out vec3 vColor;
+
+vec3 srgbToLinear(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+void main()
+{
+    gl_Position = vec4(aPosition, 1.0);
+    vColor = srgbToLinear(aColor);
+}
+```
+
+Der Fragment-Shader bleibt identisch zu Variante A (`vColor` → `fragColor`).
+
+In `createPipeline()` kommt ein zweites Attribut dazu:
+
+```cpp
+VkVertexInputAttributeDescription attributes[2] = {};
+
+attributes[0].location = 0;
+attributes[0].binding  = 0;
+attributes[0].format   = VK_FORMAT_R32G32B32_SFLOAT;
+attributes[0].offset   = offsetof(Vertex, position);
+
+attributes[1].location = 1;                                // layout(location = 1)
+attributes[1].binding  = 0;
+attributes[1].format   = VK_FORMAT_R32G32B32_SFLOAT;       // 3 × float
+attributes[1].offset   = offsetof(Vertex, color);
+
+VkPipelineVertexInputStateCreateInfo vertexInput = {};
+vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+vertexInput.vertexBindingDescriptionCount   = 1;
+vertexInput.pVertexBindingDescriptions      = &binding;    // stride = sizeof(Vertex)
+vertexInput.vertexAttributeDescriptionCount = 2;
+vertexInput.pVertexAttributeDescriptions    = attributes;
+```
+
+Alles andere bleibt: ein Buffer, ein Binding, `stride = sizeof(Vertex)`,
+`inputRate = VK_VERTEX_INPUT_RATE_VERTEX`, und `vkCmdDraw(cmd, 3, 1, 0, 0)`.
+
+Der Vergleich mit Metal macht die Struktur klar:
+
+| Metal | Vulkan |
+| --- | --- |
+| `[[stage_in]] VertexIn` | `in`-Variablen mit `layout(location = …)` |
+| `MTLVertexDescriptor.attributes[0].format = .float3` | `VkVertexInputAttributeDescription.format = VK_FORMAT_R32G32B32_SFLOAT` |
+| `attributes[0].offset = 0` | `offset = offsetof(Vertex, position)` |
+| `attributes[1].offset = 12` | `offset = offsetof(Vertex, color)` |
+| `layouts[0].stride = MemoryLayout<Vertex>.stride` | `VkVertexInputBindingDescription.stride = sizeof(Vertex)` |
+| `setVertexBuffer(buffer, offset: 0, index: 0)` | `vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset)` |
+| `[[vertex_id]]` | `gl_VertexIndex` |
+| `[[instance_id]]` | `gl_InstanceIndex` |
+| Standard: perspektivkorrekte Interpolation | Standard: `smooth` |
+| `[[flat]]` | `flat` (kein Interpolieren) |
+| `[[center_no_perspective]]` | `noperspective` |
+
+Wichtig ist, dass **drei Nummern zusammenpassen**: die `location` im Shader,
+die `location` in der Attribut-Beschreibung und der `offset` in der Struktur.
+Ein falscher Offset liefert keine Fehlermeldung, sondern lustige Farben –
+die GPU liest dann einfach benachbarte Bytes.
+
+Zwei Feinheiten:
+
+- **`vec3` ist 12 Byte, nicht 16.** Das gilt im Vertex-Buffer (im Gegensatz
+  zu Uniform-Blöcken mit `std140`, wo `vec3` auf 16 Byte ausgerichtet wird).
+  Wer die Struktur später um `vec4`-Felder erweitert, sollte die Offsets
+  trotzdem immer mit `offsetof` berechnen statt sie zu raten.
+- **Vertex-Formate sind Features.** `VK_FORMAT_R32G32B32_SFLOAT` unterstützen
+  praktisch alle Desktop-GPUs als Vertex-Format
+  (`VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT`). Wer exotische Formate nutzt, sollte
+  das via `vkGetPhysicalDeviceFormatProperties()` prüfen.
+
 ### Kontrolle
 
-Läuft alles, zeigt sich ein mintgrünes Dreieck (`#B6F0E4`) auf `#292A30`, und
-im Terminal steht nichts vom Validation Layer. Prüfen lässt sich das auch
-nicht-interaktiv, z. B. mit ImageMagick:
+Läuft alles, zeigt sich – je nach Variante – ein einfarbiges mintgrünes
+Dreieck (`#B6F0E4`, Ausgangsstand) oder ein Verlauf rot → grün → blau über
+die drei Ecken, auf `#292A30`. Im Terminal steht nichts vom Validation Layer.
+Der Vertex-Buffer liegt in device-lokalem Speicher; der Staging-Buffer
+existiert nur während des Uploads. Prüfen lässt sich das auch nicht-interaktiv,
+z. B. mit ImageMagick:
 
 ```bash
 import -window "$(xwininfo -root -tree | awk '/"VulkanQt"/ {print $1; exit}')" shot.png
