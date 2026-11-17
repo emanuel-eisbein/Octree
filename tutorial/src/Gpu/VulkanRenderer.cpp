@@ -32,7 +32,7 @@ constexpr uint16_t kIndices[] = { 0, 1, 2, 0, 2, 3 };
 
 // Clear-Farbe in linearem Farbraum (Default-Swapchain ist *_SRGB).
 // Das sind die linearen Werte zu sRGB #292A30 (siehe GpuView-Hintergrund).
-constexpr float kClearColor[4] = { 0.0223f, 0.0234f, 0.0295f, 1.0f };
+constexpr float kClearColor[4] = { 0.f, 0.f, 0.f, 1.0f };
 
 } // namespace
 
