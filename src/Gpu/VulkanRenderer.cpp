@@ -18,14 +18,14 @@ constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 
 using namespace Gpu;
 
-VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : m_window(window)
+VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : mWindow(window)
 {
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanRenderer::startNextFrame()
 {
-    QVulkanWindow* window = m_window;
+    QVulkanWindow* window = mWindow;
 
     // Qt hat den Command Buffer bereits im Recording-Zustand; submitted und
     // presented wird er, sobald frameReady() aufgerufen wurde.
