@@ -20,15 +20,19 @@ constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 
 struct Vertex
 {
+    // Offset  0
     float position[3];
+
+    // Offset 12
+    float color[3];      
 };
 //----------------------------------------------------------------------------------------------------------------------
 
 constexpr Vertex kTriangle[] = 
 {
-    { {  0.0f, -0.5f, 0.0f } },
-    { {  0.5f,  0.5f, 0.0f } },
-    { { -0.5f,  0.5f, 0.0f } },
+    { {  0.0f, -0.5f, 0.0f }, {1.0f, 0.0f, 0.0f} },
+    { {  0.5f,  0.5f, 0.0f }, {0.0f, 1.0f, 0.0f} },
+    { { -0.5f,  0.5f, 0.0f }, {0.0f, 0.0f, 1.0f} },
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -448,18 +452,23 @@ void VulkanRenderer::createPipeline()
     // kommen dort aus gl_VertexIndex (siehe triangle.vert). Location,
     // Binding und Offset muessen zur Shader-Deklaration und zur Vertex-Struktur
     // passen: location 0 = layout(location = 0), offset = Offset des Feldes.
-    VkVertexInputAttributeDescription attribute = {};
-    attribute.location = 0;              // entspricht layout(location = 0) im Shader
-    attribute.binding = 0;
-    attribute.format = VK_FORMAT_R32G32B32_SFLOAT;
-    attribute.offset = offsetof(Vertex, position);
+    VkVertexInputAttributeDescription attributes[2] = {};
+    attributes[0].location = 0;                                  // entspricht layout(location = 0) im Shader
+    attributes[0].binding = 0;
+    attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[0].offset = offsetof(Vertex, position);
+
+    attributes[1].location = 1;                                 // layout(location = 1)
+    attributes[1].binding  = 0;
+    attributes[1].format   = VK_FORMAT_R32G32B32_SFLOAT;        // 3 × float
+    attributes[1].offset   = offsetof(Vertex, color);
 
     VkPipelineVertexInputStateCreateInfo vertexInput = {};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 1;
-    vertexInput.pVertexAttributeDescriptions = &attribute;
+    vertexInput.pVertexBindingDescriptions = &binding;          // stride = sizeof(Vertex)
+    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.pVertexAttributeDescriptions = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
