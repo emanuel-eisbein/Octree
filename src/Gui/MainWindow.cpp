@@ -1,39 +1,34 @@
-
 #include "MainWindow.h"
+#include "Gui/GpuView.h"
 
-#include "Gui/GpuView/GpuView.h"
-#include "Gui/SidePanel/SidePanel.h"
-#include "Gpu/VulkanEngin.h"
-
-#include <QWidget>
 #include <QHBoxLayout>
-#include <QVulkanWindow>
+#include <QWidget>
 
 using namespace Gui;
 
-MainWindow::MainWindow(Gpu::VulkanEngin* engine, QWidget* parent): QMainWindow(parent)
+MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow(parent)
 {
-    QHBoxLayout* layout = new QHBoxLayout;
+    setMinimumSize(QSize(1100, 600));
 
-    mGpuView = new GpuView(engine);
-    //mGpuView->setStyleSheet("background-color: red;");
+    auto *central = new QWidget(this);
 
-    layout->addWidget(mGpuView);
+    auto *layout  = new QHBoxLayout(central);
 
-    mSidePanel = new SidePanel;
-    mSidePanel->setStyleSheet("background-color: blue;");
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 
-    layout->addWidget(mSidePanel);
+    // GpuView ist ein normales QWidget; das native QVulkanWindow steckt darin.
+    auto *gpuView = new GpuView(instance, central);
+    gpuView->setMinimumSize(800, 600);
+    gpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    // Set layout in QWidget
-    QWidget *window = new QWidget();
-    window->setLayout(layout);
+    auto *sidePanel = new QWidget(central);
+    sidePanel->setFixedWidth(300);
+    sidePanel->setStyleSheet("background-color: #0000ff");
 
-    // Set QWidget as the central layout of the main window
-    setCentralWidget(window);
+    layout->addWidget(gpuView);
+    layout->addWidget(sidePanel);
 
-    resize(1100, 600);
+    setCentralWidget(central);
 }
 //----------------------------------------------------------------------------------------------------------------------
-
-

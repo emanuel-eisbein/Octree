@@ -1,19 +1,19 @@
 #pragma once
 
-#include <QWidget>
+#include <QMainWindow>
+
+class QVulkanInstance;
 
 namespace Gui {
 
-class SidePanel : public QWidget
+class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
     public:
-    
-        explicit SidePanel(QWidget* parent = nullptr);
+
+        explicit MainWindow(QVulkanInstance* instance, QWidget* parent = nullptr);
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
-
-} // namespace ---------------------------------------------------------------------------------------------------------
-
+} // namespace Gui -----------------------------------------------------------------------------------------------------

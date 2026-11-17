@@ -1,0 +1,1415 @@
+# Vulkan mit Qt 6 – ein Einstieg für Metal-Umsteiger
+
+Dieses Tutorial ist der deutschsprachige Gegenentwurf zum englischen
+[Metal Tutorial](https://metaltutorial.com/). Es folgt derselben Lernkurve
+(Setup → Fenster → Dreieck → Texturen → 3D), verwendet aber statt
+Metal/metal-cpp/Xcode die Kombination **Vulkan + Qt 6 unter Linux**.
+
+Alle Texte hier sind eigenständig geschrieben; als Inspiration für Reihenfolge
+und Themen dienen ausschließlich das öffentliche Curriculum und die
+allgemeinen Konzepte der Grafikprogrammierung.
+
+---
+
+## Inhalt
+
+1. [Worum es geht](#worum-es-geht)
+2. [Metal → Vulkan/Qt: die Übersetzungstabelle](#metal--vulkanqt-die-übersetzungstabelle)
+3. [Kapitel 0: Setup](#kapitel-0-setup)
+4. [Kapitel 1.1: Ein Fenster, in dem Vulkan zeichnet](#kapitel-11-ein-fenster-in-dem-vulkan-zeichnet)
+5. [Kapitel 1.2: Das Dreieck](#kapitel-12-das-dreieck)
+6. [Kapitel 1.3: Texturen](#kapitel-13-texturen)
+7. [Kapitel 2: Ab in die dritte Dimension (Bauplan)](#kapitel-2-ab-in-die-dritte-dimension-bauplan)
+8. [Kapitel 3: Compute-Shader (Bauplan)](#kapitel-3-compute-shader-bauplan)
+9. [Anhang: Resize, Farbraum, Fehlersuche](#anhang-resize-farbraum-fehlersuche)
+
+**Status:** Kapitel 0–1.3 sind vollständig implementiert und auf diesem System
+(AMD Radeon, RADV/Mesa) gebaut, gestartet und per Screenshot geprüft – inklusive
+Resize und ohne Warnungen des Vulkan-Validation-Layers. Kapitel 2 und 3 sind
+bewusst als Bauplan formuliert: Sie beschreiben die nächsten Schritte, ohne Code
+zu behaupten, der nicht verifiziert wurde.
+
+Der lauffähige Stand dieses Tutorials liegt im Unterverzeichnis
+[`tutorial/`](../tutorial/README.md) – als eigenständiges CMake-Projekt, getrennt
+von der Anwendung im Wurzelverzeichnis. Alle Codeblöcke unten lassen sich dort
+1:1 nachvollziehen.
+
+---
+
+## Worum es geht
+
+Das Original-Tutorial beginnt bei Null: ein Fenster, ein Dreieck, eine Textur.
+Genau das ist auch hier das Ziel. Der wesentliche Unterschied liegt darin,
+**wer die langweilige Verwaltung übernimmt**:
+
+| Aufgabe | Metal-Tutorial | hier |
+| --- | --- | --- |
+| Fenster | GLFW | `QMainWindow` / `QWidget` |
+| Vulkan-Instanz | – | `QVulkanInstance` (in `main.cpp`) |
+| Surface, Swapchain, Present | CAMetalLayer von GLFW | `QVulkanWindow` |
+| Command-Buffer, Fences, Semaphores | selbst | `QVulkanWindow` pro Frame |
+| Renderpass, Framebuffer, MSAA-Auflösung | `MTLRenderPassDescriptor` | `QVulkanWindow::defaultRenderPass()` |
+| Shader | Metal Shading Language | GLSL → SPIR-V (`glslc`) |
+
+Das ist keine Abkürzung, die einem später im Weg steht: Alles, was man für
+eigene Renderer wirklich wissen muss – Pipelines, Buffer, Descriptors,
+Barriers –, macht man weiterhin selbst. Man schreibt nur nicht bei jedem
+Projekt neu, wie man ein Fenster mit einem Swapchain verbindet.
+
+Voraussetzungen:
+
+- Linux mit Vulkan-Treiber (AMD/Mesa, NVIDIA oder Intel; Software-Rendering
+  via `lavapipe` funktioniert für die ersten Kapitel ebenfalls)
+- Qt 6 (getestet mit 6.8) inklusive `Widgets` und `Gui`
+- Vulkan-Loader + Header (`libvulkan-dev`)
+- `glslc` (aus `glslang-tools`) zum Übersetzen der Shader
+- optional: `vulkan-validationlayers` und `vulkan-tools` (`vulkaninfo`)
+
+```bash
+sudo apt install build-essential cmake ninja-build \
+                 qt6-base-dev libvulkan-dev \
+                 glslang-tools vulkan-validationlayers vulkan-tools
+```
+
+Qt 6 bringt **kein** Shader-Tooling mit, sofern `qt6-shadertools` nicht
+installiert ist. Wir kompilieren GLSL deshalb direkt mit `glslc`. Wer
+`qsb`/Qt Shader Tools zur Hand hat, kann später darauf umsteigen – die
+SPIR-V-Dateien sind identisch.
+
+---
+
+## Metal → Vulkan/Qt: die Übersetzungstabelle
+
+Wenn man vom Metal-Tutorial kommt, hilft diese Zuordnung am meisten:
+
+| Metal | Vulkan | Qt-Ansprechpartner |
+| --- | --- | --- |
+| `MTLDevice` | `VkInstance` + `VkPhysicalDevice` | `QVulkanInstance` |
+| `MTLCommandQueue` | `VkQueue` | `QVulkanWindow::graphicsQueue()` |
+| `MTLCommandBuffer` | `VkCommandBuffer` | `QVulkanWindow::currentCommandBuffer()` |
+| `MTLRenderCommandEncoder` | `VkRenderPass` + `vkCmdBeginRenderPass` | `QVulkanWindow::defaultRenderPass()` |
+| `MTLRenderPipelineState` | `VkPipeline` | selbst bauen |
+| `MTLBuffer` | `VkBuffer` + `VkDeviceMemory` | selbst bauen |
+| `MTLTexture` + `MTLSamplerState` | `VkImage` + `VkImageView` + `VkSampler` | selbst bauen |
+| `setVertexBytes` | Push Constants oder UBO | `VkPipelineLayout` |
+| `MTLBlitCommandEncoder` | `vkCmdCopyBufferToImage` | selbst bauen |
+| `presentDrawable` | `vkQueuePresentKHR` | `QVulkanWindow::frameReady()` |
+| `MTKTextureLoader` | `QImage` + Staging-Buffer | `QImage` |
+| MSL | GLSL/SPIR-V | `glslc` |
+| ARC / `NS::TransferPtr` | RAII-Klassen in C++ | eigene `Buffer`-Structs |
+
+Zwei Eigenheiten von `QVulkanWindow`, die anfangs überraschen:
+
+1. **Es gibt genau einen Frame pro Aufruf von `startNextFrame()`.** Der
+   Renderer zeichnet, ruft am Ende `frameReady()` und bekommt beim nächsten
+   Frame einen frischen Command-Buffer. Synchronisation (Fences, Semaphores,
+   Image-Layout des Swapchain-Images) ist bereits erledigt.
+2. **Swapchain-Neuaufbau ist Chefsache.** Bei einem Resize darf man *nicht*
+   selbst Frames aufnehmen oder die Swapchain neu bauen. Es reicht,
+   `requestUpdate()` anzustoßen; alles Weitere passiert beim nächsten Frame.
+
+---
+
+## Kapitel 0: Setup
+
+### Projektstruktur
+
+Die Aufteilung trennt GUI und GPU klar:
+
+```
+vulkanQtTutorial/
+├── CMakeLists.txt               # Hauptanwendung (Clear-Renderer)
+├── docs/
+│   └── vulkan-qt-tutorial.md    # dieses Tutorial
+├── tutorial/                    # vollständiger Stand Kapitel 0–1.3
+│   ├── CMakeLists.txt
+│   └── src/
+│       ├── main.cpp             # QVulkanInstance + QApplication
+│       ├── Gui/
+│       │   ├── MainWindow.h/.cpp
+│       │   └── GpuView.h/.cpp
+│       └── Gpu/
+│           ├── VulkanWindow.h/.cpp
+│           ├── VulkanRenderer.h/.cpp
+│           └── shaders/
+│               ├── triangle.vert
+│               └── triangle.frag
+└── build/
+```
+
+Die Pfade in den Codeblöcken unten sind relativ zu `tutorial/`.
+
+### CMake
+
+Zwei Dinge kommen gegenüber einem reinen Qt-Projekt dazu: Vulkan linken und
+GLSL zur Build-Zeit nach SPIR-V übersetzen. Die `.spv`-Dateien landen danach
+per `qt_add_resources()` in der Binary – die Anwendung muss also keine
+Shader-Dateien neben dem Executable mit sich herumtragen.
+
+```cmake
+cmake_minimum_required(VERSION 3.24)
+project(VulkanQt VERSION 1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # für clangd/IntelliSense
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Widgets Gui)
+find_package(Vulkan REQUIRED)
+
+# --- Shader: GLSL -> SPIR-V -------------------------------------------------
+find_program(GLSLC glslc REQUIRED)
+
+set(SHADER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/Gpu/shaders")
+set(SHADER_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+file(MAKE_DIRECTORY "${SHADER_OUT_DIR}")
+
+set(SHADER_NAMES triangle.vert triangle.frag)
+set(SPIRV_FILES "")
+
+foreach(shader IN LISTS SHADER_NAMES)
+    set(out "${SHADER_OUT_DIR}/${shader}.spv")
+    add_custom_command(
+        OUTPUT "${out}"
+        COMMAND ${GLSLC} --target-env=vulkan1.2 -O
+                "${SHADER_SRC_DIR}/${shader}" -o "${out}"
+        DEPENDS "${SHADER_SRC_DIR}/${shader}"
+        COMMENT "glslc ${shader}"
+        VERBATIM
+    )
+    list(APPEND SPIRV_FILES "${out}")
+endforeach()
+
+# --- Anwendung --------------------------------------------------------------
+set(SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+add_executable(${PROJECT_NAME}
+    "${SOURCE_DIR}/main.cpp"
+    "${SOURCE_DIR}/Gui/MainWindow.cpp"
+    "${SOURCE_DIR}/Gui/GpuView.cpp"
+    "${SOURCE_DIR}/Gpu/VulkanWindow.cpp"
+    "${SOURCE_DIR}/Gpu/VulkanRenderer.cpp"
+    ${SPIRV_FILES}
+)
+
+# SPIR-V in die Binary einbetten: erreichbar als ":/shaders/triangle.vert.spv"
+qt_add_resources(${PROJECT_NAME} "shaders"
+    PREFIX "/shaders"
+    BASE "${SHADER_OUT_DIR}"
+    FILES ${SPIRV_FILES}
+)
+
+target_include_directories(${PROJECT_NAME} PRIVATE ${SOURCE_DIR})
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    Qt6::Widgets
+    Qt6::Gui
+    Vulkan::Vulkan
+)
+```
+
+Bauen und starten (im Verzeichnis `tutorial/`):
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/VulkanQt
+```
+
+**Wichtig:** `--target-env` muss zur Vulkan-API-Version passen, die die
+Instanz anfordert. Wir setzen beides auf 1.2 (siehe Kapitel 1.1). Bei
+`--target-env=vulkan1.0` erzeugt `glslc` SPIR-V 1.0; bei `vulkan1.2` SPIR-V 1.5.
+Passt es nicht, meldet die Validierung
+`Invalid SPIR-V binary version 1.5 for target environment SPIR-V 1.0`.
+
+---
+
+## Kapitel 1.1: Ein Fenster, in dem Vulkan zeichnet
+
+### Die Instance gehört dem Programm, nicht dem Fenster
+
+`QVulkanInstance` muss alle Fenster überleben. Deshalb legen wir sie in
+`main.cpp` **vor** dem Hauptfenster als Stack-Objekt an – dadurch wird sie
+nach dem Fenster zerstört.
+
+```cpp
+#include "Gui/MainWindow.h"
+
+#include <QApplication>
+#include <QVulkanInstance>
+
+int main(int argc, char* argv[])
+{
+    // Wayland kann fremde Oberflächen nicht einbetten
+    // (QWidget::createWindowContainer) -> über X11/XWayland laufen.
+    qputenv("QT_QPA_PLATFORM", "xcb");
+
+    QApplication app(argc, argv);
+
+    QVulkanInstance instance;
+    instance.setApiVersion(QVersionNumber(1, 2));   // muss zu --target-env passen
+
+    // Validation Layer nur aktivieren, wenn er installiert ist.
+    if (instance.supportedLayers().contains(QByteArrayLiteral("VK_LAYER_KHRONOS_validation")))
+        instance.setLayers({ QByteArrayLiteral("VK_LAYER_KHRONOS_validation") });
+
+    if (!instance.create())
+        qFatal("Vulkan-Instanz konnte nicht erstellt werden (Fehler %d)", int(instance.errorCode()));
+
+    Gui::MainWindow window(&instance);
+    window.show();
+
+    return app.exec();
+}
+```
+
+Der Validation Layer ist beim Lernen Gold wert: Er prüft fast jede
+`Vk…`-Struktur gegen die Spezifikation und nennt die verletzte Regel samt
+Link. In Release-Builds schaltet man ihn ab (`QT_NO_DEBUG` oder einfach die
+`setLayers`-Zeile weglassen).
+
+### Die `QVulkanWindow`-Subklasse
+
+`QVulkanWindow` ist ein `QWindow` – also ein **natives** Fenster, kein Widget.
+Die Subklasse liefert nur den Renderer und stößt beim Resize den nächsten
+Frame an:
+
+```cpp
+// src/Gpu/VulkanWindow.h
+#pragma once
+
+#include <QVulkanWindow>
+
+namespace Gpu {
+
+class VulkanWindow : public QVulkanWindow
+{
+    public:
+        VulkanWindow() = default;
+
+    protected:
+        QVulkanWindowRenderer* createRenderer() override;
+        void resizeEvent(QResizeEvent* event) override;
+};
+
+} // namespace Gpu
+```
+
+```cpp
+// src/Gpu/VulkanWindow.cpp
+#include "VulkanWindow.h"
+#include "Gpu/VulkanRenderer.h"
+
+using namespace Gpu;
+
+QVulkanWindowRenderer* VulkanWindow::createRenderer()
+{
+    return new VulkanRenderer(this);
+}
+
+void VulkanWindow::resizeEvent(QResizeEvent* event)
+{
+    // Swapchain bewusst NICHT hier neu bauen: QVulkanWindow erledigt das beim
+    // Start des nächsten Frames, wenn swapChainImageSize() nicht mehr passt.
+    // Hier nur den Frame sofort anstoßen, damit beim Ziehen kein altes Bild
+    // stehen bleibt.
+    QVulkanWindow::resizeEvent(event);
+    requestUpdate();
+}
+```
+
+Wer hier eine eigene Swapchain-Verwaltung einbaut, bekommt genau die
+Resize-Artefakte (schwarze Ränder, eingefrorenes Bild, Absturz beim
+Minimieren), die man aus vielen Vulkan-Beispielen kennt. `QVulkanWindow`
+macht das bereits richtig.
+
+### Das Widget, das das native Fenster einbettet
+
+Ein `QWindow` kann nicht in ein Layout gehängt werden. Dafür gibt es
+`QWidget::createWindowContainer()`. Nach außen ist `GpuView` dann ein ganz
+normales Widget:
+
+```cpp
+// src/Gui/GpuView.cpp
+#include "GpuView.h"
+#include "Gpu/VulkanWindow.h"
+
+#include <QPalette>
+#include <QVBoxLayout>
+#include <QVulkanInstance>
+
+using namespace Gui;
+
+GpuView::GpuView(QVulkanInstance* instance, QWidget* parent) : QWidget(parent)
+{
+    Q_ASSERT(instance);
+
+    auto* vulkanWindow = new Gpu::VulkanWindow;
+    vulkanWindow->setVulkanInstance(instance);
+    mVulkanWindow = vulkanWindow;
+
+    // Der Container steuert Geometrie und Sichtbarkeit des QWindow.
+    auto* container = QWidget::createWindowContainer(vulkanWindow, this);
+    container->setMinimumSize(320, 240);
+    container->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    // Ohne Focus-Policy bekommt das native Fenster keine Tastatur-Events.
+    container->setFocusPolicy(Qt::StrongFocus);
+
+    // Start ohne Aufblitzen: Container-Hintergrund = Clear-Farbe des Renderers.
+    container->setAutoFillBackground(true);
+    QPalette palette = container->palette();
+    palette.setColor(QPalette::Window, QColor(0x29, 0x2A, 0x30));
+    container->setPalette(palette);
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(container);
+}
+```
+
+Der Palette-Trick verhindert ein kurzes Aufblitzen einer andersfarbigen Fläche,
+bevor der erste Vulkan-Frame da ist. Die Farbe muss deshalb exakt der
+Clear-Farbe entsprechen.
+
+### Der erste Renderer: nur leeren
+
+```cpp
+// src/Gpu/VulkanRenderer.h
+#pragma once
+
+#include <QVulkanWindow>
+
+namespace Gpu {
+
+class VulkanRenderer : public QVulkanWindowRenderer
+{
+    public:
+        explicit VulkanRenderer(QVulkanWindow* window);
+
+        void initResources() override;
+        void releaseResources() override;
+        void startNextFrame() override;
+
+    private:
+        QVulkanWindow* m_window = nullptr;
+        QVulkanDeviceFunctions* m_deviceFunctions = nullptr;
+};
+
+} // namespace Gpu
+```
+
+```cpp
+// src/Gpu/VulkanRenderer.cpp
+#include "VulkanRenderer.h"
+
+#include <QSize>
+#include <QVulkanDeviceFunctions>
+#include <QVulkanInstance>
+
+using namespace Gpu;
+
+namespace {
+
+// Lineare Werte zu sRGB #292A30 - die Swapchain ist *_SRGB, also muss der
+// Shader/Clear linear rechnen (Details im Anhang).
+constexpr float kClearColor[4] = { 0.0223f, 0.0234f, 0.0295f, 1.0f };
+
+} // namespace
+
+VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : m_window(window)
+{
+}
+
+void VulkanRenderer::initResources()
+{
+    m_deviceFunctions = m_window->vulkanInstance()->deviceFunctions(m_window->device());
+}
+
+void VulkanRenderer::releaseResources()
+{
+    m_deviceFunctions = nullptr;
+}
+
+void VulkanRenderer::startNextFrame()
+{
+    const QSize size = m_window->swapChainImageSize();
+    VkCommandBuffer commandBuffer = m_window->currentCommandBuffer();
+
+    VkClearValue clearValues[2] = {};
+    clearValues[0].color = {{ kClearColor[0], kClearColor[1], kClearColor[2], kClearColor[3] }};
+    clearValues[1].depthStencil = { 1.0f, 0 };
+
+    VkRenderPassBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    beginInfo.renderPass = m_window->defaultRenderPass();
+    beginInfo.framebuffer = m_window->currentFramebuffer();
+    beginInfo.renderArea.extent = { uint32_t(size.width()), uint32_t(size.height()) };
+    // Der Default-Renderpass hat MSAA: Farbe + Resolve + Tiefe = 3 Anhänge,
+    // ohne MSAA nur Farbe + Tiefe = 2.
+    beginInfo.clearValueCount = m_window->sampleCountFlagBits() > VK_SAMPLE_COUNT_1_BIT ? 3 : 2;
+    beginInfo.pClearValues = clearValues;
+
+    m_deviceFunctions->vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+    m_deviceFunctions->vkCmdEndRenderPass(commandBuffer);
+
+    m_window->frameReady();   // Present anstoßen
+}
+```
+
+`initResources()` läuft, sobald Gerät und Swapchain bereit sind;
+`releaseResources()` bevor Gerät/Swapchain abgebaut werden. Alles, was an
+Vulkan-Objekten erzeugt wird, gehört in dieses Paar – dann klappt es auch mit
+Minimieren/Wiederherstellen und sauberem Beenden.
+
+---
+
+## Kapitel 1.2: Das Dreieck
+
+Jetzt kommt der Teil, der in Metal ein `MTLRenderPipelineState` und ein paar
+Buffer wäre – in Vulkan sind es mehr Strukturen, aber jede hat eine klare
+Aufgabe.
+
+### Die Shader
+
+`triangle.vert` – Position kommt als Attribut, Ausgabe geht nach
+`gl_Position`:
+
+```glsl
+#version 450
+
+layout(location = 0) in vec3 aPosition;
+
+void main()
+{
+    gl_Position = vec4(aPosition, 1.0);
+}
+```
+
+`triangle.frag` – konstante Farbe. Weil die Swapchain ein `*_SRGB`-Format hat,
+wird die gewünschte sRGB-Farbe vorher nach linear umgerechnet:
+
+```glsl
+#version 450
+
+layout(location = 0) out vec4 fragColor;
+
+vec3 srgbToLinear(vec3 c)
+{
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+void main()
+{
+    const vec3 color = vec3(182.0, 240.0, 228.0) / 255.0;   // #B6F0E4
+    fragColor = vec4(srgbToLinear(color), 1.0);
+}
+```
+
+Warum der Umweg? Vulkan schreibt bei einem `_SRGB`-Swapchain-Format die
+Shader-Ausgabe als *linear* interpretierte Werte und kodiert sie beim
+Schreiben nach sRGB. Schreibt man die sRGB-Werte direkt, kommt die Farbe zu
+hell heraus. Clear-Werte sind ebenfalls linear.
+
+### Speichertypen richtig auswählen
+
+`QVulkanWindow` bietet `hostVisibleMemoryIndex()`, aber der gewählte Typ kann
+auf AMD die Property `VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD` tragen. Ohne
+aktiviertes `deviceCoherentMemory`-Feature ist die Nutzung unzulässig, und die
+Validierung beschwert sich:
+
+```
+vkAllocateMemory(): pAllocateInfo->memoryTypeIndex 10 includes the
+VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD memory property ...
+```
+
+Wir suchen den Typ deshalb selbst – mit einer kleinen Hilfsfunktion. Dafür
+braucht man die Speicher-Eigenschaften des Physical Device. `QVulkanWindow`
+gibt das Gerät nicht heraus, also holen wir es uns über die Instance; Qt
+verwendet standardmäßig das erste Gerät:
+
+```cpp
+void VulkanRenderer::queryMemoryProperties()
+{
+    if (m_memoryPropertiesQueried)
+        return;
+
+    QVulkanInstance* instance = m_window->vulkanInstance();
+    QVulkanFunctions* instanceFunctions = instance->functions();
+
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    uint32_t deviceCount = 0;
+    if (instanceFunctions->vkEnumeratePhysicalDevices(instance->vkInstance(), &deviceCount, nullptr) == VK_SUCCESS
+        && deviceCount > 0)
+    {
+        std::vector<VkPhysicalDevice> devices(deviceCount);
+        if (instanceFunctions->vkEnumeratePhysicalDevices(instance->vkInstance(), &deviceCount, devices.data()) == VK_SUCCESS)
+            physicalDevice = devices.front();
+    }
+
+    if (physicalDevice != VK_NULL_HANDLE)
+        instanceFunctions->vkGetPhysicalDeviceMemoryProperties(physicalDevice, &m_memoryProperties);
+    else
+        qWarning("Kein Physical Device gefunden - Speichertypen bleiben leer");
+
+    m_memoryPropertiesQueried = true;
+}
+
+uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
+                                        VkMemoryPropertyFlags forbidden)
+{
+    for (uint32_t i = 0; i < m_memoryProperties.memoryTypeCount; ++i)
+    {
+        const VkMemoryPropertyFlags flags = m_memoryProperties.memoryTypes[i].propertyFlags;
+        if ((typeBits & (1u << i)) != 0
+            && (flags & required) == required
+            && (flags & forbidden) == 0)
+            return i;
+    }
+
+    qWarning("Kein passender Speichertyp gefunden (typeBits=0x%x)", typeBits);
+    return 0;
+}
+```
+
+`typeBits` aus `vkGetBufferMemoryRequirements()` sagt, welche Typen für die
+Ressource überhaupt erlaubt sind; daraus nehmen wir den ersten passenden.
+Wer `setPhysicalDeviceIndex()` benutzt, muss den Index hier entsprechend
+mitziehen.
+
+### Buffer anlegen
+
+Für das Dreieck reicht host-sichtbarer, kohärenter Speicher (entspricht dem
+„shared storage“ im Metal-Tutorial). Ab Kapitel 1.3 kommt zusätzlich ein
+Staging-Buffer dazu.
+
+```cpp
+void VulkanRenderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                  VkMemoryPropertyFlags memoryProperties, Buffer* out,
+                                  const void* data, VkDeviceSize dataSize)
+{
+    VkBufferCreateInfo bufferInfo = {};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    m_deviceFunctions->vkCreateBuffer(m_device, &bufferInfo, nullptr, &out->buffer);
+
+    VkMemoryRequirements requirements = {};
+    m_deviceFunctions->vkGetBufferMemoryRequirements(m_device, out->buffer, &requirements);
+
+    // DEVICE_COHERENT (AMD) ausschließen, siehe oben.
+    const uint32_t memoryIndex = findMemoryType(requirements.memoryTypeBits, memoryProperties,
+                                                VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+
+    VkMemoryAllocateInfo allocateInfo = {};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocateInfo.allocationSize = requirements.size;
+    allocateInfo.memoryTypeIndex = memoryIndex;
+    m_deviceFunctions->vkAllocateMemory(m_device, &allocateInfo, nullptr, &out->memory);
+    m_deviceFunctions->vkBindBufferMemory(m_device, out->buffer, out->memory, 0);
+
+    if (data != nullptr)
+    {
+        void* mapped = nullptr;
+        m_deviceFunctions->vkMapMemory(m_device, out->memory, 0, dataSize, 0, &mapped);
+        std::memcpy(mapped, data, size_t(dataSize));
+        m_deviceFunctions->vkUnmapMemory(m_device, out->memory);
+    }
+}
+```
+
+Die Vertex-Daten selbst:
+
+```cpp
+struct Vertex
+{
+    float position[3];
+};
+
+constexpr Vertex kTriangle[] = {
+    { {  0.0f, -0.5f, 0.0f } },
+    { {  0.5f,  0.5f, 0.0f } },
+    { { -0.5f,  0.5f, 0.0f } },
+};
+```
+
+### Shader-Module laden
+
+Die `.spv`-Dateien liegen dank `qt_add_resources` unter `:/shaders/…`:
+
+```cpp
+VkShaderModule VulkanRenderer::createShaderModule(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        qWarning("Shader %s konnte nicht geladen werden", qPrintable(path));
+        return VK_NULL_HANDLE;
+    }
+
+    const QByteArray blob = file.readAll();
+
+    VkShaderModuleCreateInfo shaderInfo = {};
+    shaderInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    shaderInfo.codeSize = size_t(blob.size());
+    shaderInfo.pCode = reinterpret_cast<const uint32_t*>(blob.constData());
+
+    VkShaderModule module = VK_NULL_HANDLE;
+    m_deviceFunctions->vkCreateShaderModule(m_device, &shaderInfo, nullptr, &module);
+    return module;
+}
+```
+
+Ein `VkShaderModule` ist nur ein Container für SPIR-V; erst die Pipeline
+verknüpft das Modul mit Stages, Vertex-Layout und Renderpass.
+
+### Der Renderer-Header
+
+Damit die folgenden Ausschnitte zusammenpassen, hier der vollständige Stand
+für dieses Kapitel (Kapitel 1.3 erweitert ihn um Textur- und
+Descriptor-Member):
+
+```cpp
+// src/Gpu/VulkanRenderer.h
+#pragma once
+
+#include <QVulkanWindow>
+
+namespace Gpu {
+
+class VulkanRenderer : public QVulkanWindowRenderer
+{
+    public:
+        explicit VulkanRenderer(QVulkanWindow* window);
+
+        void initResources() override;
+        void releaseResources() override;
+        void startNextFrame() override;
+
+    private:
+        struct Buffer
+        {
+            VkBuffer buffer = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+        };
+
+        void createVertexBuffer();
+        void createPipeline();
+        VkShaderModule createShaderModule(const QString& path);
+        void createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                          VkMemoryPropertyFlags memoryProperties, Buffer* out,
+                          const void* data = nullptr, VkDeviceSize dataSize = 0);
+        void destroyBuffer(Buffer* buffer);
+        void queryMemoryProperties();
+        uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
+                                VkMemoryPropertyFlags forbidden);
+
+        QVulkanWindow* m_window = nullptr;
+        QVulkanDeviceFunctions* m_deviceFunctions = nullptr;
+        VkDevice m_device = VK_NULL_HANDLE;
+
+        VkPhysicalDeviceMemoryProperties m_memoryProperties = {};
+        bool m_memoryPropertiesQueried = false;
+
+        Buffer m_vertexBuffer;
+        VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
+        VkPipeline m_pipeline = VK_NULL_HANDLE;
+};
+
+} // namespace Gpu
+```
+
+Die CPP-Datei braucht diese Includes:
+
+```cpp
+#include "VulkanRenderer.h"
+
+#include <QFile>
+#include <QSize>
+#include <QVulkanDeviceFunctions>
+#include <QVulkanFunctions>
+#include <QVulkanInstance>
+
+#include <cstring>
+#include <vector>
+```
+
+### Die Grafik-Pipeline
+
+Das ist der längste Teil, aber er ist schema F. Wichtig sind drei Punkte, die
+in Vulkan-Beispielen gern fehlen:
+
+1. **Viewport und Scissor dynamisch** machen. Dann überlebt die Pipeline jedes
+   Resize, und man muss sie nicht neu bauen.
+2. **`pDepthStencilState` setzen**, auch wenn kein Tiefentest aktiv ist – der
+   Default-Renderpass von `QVulkanWindow` hat einen Depth-Anhang, und die
+   Validierung verlangt den State.
+3. **`rasterizationSamples`** an `sampleCountFlagBits()` des Fensters hängen,
+   sonst passt die Pipeline nicht zum MSAA-Renderpass.
+
+```cpp
+void VulkanRenderer::createPipeline()
+{
+    const VkShaderModule vertexModule = createShaderModule(QStringLiteral(":/shaders/triangle.vert.spv"));
+    const VkShaderModule fragmentModule = createShaderModule(QStringLiteral(":/shaders/triangle.frag.spv"));
+
+    VkPipelineShaderStageCreateInfo stages[2] = {};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertexModule;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragmentModule;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding = {};
+    binding.binding = 0;
+    binding.stride = sizeof(Vertex);
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+    VkVertexInputAttributeDescription attribute = {};
+    attribute.location = 0;              // entspricht layout(location = 0) im Shader
+    attribute.binding = 0;
+    attribute.format = VK_FORMAT_R32G32B32_SFLOAT;
+    attribute.offset = offsetof(Vertex, position);
+
+    VkPipelineVertexInputStateCreateInfo vertexInput = {};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 1;
+    vertexInput.pVertexAttributeDescriptions = &attribute;
+
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo viewportState = {};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rasterizer = {};
+    rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterizer.cullMode = VK_CULL_MODE_NONE;
+    rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    rasterizer.lineWidth = 1.0f;
+
+    VkPipelineMultisampleStateCreateInfo multisampling = {};
+    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisampling.rasterizationSamples = m_window->sampleCountFlagBits();
+
+    // Pflicht, sobald der Renderpass einen Depth-Anhang hat - auch ohne Test.
+    VkPipelineDepthStencilStateCreateInfo depthStencil = {};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+
+    VkPipelineColorBlendAttachmentState blendAttachment = {};
+    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                                     | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    blendAttachment.blendEnable = VK_FALSE;
+
+    VkPipelineColorBlendStateCreateInfo colorBlend = {};
+    colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    colorBlend.attachmentCount = 1;
+    colorBlend.pAttachments = &blendAttachment;
+
+    const VkDynamicState dynamicStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo dynamicState = {};
+    dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamicState.dynamicStateCount = 2;
+    dynamicState.pDynamicStates = dynamicStates;
+
+    VkPipelineLayoutCreateInfo layoutInfo = {};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    m_deviceFunctions->vkCreatePipelineLayout(m_device, &layoutInfo, nullptr, &m_pipelineLayout);
+
+    VkGraphicsPipelineCreateInfo pipelineInfo = {};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &rasterizer;
+    pipelineInfo.pMultisampleState = &multisampling;
+    pipelineInfo.pDepthStencilState = &depthStencil;
+    pipelineInfo.pColorBlendState = &colorBlend;
+    pipelineInfo.pDynamicState = &dynamicState;
+    pipelineInfo.layout = m_pipelineLayout;
+    pipelineInfo.renderPass = m_window->defaultRenderPass();
+    pipelineInfo.subpass = 0;
+
+    const VkResult result = m_deviceFunctions->vkCreateGraphicsPipelines(
+        m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_pipeline);
+
+    if (result != VK_SUCCESS)
+        qWarning("vkCreateGraphicsPipelines fehlgeschlagen: %d", int(result));
+
+    m_deviceFunctions->vkDestroyShaderModule(m_device, vertexModule, nullptr);
+    m_deviceFunctions->vkDestroyShaderModule(m_device, fragmentModule, nullptr);
+}
+```
+
+### Zeichnen
+
+Der Frame-Aufbau ist überschaubar: Renderpass beginnen, Pipeline binden,
+dynamischen Viewport setzen, Buffer binden, `vkCmdDraw`, Renderpass beenden,
+`frameReady()`.
+
+```cpp
+void VulkanRenderer::startNextFrame()
+{
+    const QSize size = m_window->swapChainImageSize();
+    VkCommandBuffer commandBuffer = m_window->currentCommandBuffer();
+
+    VkClearValue clearValues[2] = {};
+    clearValues[0].color = {{ kClearColor[0], kClearColor[1], kClearColor[2], kClearColor[3] }};
+    clearValues[1].depthStencil = { 1.0f, 0 };
+
+    VkRenderPassBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    beginInfo.renderPass = m_window->defaultRenderPass();
+    beginInfo.framebuffer = m_window->currentFramebuffer();
+    beginInfo.renderArea.extent = { uint32_t(size.width()), uint32_t(size.height()) };
+    beginInfo.clearValueCount = m_window->sampleCountFlagBits() > VK_SAMPLE_COUNT_1_BIT ? 3 : 2;
+    beginInfo.pClearValues = clearValues;
+
+    m_deviceFunctions->vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+    m_deviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+
+    VkViewport viewport = { 0.0f, 0.0f, float(size.width()), float(size.height()), 0.0f, 1.0f };
+    VkRect2D scissor = { { 0, 0 }, { uint32_t(size.width()), uint32_t(size.height()) } };
+    m_deviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+    m_deviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+    VkDeviceSize offset = 0;
+    const VkBuffer vertexBuffer = m_vertexBuffer.buffer;
+    m_deviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+    m_deviceFunctions->vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+
+    m_deviceFunctions->vkCmdEndRenderPass(commandBuffer);
+
+    m_window->frameReady();
+}
+```
+
+`initResources()` ruft in dieser Ausbaustufe nur
+`queryMemoryProperties(); createVertexBuffer(); createPipeline();` auf,
+`releaseResources()` zerstört Pipeline, Layout und Buffer in umgekehrter
+Reihenfolge.
+
+### Kontrolle
+
+Läuft alles, zeigt sich ein mintgrünes Dreieck (`#B6F0E4`) auf `#292A30`, und
+im Terminal steht nichts vom Validation Layer. Prüfen lässt sich das auch
+nicht-interaktiv, z. B. mit ImageMagick:
+
+```bash
+import -window "$(xwininfo -root -tree | awk '/"VulkanQt"/ {print $1; exit}')" shot.png
+convert shot.png -format %c histogram:info:- | sort -rn | head
+```
+
+Typische Stolpersteine, die wir beim Bau dieses Kapitels tatsächlich hatten:
+
+| Meldung | Ursache | Lösung |
+| --- | --- | --- |
+| `Invalid SPIR-V binary version 1.5 for target environment SPIR-V 1.0` | `glslc --target-env=vulkan1.2`, Instanz aber 1.0 | `instance.setApiVersion(1.2)` **und** `--target-env=vulkan1.2` |
+| `pDepthStencilState is NULL when rasterization is enabled…` | Depth-Anhang im Renderpass, State fehlt | `VkPipelineDepthStencilStateCreateInfo` setzen |
+| `memoryTypeIndex 10 includes … DEVICE_COHERENT_BIT_AMD` | `hostVisibleMemoryIndex()` auf AMD | eigener `findMemoryType()`-Filter |
+| Dreieck unsichtbar, sonst keine Fehler | `cullMode` / Wickelrichtung oder Viewport vergessen | `VK_CULL_MODE_NONE` zum Testen, dynamischen Viewport setzen |
+| Farben zu hell | sRGB-Werte linear geschrieben | sRGB→linear im Shader und für Clear |
+
+---
+
+## Kapitel 1.3: Texturen
+
+Aus dem Dreieck wird ein texturiertes Quad. Dafür kommen vier Dinge dazu:
+Texturkoordinaten im Vertex, ein Index-Buffer, ein Bild im Device-Speicher
+(über einen Staging-Buffer gefüllt) und ein Descriptor-Set, das Bild und
+Sampler an den Fragment-Shader bindet.
+
+Im Header kommen dafür `m_indexBuffer`, `m_textureImage`, `m_textureMemory`,
+`m_textureView`, `m_sampler`, `m_descriptorSetLayout`, `m_descriptorPool`,
+`m_descriptorSet` sowie die Methoden `createIndexBuffer()`, `createTexture()`,
+`createDescriptorSet()` und `transitionImageLayout()` hinzu.
+
+### Shader
+
+```glsl
+// triangle.vert
+#version 450
+
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec2 aTexCoord;
+
+layout(location = 0) out vec2 vTexCoord;
+
+void main()
+{
+    gl_Position = vec4(aPosition, 1.0);
+    vTexCoord = aTexCoord;
+}
+```
+
+```glsl
+// triangle.frag
+#version 450
+
+layout(location = 0) in vec2 vTexCoord;
+layout(location = 0) out vec4 fragColor;
+
+layout(binding = 0) uniform sampler2D uTexture;
+
+void main()
+{
+    // Texturformat ist *_SRGB -> texture() liefert lineare Werte.
+    fragColor = texture(uTexture, vTexCoord);
+}
+```
+
+### Quad und Index-Buffer
+
+```cpp
+struct Vertex
+{
+    float position[3];
+    float texCoord[2];
+};
+
+constexpr Vertex kQuad[] = {
+    { { -0.7f, -0.7f, 0.0f }, { 0.0f, 1.0f } },
+    { {  0.7f, -0.7f, 0.0f }, { 1.0f, 1.0f } },
+    { {  0.7f,  0.7f, 0.0f }, { 1.0f, 0.0f } },
+    { { -0.7f,  0.7f, 0.0f }, { 0.0f, 0.0f } },
+};
+
+// Zwei Dreiecke: 0-1-2 und 0-2-3
+constexpr uint16_t kIndices[] = { 0, 1, 2, 0, 2, 3 };
+```
+
+Der Index-Buffer entsteht mit demselben `createBuffer()`-Helfer, nur mit
+`VK_BUFFER_USAGE_INDEX_BUFFER_BIT`. Zusätzliche Includes in der CPP-Datei:
+`<QColor>` (für das Testbild) und `<iterator>` (für `std::size`). Beim Zeichnen:
+
+```cpp
+m_deviceFunctions->vkCmdBindIndexBuffer(commandBuffer, m_indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);
+m_deviceFunctions->vkCmdDrawIndexed(commandBuffer, uint32_t(std::size(kIndices)), 1, 0, 0, 0);
+```
+
+Im Vertex-Layout kommt ein zweites Attribut hinzu
+(`VK_FORMAT_R32G32_SFLOAT`, Location 1, Offset `offsetof(Vertex, texCoord)`),
+und `vertexAttributeDescriptionCount` wird 2.
+
+### Das Bild erzeugen
+
+Das Testbild entsteht zur Laufzeit als `QImage` – kein Asset, keine
+Dateipfade, kein Texture-Loader nötig:
+
+```cpp
+QImage VulkanRenderer::createCheckerboardImage()
+{
+    constexpr int kSize = 64;
+    constexpr int kCell = 8;
+
+    QImage image(kSize, kSize, QImage::Format_RGBA8888);
+    for (int y = 0; y < kSize; ++y)
+    {
+        for (int x = 0; x < kSize; ++x)
+        {
+            const bool even = ((x / kCell) + (y / kCell)) % 2 == 0;
+            image.setPixelColor(x, y, even ? QColor(0xB6, 0xF0, 0xE4) : QColor(0x3A, 0x8C, 0x7A));
+        }
+    }
+    return image;
+}
+```
+
+Dann der Upload in fünf Schritten:
+
+1. Staging-Buffer (host-sichtbar) mit den Bilddaten füllen.
+2. `VkImage` anlegen – Format `VK_FORMAT_R8G8B8A8_SRGB`, Nutzung
+   `TRANSFER_DST | SAMPLED`, `initialLayout = UNDEFINED`.
+3. Device-lokalen Speicher allozieren und binden.
+4. Einmaliger Command-Buffer: Layout `UNDEFINED → TRANSFER_DST_OPTIMAL`,
+   `vkCmdCopyBufferToImage`, Layout `TRANSFER_DST_OPTIMAL →
+   SHADER_READ_ONLY_OPTIMAL`; submitten und auf die Queue warten.
+5. Image-View und Sampler erzeugen, Staging-Buffer freigeben.
+
+```cpp
+void VulkanRenderer::createTexture()
+{
+    const QImage image = createCheckerboardImage();
+    const uint32_t width = uint32_t(image.width());
+    const uint32_t height = uint32_t(image.height());
+    const VkDeviceSize imageSize = VkDeviceSize(image.sizeInBytes());
+
+    // 1. Staging-Buffer
+    Buffer staging;
+    createBuffer(imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                 &staging, image.constBits(), imageSize);
+
+    // 2. Bild im Device-Speicher
+    VkImageCreateInfo imageInfo = {};
+    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.format = VK_FORMAT_R8G8B8A8_SRGB;
+    imageInfo.extent = { width, height, 1 };
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    m_deviceFunctions->vkCreateImage(m_device, &imageInfo, nullptr, &m_textureImage);
+
+    VkMemoryRequirements requirements = {};
+    m_deviceFunctions->vkGetImageMemoryRequirements(m_device, m_textureImage, &requirements);
+
+    VkMemoryAllocateInfo allocateInfo = {};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocateInfo.allocationSize = requirements.size;
+    allocateInfo.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
+                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                  VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    m_deviceFunctions->vkAllocateMemory(m_device, &allocateInfo, nullptr, &m_textureMemory);
+    m_deviceFunctions->vkBindImageMemory(m_device, m_textureImage, m_textureMemory, 0);
+
+    // 3. Einmaliger Command-Buffer für Layoutwechsel + Kopie
+    VkCommandBufferAllocateInfo commandInfo = {};
+    commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    commandInfo.commandPool = m_window->graphicsCommandPool();
+    commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandInfo.commandBufferCount = 1;
+
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    m_deviceFunctions->vkAllocateCommandBuffers(m_device, &commandInfo, &commandBuffer);
+
+    VkCommandBufferBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    m_deviceFunctions->vkBeginCommandBuffer(commandBuffer, &beginInfo);
+
+    transitionImageLayout(commandBuffer, m_textureImage,
+                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+    VkBufferImageCopy region = {};
+    region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    region.imageExtent = { width, height, 1 };
+    m_deviceFunctions->vkCmdCopyBufferToImage(commandBuffer, staging.buffer, m_textureImage,
+                                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+    transitionImageLayout(commandBuffer, m_textureImage,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+
+    m_deviceFunctions->vkEndCommandBuffer(commandBuffer);
+
+    VkSubmitInfo submitInfo = {};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &commandBuffer;
+    m_deviceFunctions->vkQueueSubmit(m_window->graphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE);
+    m_deviceFunctions->vkQueueWaitIdle(m_window->graphicsQueue());
+
+    m_deviceFunctions->vkFreeCommandBuffers(m_device, m_window->graphicsCommandPool(), 1, &commandBuffer);
+    destroyBuffer(&staging);
+
+    // 4. Image-View
+    VkImageViewCreateInfo viewInfo = {};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = m_textureImage;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = imageInfo.format;
+    viewInfo.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    m_deviceFunctions->vkCreateImageView(m_device, &viewInfo, nullptr, &m_textureView);
+
+    // 5. Sampler
+    VkSamplerCreateInfo samplerInfo = {};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerInfo.maxAnisotropy = 1.0f;
+    m_deviceFunctions->vkCreateSampler(m_device, &samplerInfo, nullptr, &m_sampler);
+}
+```
+
+Der Layoutwechsel ist der Teil, den Metal einem mit
+`MTLTexture.replaceRegion` erspart. In Vulkan muss jedes Bild vor der ersten
+Nutzung in einen passenden `VkImageLayout` gebracht werden; `UNDEFINED`
+bedeutet „Inhalt ist egal, ich überschreibe ihn sowieso“.
+
+```cpp
+void VulkanRenderer::transitionImageLayout(VkCommandBuffer commandBuffer, VkImage image,
+                                           VkImageLayout oldLayout, VkImageLayout newLayout)
+{
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = oldLayout;
+    barrier.newLayout = newLayout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+
+    VkPipelineStageFlags sourceStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    VkPipelineStageFlags destinationStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+
+    if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED
+        && newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+    {
+        barrier.srcAccessMask = 0;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        sourceStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        destinationStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    }
+    else if (oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+             && newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+    {
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        sourceStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        destinationStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+    }
+
+    m_deviceFunctions->vkCmdPipelineBarrier(commandBuffer, sourceStage, destinationStage, 0,
+                                            0, nullptr, 0, nullptr, 1, &barrier);
+}
+```
+
+### Descriptor-Set
+
+Ein Descriptor-Set ist die Verbindung zwischen Shader-Binding und echten
+Ressourcen. Für eine Textur reicht ein kombiniertes Bild-Sampler-Binding:
+
+```cpp
+void VulkanRenderer::createDescriptorSet()
+{
+    VkDescriptorSetLayoutBinding binding = {};
+    binding.binding = 0;
+    binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    binding.descriptorCount = 1;
+    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo layoutInfo = {};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layoutInfo.bindingCount = 1;
+    layoutInfo.pBindings = &binding;
+    m_deviceFunctions->vkCreateDescriptorSetLayout(m_device, &layoutInfo, nullptr, &m_descriptorSetLayout);
+
+    VkDescriptorPoolSize poolSize = {};
+    poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    poolSize.descriptorCount = 1;
+
+    VkDescriptorPoolCreateInfo poolInfo = {};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.maxSets = 1;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &poolSize;
+    m_deviceFunctions->vkCreateDescriptorPool(m_device, &poolInfo, nullptr, &m_descriptorPool);
+
+    VkDescriptorSetAllocateInfo allocateInfo = {};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocateInfo.descriptorPool = m_descriptorPool;
+    allocateInfo.descriptorSetCount = 1;
+    allocateInfo.pSetLayouts = &m_descriptorSetLayout;
+    m_deviceFunctions->vkAllocateDescriptorSets(m_device, &allocateInfo, &m_descriptorSet);
+
+    VkDescriptorImageInfo imageInfo = {};
+    imageInfo.sampler = m_sampler;
+    imageInfo.imageView = m_textureView;
+    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkWriteDescriptorSet write = {};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = m_descriptorSet;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &imageInfo;
+    m_deviceFunctions->vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+}
+```
+
+Das Layout wandert in die Pipeline-Layout-Struktur:
+
+```cpp
+layoutInfo.setLayoutCount = 1;
+layoutInfo.pSetLayouts = &m_descriptorSetLayout;
+```
+
+und im Frame wird das Set gebunden, bevor `vkCmdDrawIndexed()` kommt:
+
+```cpp
+m_deviceFunctions->vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                           m_pipelineLayout, 0, 1, &m_descriptorSet, 0, nullptr);
+```
+
+Reihenfolge in `initResources()`:
+`queryMemoryProperties(); createVertexBuffer(); createIndexBuffer();
+createTexture(); createDescriptorSet(); createPipeline();`
+
+In `releaseResources()` gibt es entsprechend mehr aufzuräumen – Pipeline,
+Pipeline-Layout, Descriptor-Pool, Descriptor-Set-Layout, Sampler, Image-View,
+Image, Image-Speicher, dann die Buffer. Reihenfolge: erst alles, was auf die
+Ressourcen verweist, dann die Ressourcen selbst.
+
+### Kontrolle
+
+Ergebnis: ein Schachbrett aus `#B6F0E4` und `#3A8C7A` auf `#292A30`, mit
+sauberen Kanten (lineare Filterung). Wird das Fenster größer gezogen, bleibt
+das Bild korrekt – dank dynamischem Viewport ohne Pipeline-Neuaufbau.
+
+Häufige Fehler in diesem Kapitel:
+
+| Symptom | Ursache |
+| --- | --- |
+| Bild komplett schwarz, kein Fehler | Bild wurde nie aus `TRANSFER_DST_OPTIMAL` nach `SHADER_READ_ONLY_OPTIMAL` gebracht, oder Descriptor nicht gebunden |
+| Textur wirkt „verschoben“ / gespiegelt | UV-Zuordnung; Vulkan hat (0,0) links oben, `QImage` ebenfalls |
+| Farben zu hell | Bildformat `_UNORM` statt `_SRGB` verwendet |
+| Absturz beim Kopieren | `image.sizeInBytes()` enthält Zeilen-Padding; bei Breiten, die nicht durch 4 teilbar sind, `bytesPerLine()` beachten |
+| `vkQueueWaitIdle` fehlt | Staging-Buffer wird freigegeben, bevor die GPU ihn gelesen hat |
+
+---
+
+## Kapitel 2: Ab in die dritte Dimension (Bauplan)
+
+Die nächsten Schritte im Original sind Würfel, Beleuchtung und Modelle. In
+Vulkan/Qt ändert sich dafür erfreulich wenig – der Rahmen bleibt, es kommen
+Daten und Matrizen dazu.
+
+### 2.1 3D-Würfel
+
+Was dazukommt:
+
+- **24 statt 8 Vertices**, damit jede Fläche eigene Normals und UVs hat.
+- **Tiefentest**: im `VkPipelineDepthStencilStateCreateInfo`
+  `depthTestEnable = VK_TRUE`, `depthWriteEnable = VK_TRUE`,
+  `depthCompareOp = VK_COMPARE_OP_LESS`. Beim Clear bleibt
+  `clearValues[1].depthStencil = { 1.0f, 0 }`.
+- **MVP-Matrix**: `QMatrix4x4` aus `QtGui` (perspective, lookAt, rotate) und
+  pro Frame in einen Uniform-Buffer schreiben. Für kleine Daten reichen
+  **Push Constants** (bis 128 Byte garantiert), z. B. eine `mat4` plus
+  `vec4` Farbe – kein Descriptor-Set nötig.
+- **Culling**: `cullMode = VK_CULL_MODE_BACK_BIT`,
+  `frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE` – und die Wickelrichtung der
+  Dreiecke entsprechend definieren.
+
+Rotation ohne Timer-Philosophie: `QElapsedTimer` in `initResources()` starten
+und in `startNextFrame()` den Winkel daraus berechnen; anschließend
+`requestUpdate()` erneut aufrufen, wenn eine Animation laufen soll. (Ohne
+`requestUpdate()` rendert `QVulkanWindow` nur bei Bedarf.)
+
+### 2.2 Beleuchtung
+
+- Normale als drittes Vertex-Attribut (`VK_FORMAT_R32G32B32_SFLOAT`, `location = 2`).
+- Im Fragment-Shader: Lambert (`max(dot(N, L), 0.0)`), optional Blinn-Phong.
+- Uniform-Block mit `layout(std140, binding = 0) uniform …` für Lichtposition,
+  -farbe und Kameraposition; UBO-Größe an `minUniformBufferOffsetAlignment`
+  ausrichten, sobald mehrere Objekte pro Frame zeichnen.
+- Wichtig bleibt der Farbraum: Lichtrechnung linear, Ausgabe linear, sRGB
+  kommt erst durch das Swapchain-Format.
+
+### 2.3 Modelle laden
+
+- `tinyobjloader` (Header-only) oder `assimp` einbinden.
+- Meshdaten in Device-lokale Buffer hochladen (Staging-Buffer-Muster aus
+  Kapitel 1.3).
+- Materialien als Texturen + Sampler; pro Material ein Descriptor-Set.
+- Index-Typ dynamisch wählen (`uint16_t` bis 65535 Vertices, sonst `uint32_t`).
+
+---
+
+## Kapitel 3: Compute-Shader (Bauplan)
+
+Compute ist in Vulkan ein eigener Pipeline-Typ, aber dieselbe Infrastruktur:
+
+1. `VkComputePipelineCreateInfo` mit einem GLSL-Compute-Shader
+   (`layout(local_size_x = 64) in;`).
+2. Storage-Buffer (`VK_BUFFER_USAGE_STORAGE_BUFFER_BIT`) als Ein-/Ausgabe,
+   per Descriptor-Set gebunden.
+3. `vkCmdBindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE)`,
+   `vkCmdBindDescriptorSets`, `vkCmdDispatch(groups, 1, 1)`.
+4. `VkBufferMemoryBarrier` zwischen Compute und Grafik (oder
+   `vkCmdPipelineBarrier` mit `COMPUTE_SHADER` → `VERTEX_SHADER`).
+5. Ergebnis testen: in einen host-sichtbaren Buffer kopieren und mappen –
+   oder direkt als Vertex-Buffer weiterverwenden (Partikel, instancing).
+
+Da `QVulkanWindow` pro Frame nur einen Grafik-Command-Buffer liefert, lohnt
+sich für Compute ein eigener Command-Buffer aus `graphicsCommandPool()`, der
+vor dem Frame submittet und per Fence abgewartet wird – das Muster ist
+dasselbe wie beim Textur-Upload in Kapitel 1.3.
+
+---
+
+## Anhang: Resize, Farbraum, Fehlersuche
+
+### Warum es hier keine Resize-Artefakte gibt
+
+Ein klassisches Vulkan-Beispiel baut die Swapchain im Resize-Handler neu und
+zeichnet gleichzeitig weiter – dabei entstehen schwarze Streifen, falsche
+Seitenverhältnisse oder Abstürze, weil Images noch in Benutzung sind.
+`QVulkanWindow` löst das anders:
+
+- Beim nächsten `startNextFrame()` prüft es, ob `swapChainImageSize()` noch zur
+  Fenstergröße passt, und baut die Swapchain sonst inklusive Framebuffern neu.
+- Das Image-Layout und die Synchronisation des Swapchain-Images sind bereits
+  gesetzt; der Renderer sieht nur „aktueller Command-Buffer, aktueller
+  Framebuffer, aktuelle Größe“.
+- Deshalb: **kein** eigenes Swapchain-Rebuild, **kein** `vkDeviceWaitIdle` im
+  Resize-Handler. Nur `requestUpdate()` anstoßen – mehr nicht.
+
+Voraussetzung ist, dass die Pipeline nicht von der Fenstergröße abhängt:
+Viewport und Scissor sind dynamisch (`VK_DYNAMIC_STATE_VIEWPORT`,
+`VK_DYNAMIC_STATE_SCISSOR`) und werden pro Frame gesetzt.
+
+### sRGB in drei Sätzen
+
+Die Swapchain nutzt ein `*_SRGB`-Format. Shader-Ausgabe und Clear-Werte sind
+damit **linear**; die Hardware kodiert beim Schreiben nach sRGB. Wer eine
+Wunschfarbe als Hex-Wert hat, rechnet sie vorher nach linear um (Formel im
+Fragment-Shader oben, Clear-Wert: `#292A30` → `{0.0223, 0.0234, 0.0295}`).
+Texturen im Format `*_SRGB` liefern beim Sampling automatisch lineare Werte.
+
+### Validation Layer richtig lesen
+
+Die Meldungen nennen immer die verletzte Regel (`VUID-…`) und einen Link in
+die Spezifikation. Praktisch sind drei Kategorien:
+
+1. **Struktur unvollständig** (`pDepthStencilState is NULL`, fehlende
+   `sType`): Feld ergänzen.
+2. **Ressource falsch benutzt** (falsches Image-Layout, Buffer ohne
+   passendes Usage-Flag): Übergang bzw. Flag korrigieren.
+3. **Umgebung passt nicht** (SPIR-V-Version, nicht aktiviertes Feature):
+   `--target-env` und `setApiVersion()` angleichen oder Feature aktivieren.
+
+### Debug-Checkliste
+
+- Bleibt das Fenster schwarz? `initResources()` prüfen: Wird die Pipeline
+  wirklich erzeugt (`VkResult` loggen)?
+- Wird nichts gezeichnet? Renderpass begonnen, Pipeline gebunden, Viewport
+  gesetzt, Buffer gebunden, `frameReady()` aufgerufen?
+- Sieht alles „verkehrt“ aus? Wickelrichtung/Culling, UV-Ursprung, fehlender
+  Tiefentest.
+- Ist es zu hell/dunkel? sRGB vs. linear.
+- Hängt die App beim Beenden? `releaseResources()` muss alle Objekte
+  freigeben, die die GPU noch benutzen könnte – vorher `vkQueueWaitIdle`
+  bzw. auf Fences warten.
+
+### Referenzen
+
+- Khronos: Vulkan Specification & Validation Layer Dokumentation
+- Qt: `QVulkanInstance`, `QVulkanWindow`, `QVulkanWindowRenderer`
+- Das Metal Tutorial (metaltutorial.com) als thematische Vorlage

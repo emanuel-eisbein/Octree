@@ -2,29 +2,18 @@
 
 #include <QMainWindow>
 
-namespace Gpu {class VulkanEngin;}
+class QVulkanInstance;
 
 namespace Gui {
-
-class GpuView;
-class SidePanel;
-//----------------------------------------------------------------------------------------------------------------------
 
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
     public:
-        
-        explicit MainWindow(Gpu::VulkanEngin* engine, QWidget* parent = nullptr);
-        //--------------------------------------------------------------------------------------------------------------
 
-    private:
-        
-        GpuView*   mGpuView   = nullptr;
-        SidePanel* mSidePanel = nullptr;
+        explicit MainWindow(QVulkanInstance* instance, QWidget* parent = nullptr);
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
-
-} // namespace ---------------------------------------------------------------------------------------------------------
+} // namespace Gui -----------------------------------------------------------------------------------------------------

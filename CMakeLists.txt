@@ -16,17 +16,17 @@ set(CMAKE_AUTOMOC ON)
 set(APP_SOURCES
     "${SOURCE_DIR}/main.cpp"
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
-    "${SOURCE_DIR}/Gui/GpuView/GpuView.cpp"
-    "${SOURCE_DIR}/Gui/SidePanel/SidePanel.cpp"
-    "${SOURCE_DIR}/Gpu/VulkanEngin.cpp"
+    "${SOURCE_DIR}/Gui/GpuView.cpp"
+    "${SOURCE_DIR}/Gpu/VulkanWindow.cpp"
+    "${SOURCE_DIR}/Gpu/VulkanRenderer.cpp"
 )
 
 # header
 set(APP_HEADERS
     "${SOURCE_DIR}/Gui/MainWindow.h"
-    "${SOURCE_DIR}/Gui/GpuView/GpuView.h"
-    "${SOURCE_DIR}/Gui/SidePanel/SidePanel.h"
-    "${SOURCE_DIR}/Gpu/VulkanEngin.h"
+    "${SOURCE_DIR}/Gui/GpuView.h"
+    "${SOURCE_DIR}/Gpu/VulkanWindow.h"
+    "${SOURCE_DIR}/Gpu/VulkanRenderer.h"
 )
 
 # libraies
