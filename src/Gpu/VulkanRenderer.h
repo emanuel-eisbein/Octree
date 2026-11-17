@@ -28,8 +28,52 @@ class VulkanRenderer : public QVulkanWindowRenderer
 
     private:
 
-        QVulkanWindow* mWindow = nullptr;
+        struct Buffer
+        {
+            VkBuffer       buffer = VK_NULL_HANDLE;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+        };
+        //--------------------------------------------------------------------------------------------------------------
+
+        void queryMemoryProperties();
+        //--------------------------------------------------------------------------------------------------------------
+
+        uint32_t findMemoryType
+        (
+            uint32_t typeBits, 
+            VkMemoryPropertyFlags required,
+            VkMemoryPropertyFlags forbidden
+        );
+        //--------------------------------------------------------------------------------------------------------------
+
+        void createBuffer
+        (
+            VkDeviceSize size, 
+            VkBufferUsageFlags usage,
+            VkMemoryPropertyFlags memoryProperties, 
+            Buffer* out,
+            const void* data = nullptr, 
+            VkDeviceSize dataSize = 0
+        );
+        //--------------------------------------------------------------------------------------------------------------
+
+        void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
+        //--------------------------------------------------------------------------------------------------------------
+
+        void destroyBuffer(Buffer* buffer);
+        //--------------------------------------------------------------------------------------------------------------
+
+        void createVertexBuffer();
+        //--------------------------------------------------------------------------------------------------------------
+
+        QVulkanWindow*          mWindow          = nullptr;
+        VkDevice                mDevice          = VK_NULL_HANDLE;
         QVulkanDeviceFunctions* mDeviceFunctions = nullptr;
+
+        VkPhysicalDeviceMemoryProperties mMemoryProperties = {};
+        bool mMemoryPropertiesQueried = false;
+
+        Buffer mVertexBuffer{};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

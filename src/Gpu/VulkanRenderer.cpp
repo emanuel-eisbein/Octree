@@ -14,6 +14,20 @@ namespace {
 constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 //----------------------------------------------------------------------------------------------------------------------
 
+struct Vertex
+{
+    float position[3];
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+constexpr Vertex kTriangle[] = 
+{
+    { {  0.0f, -0.5f, 0.0f } },
+    { {  0.5f,  0.5f, 0.0f } },
+    { { -0.5f,  0.5f, 0.0f } },
+};
+//----------------------------------------------------------------------------------------------------------------------
+
 } // namespace
 
 using namespace Gpu;
@@ -86,12 +100,231 @@ void VulkanRenderer::startNextFrame()
 
 void VulkanRenderer::initResources()
 {
-    mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mWindow->device());
+    mDevice = mWindow->device();
+    mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mDevice);
+
+    queryMemoryProperties();
+    createVertexBuffer();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanRenderer::releaseResources()
 {
+    if (mDeviceFunctions && mDevice != VK_NULL_HANDLE)
+    {
+        destroyBuffer(&mVertexBuffer);
+    }
+
+    mVertexBuffer    = {};
     mDeviceFunctions = nullptr;
+    mDevice          = VK_NULL_HANDLE;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::queryMemoryProperties()
+{
+    if (mMemoryPropertiesQueried) return;
+
+    // QVulkanWindow gibt das verwendete VkPhysicalDevice nicht heraus. Wir
+    // holen es uns deshalb direkt von der Instance. Standardmäßig nimmt
+    // QVulkanWindow das erste Gerät (siehe setPhysicalDeviceIndex()).
+    QVulkanInstance* instance = mWindow->vulkanInstance();
+    QVulkanFunctions* instanceFunctions = instance->functions();
+
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    uint32_t deviceCount = 0;
+    if 
+    (
+        instanceFunctions->vkEnumeratePhysicalDevices
+        (
+            instance->vkInstance(), 
+            &deviceCount, 
+            nullptr
+        ) == VK_SUCCESS
+        && deviceCount > 0
+    )
+    {
+        std::vector<VkPhysicalDevice> devices(deviceCount);
+        if (instanceFunctions->vkEnumeratePhysicalDevices(instance->vkInstance(), &deviceCount, devices.data()) == VK_SUCCESS)
+            physicalDevice = devices.front();
+    }
+
+    if (physicalDevice != VK_NULL_HANDLE)
+    {
+        instanceFunctions->vkGetPhysicalDeviceMemoryProperties(physicalDevice, &mMemoryProperties);
+    }    
+    else
+    {
+        qWarning("No physical device found");
+    }
+        
+    mMemoryPropertiesQueried = true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+uint32_t VulkanRenderer::findMemoryType
+(
+    uint32_t typeBits, 
+    VkMemoryPropertyFlags required,
+    VkMemoryPropertyFlags forbidden
+)
+{
+    // typeBits sagt, welche Speichertypen für diese Ressource überhaupt in
+    // Frage kommen. Daraus nehmen wir den ersten, der alle gewünschten
+    // Property-Flags hat und keines der unerwünschten.
+    for (uint32_t i = 0; i < mMemoryProperties.memoryTypeCount; ++i)
+    {
+        const VkMemoryPropertyFlags flags = mMemoryProperties.memoryTypes[i].propertyFlags;
+        if 
+        (
+            (typeBits & (1u << i)) != 0
+            && (flags & required)  == required
+            && (flags & forbidden) == 0
+        )
+        {
+            return i;
+        }
+    }
+
+    qWarning("No useable storege typ found (typeBits=0x%x)", typeBits);
+
+    return 0;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::createBuffer
+(
+    VkDeviceSize size, 
+    VkBufferUsageFlags usage,
+    VkMemoryPropertyFlags memoryProperties, 
+    Buffer* out,
+    const void* data, VkDeviceSize dataSize
+){
+    VkBufferCreateInfo bufferInfo = {};
+    bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    mDeviceFunctions->vkCreateBuffer(mDevice, &bufferInfo, nullptr, &out->buffer);
+
+    VkMemoryRequirements requirements = {};
+    mDeviceFunctions->vkGetBufferMemoryRequirements(mDevice, out->buffer, &requirements);
+
+    // VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD ausschließen: ohne das
+    // deviceCoherentMemory-Feature darf so ein Speichertyp nicht verwendet
+    // werden. Die Vulkan-Validierung meckert sonst (auf AMD/RADV der Fall).
+    const uint32_t memoryIndex = findMemoryType(requirements.memoryTypeBits, memoryProperties,
+                                                VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+
+    VkMemoryAllocateInfo allocateInfo = {};
+    allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocateInfo.allocationSize = requirements.size;
+    allocateInfo.memoryTypeIndex = memoryIndex;
+    mDeviceFunctions->vkAllocateMemory(mDevice, &allocateInfo, nullptr, &out->memory);
+    mDeviceFunctions->vkBindBufferMemory(mDevice, out->buffer, out->memory, 0);
+
+    if (data != nullptr)
+    {
+        void* mapped = nullptr;
+
+        mDeviceFunctions->vkMapMemory(mDevice, out->memory, 0, dataSize, 0, &mapped);
+        std::memcpy(mapped, data, size_t(dataSize));
+        mDeviceFunctions->vkUnmapMemory(mDevice, out->memory);
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size)
+{
+    VkCommandBufferAllocateInfo allocInfo = {};
+    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool = mWindow->graphicsCommandPool();
+    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.commandBufferCount = 1;
+
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    mDeviceFunctions->vkAllocateCommandBuffers(mDevice, &allocInfo, &commandBuffer);
+
+    VkCommandBufferBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    mDeviceFunctions->vkBeginCommandBuffer(commandBuffer, &beginInfo);
+
+    VkBufferCopy region = {};
+    region.size = size;
+    mDeviceFunctions->vkCmdCopyBuffer(commandBuffer, source, destination, 1, &region);
+
+    // Kopie -> Vertex-Fetch: Verfügbarkeit + Sichtbarkeit sicherstellen.
+    VkBufferMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.buffer = destination;
+    barrier.offset = 0;
+    barrier.size = size;
+    mDeviceFunctions->vkCmdPipelineBarrier(commandBuffer,
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+                                            0, 0, nullptr, 1, &barrier, 0, nullptr);
+
+    mDeviceFunctions->vkEndCommandBuffer(commandBuffer);
+
+    VkSubmitInfo submitInfo = {};
+    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &commandBuffer;
+    mDeviceFunctions->vkQueueSubmit(mWindow->graphicsQueue(), 1, &submitInfo, VK_NULL_HANDLE);
+    mDeviceFunctions->vkQueueWaitIdle(mWindow->graphicsQueue());
+
+    mDeviceFunctions->vkFreeCommandBuffers(mDevice, mWindow->graphicsCommandPool(), 1, &commandBuffer);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::destroyBuffer(Buffer* buffer)
+{
+    if (buffer->buffer != VK_NULL_HANDLE)
+    {
+        mDeviceFunctions->vkDestroyBuffer(mDevice, buffer->buffer, nullptr);
+    }
+
+    if (buffer->memory != VK_NULL_HANDLE)
+    {
+        mDeviceFunctions->vkFreeMemory(mDevice, buffer->memory, nullptr);
+    }
+
+    *buffer = {};
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::createVertexBuffer()
+{
+    // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
+    Buffer staging;
+
+    createBuffer
+    (
+        sizeof(kTriangle), 
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        &staging, 
+        kTriangle, 
+        sizeof(kTriangle)
+    );
+
+    // 2. Ziel: schneller Device-Speicher (VRAM).
+    mVertexBuffer = {};
+    createBuffer
+    (
+        sizeof(kTriangle),
+        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mVertexBuffer
+    );
+
+    // 3. Kopieren und Staging wieder freigeben.
+    copyBuffer(staging.buffer, mVertexBuffer.buffer, sizeof(kTriangle));
+    destroyBuffer(&staging);
 }
 //----------------------------------------------------------------------------------------------------------------------
