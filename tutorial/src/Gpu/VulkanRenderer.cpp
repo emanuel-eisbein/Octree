@@ -270,12 +270,19 @@ void VulkanRenderer::createTexture()
     VkMemoryRequirements requirements = {};
     m_deviceFunctions->vkGetImageMemoryRequirements(m_device, m_textureImage, &requirements);
 
+    const std::optional<uint32_t> memoryIndex = findMemoryType(requirements.memoryTypeBits,
+                                                               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                               VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    // Wie bei den Buffern: lieber mit klarer Meldung abbrechen als einen
+    // unpassenden Speichertyp zu verwenden. Ohne Textur gaebe es hier nichts
+    // zu zeichnen, das spaetere Scheitern waere nur schwerer zu finden.
+    if (!memoryIndex.has_value())
+        qFatal("No matching memory type for the texture (typeBits=0x%x)", requirements.memoryTypeBits);
+
     VkMemoryAllocateInfo allocateInfo = {};
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = requirements.size;
-    allocateInfo.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
-                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                                  VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    allocateInfo.memoryTypeIndex = *memoryIndex;
     m_deviceFunctions->vkAllocateMemory(m_device, &allocateInfo, nullptr, &m_textureMemory);
     m_deviceFunctions->vkBindImageMemory(m_device, m_textureImage, m_textureMemory, 0);
 
@@ -450,14 +457,15 @@ void VulkanRenderer::queryMemoryProperties()
     if (physicalDevice != VK_NULL_HANDLE)
         instanceFunctions->vkGetPhysicalDeviceMemoryProperties(physicalDevice, &m_memoryProperties);
     else
-        qWarning("Kein Physical Device gefunden - Speichertypen bleiben leer");
+        qWarning("No physical device found - memory types are left empty");
 
     m_memoryPropertiesQueried = true;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
-                                        VkMemoryPropertyFlags forbidden)
+std::optional<uint32_t> VulkanRenderer::findMemoryType(uint32_t typeBits,
+                                                      VkMemoryPropertyFlags required,
+                                                      VkMemoryPropertyFlags forbidden)
 {
     // typeBits sagt, welche Speichertypen für diese Ressource überhaupt in
     // Frage kommen. Daraus nehmen wir den ersten, der alle gewünschten
@@ -471,8 +479,10 @@ uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags
             return i;
     }
 
-    qWarning("Kein passender Speichertyp gefunden (typeBits=0x%x)", typeBits);
-    return 0;
+    // Kein stiller Fallback auf Index 0: Der wäre nicht zwangsläufig in
+    // typeBits enthalten und damit unzulässig. std::nullopt zwingt den
+    // Aufrufer, den Fehler zu behandeln.
+    return std::nullopt;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -493,13 +503,19 @@ void VulkanRenderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     // VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD ausschließen: ohne das
     // deviceCoherentMemory-Feature darf so ein Speichertyp nicht verwendet
     // werden. Die Vulkan-Validierung meckert sonst (auf AMD/RADV der Fall).
-    const uint32_t memoryIndex = findMemoryType(requirements.memoryTypeBits, memoryProperties,
-                                                VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    const std::optional<uint32_t> memoryIndex = findMemoryType(requirements.memoryTypeBits,
+                                                               memoryProperties,
+                                                               VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    if (!memoryIndex.has_value())
+    {
+        qFatal("No matching memory type (typeBits=0x%x, required=0x%x)",
+               requirements.memoryTypeBits, unsigned(memoryProperties));
+    }
 
     VkMemoryAllocateInfo allocateInfo = {};
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = requirements.size;
-    allocateInfo.memoryTypeIndex = memoryIndex;
+    allocateInfo.memoryTypeIndex = *memoryIndex;
     m_deviceFunctions->vkAllocateMemory(m_device, &allocateInfo, nullptr, &out->memory);
     m_deviceFunctions->vkBindBufferMemory(m_device, out->buffer, out->memory, 0);
 
@@ -525,13 +541,19 @@ void VulkanRenderer::destroyBuffer(Buffer* buffer)
 
 VkShaderModule VulkanRenderer::createShaderModule(const QString& path)
 {
+    // Der Pfad ist ein Qt-Ressourcenpfad (:/shaders/...). qt_add_resources hat
+    // die SPIR-V-Dateien in die Binary eingebettet; QFile liest sie wie eine
+    // normale Datei. Zur Laufzeit muss also keine .spv-Datei auf der Platte
+    // liegen - das ist wichtig, wenn das Programm spaeter installiert wird.
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
     {
-        qWarning("Shader %s konnte nicht geladen werden", qPrintable(path));
+        qWarning("Could not load shader %s", qPrintable(path));
         return VK_NULL_HANDLE;
     }
 
+    // SPIR-V ist ein Byte-Strom aus 32-Bit-Woertern. codeSize ist die Groesse
+    // in Bytes, pCode zeigt auf die Wortfolge - daher der Cast.
     const QByteArray blob = file.readAll();
 
     VkShaderModuleCreateInfo shaderInfo = {};
@@ -539,6 +561,8 @@ VkShaderModule VulkanRenderer::createShaderModule(const QString& path)
     shaderInfo.codeSize = size_t(blob.size());
     shaderInfo.pCode = reinterpret_cast<const uint32_t*>(blob.constData());
 
+    // Das Modul ist nur ein Container fuer den SPIR-V-Code. Ob der Code
+    // gueltig ist, prueft der Treiber erst beim Erzeugen der Pipeline.
     VkShaderModule module = VK_NULL_HANDLE;
     m_deviceFunctions->vkCreateShaderModule(m_device, &shaderInfo, nullptr, &module);
     return module;
@@ -549,6 +573,15 @@ void VulkanRenderer::createPipeline()
 {
     const VkShaderModule vertexModule = createShaderModule(QStringLiteral(":/shaders/triangle.vert.spv"));
     const VkShaderModule fragmentModule = createShaderModule(QStringLiteral(":/shaders/triangle.frag.spv"));
+
+    // Ohne beide Module laesst sich keine Pipeline bauen. Wuerden wir trotzdem
+    // weiterlaufen, bekaeme vkCreateGraphicsPipelines einen Null-Handle und
+    // der Treiber stuerzt ab. startNextFrame() cleart dann nur noch das Bild.
+    if (vertexModule == VK_NULL_HANDLE || fragmentModule == VK_NULL_HANDLE)
+    {
+        qWarning("Could not create the shader modules - nothing will be drawn");
+        return;
+    }
 
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -653,7 +686,7 @@ void VulkanRenderer::createPipeline()
         m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_pipeline);
 
     if (result != VK_SUCCESS)
-        qWarning("vkCreateGraphicsPipelines fehlgeschlagen: %d", int(result));
+        qWarning("vkCreateGraphicsPipelines failed: %d", int(result));
 
     m_deviceFunctions->vkDestroyShaderModule(m_device, vertexModule, nullptr);
     m_deviceFunctions->vkDestroyShaderModule(m_device, fragmentModule, nullptr);

@@ -2,10 +2,13 @@
 
 #include <QVulkanWindow>
 
+#include <optional>
+
 namespace Gpu {
 
-// Minimaler Renderer: keine Shader, keine Pipeline - nur den Default-Renderpass
-// oeffnen, das Swapchain-Image clearen und den Renderpass wieder schliessen.
+// Minimaler Renderer: ein Dreieck mit festen Eckfarben (siehe Shader). Der
+// Default-Renderpass, Command-Buffer, Swapchain und Synchronisation kommen von
+// QVulkanWindow.
 //
 // Groessenabhaengige Ressourcen (eigenes Depth-Image, Framebuffers, ...)
 // gehoeren spaeter in initSwapChainResources()/releaseSwapChainResources();
@@ -38,7 +41,9 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void queryMemoryProperties();
         //--------------------------------------------------------------------------------------------------------------
 
-        uint32_t findMemoryType
+        // Liefert den Index eines passenden Speichertyps oder std::nullopt,
+        // wenn typeBits keinen Typ mit den gewuenschten Flags enthaelt.
+        std::optional<uint32_t> findMemoryType
         (
             uint32_t typeBits, 
             VkMemoryPropertyFlags required,
@@ -66,14 +71,24 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void createVertexBuffer();
         //--------------------------------------------------------------------------------------------------------------
 
+        VkShaderModule createShaderModule(const QString& path);
+        //--------------------------------------------------------------------------------------------------------------
+
+        void createPipeline();
+        //--------------------------------------------------------------------------------------------------------------
+
         QVulkanWindow*          mWindow          = nullptr;
         VkDevice                mDevice          = VK_NULL_HANDLE;
         QVulkanDeviceFunctions* mDeviceFunctions = nullptr;
+        //--------------------------------------------------------------------------------------------------------------
 
         VkPhysicalDeviceMemoryProperties mMemoryProperties = {};
         bool mMemoryPropertiesQueried = false;
+        //--------------------------------------------------------------------------------------------------------------
 
-        Buffer mVertexBuffer{};
+        Buffer           mVertexBuffer{};
+        VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;
+        VkPipeline       mPipeline       = VK_NULL_HANDLE;
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

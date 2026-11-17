@@ -3,6 +3,8 @@
 #include <QImage>
 #include <QVulkanWindow>
 
+#include <optional>
+
 namespace Gpu {
 
 class VulkanRenderer : public QVulkanWindowRenderer
@@ -40,8 +42,10 @@ class VulkanRenderer : public QVulkanWindowRenderer
                                    VkImageLayout oldLayout, VkImageLayout newLayout);
 
         void queryMemoryProperties();
-        uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
-                                VkMemoryPropertyFlags forbidden);
+        // Liefert den Index eines passenden Speichertyps oder std::nullopt,
+        // wenn typeBits keinen Typ mit den gewuenschten Flags enthaelt.
+        std::optional<uint32_t> findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
+                                               VkMemoryPropertyFlags forbidden);
 
         static QImage createCheckerboardImage();
 

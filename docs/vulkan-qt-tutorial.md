@@ -3,7 +3,8 @@
 Dieses Tutorial ist der deutschsprachige Gegenentwurf zum englischen
 [Metal Tutorial](https://metaltutorial.com/). Es folgt derselben Lernkurve
 (Setup → Fenster → Dreieck → Texturen → 3D), verwendet aber statt
-Metal/metal-cpp/Xcode die Kombination **Vulkan + Qt 6 unter Linux**.
+Metal/metal-cpp/Xcode die Kombination **Vulkan + Qt 6 unter Linux** (und,
+über MoltenVK, auch unter macOS).
 
 Alle Texte hier sind eigenständig geschrieben; als Inspiration für Reihenfolge
 und Themen dienen ausschließlich das öffentliche Curriculum und die
@@ -25,9 +26,12 @@ allgemeinen Konzepte der Grafikprogrammierung.
 
 **Status:** Kapitel 0–1.3 sind vollständig implementiert und auf diesem System
 (AMD Radeon, RADV/Mesa) gebaut, gestartet und per Screenshot geprüft – inklusive
-Resize und ohne Warnungen des Vulkan-Validation-Layers. Kapitel 2 und 3 sind
-bewusst als Bauplan formuliert: Sie beschreiben die nächsten Schritte, ohne Code
-zu behaupten, der nicht verifiziert wurde.
+Resize und ohne Warnungen des Vulkan-Validation-Layers. Der macOS-Pfad
+(MoltenVK) ist im Build und im Code vorbereitet, konnte hier aber mangels
+Apple-Hardware nicht real gestartet werden; das ist im macOS-Abschnitt
+entsprechend gekennzeichnet. Kapitel 2 und 3 sind bewusst als Bauplan
+formuliert: Sie beschreiben die nächsten Schritte, ohne Code zu behaupten, der
+nicht verifiziert wurde.
 
 Der lauffähige Stand dieses Tutorials liegt im Unterverzeichnis
 [`tutorial/`](../tutorial/README.md) – als eigenständiges CMake-Projekt, getrennt
@@ -60,10 +64,17 @@ Voraussetzungen:
 
 - Linux mit Vulkan-Treiber (AMD/Mesa, NVIDIA oder Intel; Software-Rendering
   via `lavapipe` funktioniert für die ersten Kapitel ebenfalls)
-- Qt 6 (getestet mit 6.8) inklusive `Widgets` und `Gui`
-- Vulkan-Loader + Header (`libvulkan-dev`)
-- `glslc` (aus `glslang-tools`) zum Übersetzen der Shader
-- optional: `vulkan-validationlayers` und `vulkan-tools` (`vulkaninfo`)
+- **oder** macOS (Apple Silicon/Intel) mit MoltenVK – Details im
+  [macOS-Abschnitt](#macos-apple-silicon-und-moltenvk)
+- Qt 6 (getestet mit 6.8) inklusive `Widgets` und `Gui`; auf macOS muss der
+  Qt-Build Vulkan unterstützen (Homebrew's `qtbase`, nicht die offiziellen
+  Installer-Binaries)
+- Vulkan-Loader + Header (`libvulkan-dev`; auf macOS `vulkan-headers` +
+  `molten-vk`)
+- `glslc` (aus `glslang-tools`/`shaderc`) zum Übersetzen der Shader;
+  `glslangValidator` wird als Fallback ebenfalls akzeptiert
+- optional: `vulkan-validationlayers` und `vulkan-tools` (`vulkaninfo`);
+  auf macOS gibt es keine Khronos-Validation-Layer
 
 ```bash
 sudo apt install build-essential cmake ninja-build \
@@ -141,9 +152,10 @@ Die Pfade in den Codeblöcken unten sind relativ zu `tutorial/`.
 
 ### CMake
 
-Zwei Dinge kommen gegenüber einem reinen Qt-Projekt dazu: Vulkan linken und
-GLSL zur Build-Zeit nach SPIR-V übersetzen. Die `.spv`-Dateien landen danach
-per `qt_add_resources()` in der Binary – die Anwendung muss also keine
+Zwei Dinge kommen gegenüber einem reinen Qt-Projekt dazu: Vulkan einbinden
+(Header, auf Linux/Windows der Loader, auf macOS MoltenVK) und GLSL zur
+Build-Zeit nach SPIR-V übersetzen. Die `.spv`-Dateien landen danach per
+`qt_add_resources()` in der Binary – die Anwendung muss also keine
 Shader-Dateien neben dem Executable mit sich herumtragen.
 
 ```cmake
@@ -157,10 +169,71 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # für clangd/IntelliSense
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Gui)
-find_package(Vulkan REQUIRED)
+
+# --- Vulkan-Backend ---------------------------------------------------------
+# Linux/Windows: nativer Loader (libvulkan / vulkan-1.dll), gegen den gelinkt
+# wird. macOS: MoltenVK (Vulkan -> Metal). Dort gibt es keinen nativen Treiber;
+# Qt lädt MoltenVK selbst, der Build muss ihm nur den Pfad mitgeben.
+option(VULKAN_MOLTENVK
+    "Vulkan on macOS via MoltenVK (Vulkan -> Metal)"
+    ${APPLE}
+)
+
+if(VULKAN_MOLTENVK)
+    set(VULKAN_SEARCH_DIRS
+        "$ENV{VULKAN_SDK}"      # LunarG SDK
+        "/opt/homebrew"         # Homebrew, Apple Silicon
+        "/usr/local"            # Homebrew, Intel
+    )
+
+    find_path(VULKAN_INCLUDE_DIR
+        NAMES vulkan/vulkan.h
+        HINTS ${VULKAN_SEARCH_DIRS}
+        PATH_SUFFIXES include
+    )
+    find_library(MOLTENVK_LIBRARY
+        NAMES MoltenVK
+        HINTS ${VULKAN_SEARCH_DIRS}
+        PATH_SUFFIXES lib
+    )
+
+    if(NOT VULKAN_INCLUDE_DIR OR NOT MOLTENVK_LIBRARY)
+        message(FATAL_ERROR
+            "VULKAN_MOLTENVK=ON, but the Vulkan headers and/or MoltenVK were not found.\n"
+            "Install them with Homebrew:\n"
+            "    brew install qtbase vulkan-headers molten-vk shaderc\n"
+            "or install the LunarG Vulkan SDK and point VULKAN_SDK at it."
+        )
+    endif()
+
+    message(STATUS "Vulkan backend: MoltenVK (${MOLTENVK_LIBRARY})")
+    message(STATUS "Vulkan headers: ${VULKAN_INCLUDE_DIR}")
+    set(VULKAN_INCLUDE_DIRS "${VULKAN_INCLUDE_DIR}")
+else()
+    find_package(Vulkan REQUIRED)
+    set(VULKAN_INCLUDE_DIRS "${Vulkan_INCLUDE_DIRS}")
+endif()
 
 # --- Shader: GLSL -> SPIR-V -------------------------------------------------
-find_program(GLSLC glslc REQUIRED)
+# glslc kommt mit shaderc bzw. dem LunarG SDK. Fehlt es (Homebrew's molten-vk
+# bringt keinen Compiler mit), tut es glslangValidator genauso.
+find_program(GLSLC NAMES glslc)
+if(GLSLC)
+    set(SHADER_COMPILER "${GLSLC}")
+    set(SHADER_COMPILE_ARGS --target-env=vulkan1.2 -O)
+    set(SHADER_COMPILER_NAME "glslc")
+else()
+    find_program(GLSLANG_VALIDATOR NAMES glslangValidator)
+    if(NOT GLSLANG_VALIDATOR)
+        message(FATAL_ERROR
+            "No GLSL compiler found. Install shaderc (glslc) or glslang\n"
+            "(glslangValidator), e.g. `brew install shaderc`, or the LunarG SDK."
+        )
+    endif()
+    set(SHADER_COMPILER "${GLSLANG_VALIDATOR}")
+    set(SHADER_COMPILE_ARGS -V --target-env vulkan1.2)
+    set(SHADER_COMPILER_NAME "glslangValidator")
+endif()
 
 set(SHADER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/Gpu/shaders")
 set(SHADER_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
@@ -173,10 +246,10 @@ foreach(shader IN LISTS SHADER_NAMES)
     set(out "${SHADER_OUT_DIR}/${shader}.spv")
     add_custom_command(
         OUTPUT "${out}"
-        COMMAND ${GLSLC} --target-env=vulkan1.2 -O
-                "${SHADER_SRC_DIR}/${shader}" -o "${out}"
+        COMMAND ${SHADER_COMPILER} ${SHADER_COMPILE_ARGS}
+                -o "${out}" "${SHADER_SRC_DIR}/${shader}"
         DEPENDS "${SHADER_SRC_DIR}/${shader}"
-        COMMENT "glslc ${shader}"
+        COMMENT "${SHADER_COMPILER_NAME} ${shader}"
         VERBATIM
     )
     list(APPEND SPIRV_FILES "${out}")
@@ -201,12 +274,24 @@ qt_add_resources(${PROJECT_NAME} "shaders"
     FILES ${SPIRV_FILES}
 )
 
-target_include_directories(${PROJECT_NAME} PRIVATE ${SOURCE_DIR})
+target_include_directories(${PROJECT_NAME} PRIVATE
+    ${SOURCE_DIR}
+    ${VULKAN_INCLUDE_DIRS}
+)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Widgets
     Qt6::Gui
-    Vulkan::Vulkan
 )
+
+if(VULKAN_MOLTENVK)
+    # Der Pfad wird in main.cpp zu QT_VULKAN_LIB. Die Anführungszeichen sind
+    # Teil der Definition, damit der Compiler ein String-Literal sieht.
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        "VULKAN_MOLTENVK_LIBRARY=\"${MOLTENVK_LIBRARY}\""
+    )
+else()
+    target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Vulkan)
+endif()
 ```
 
 Bauen und starten (im Verzeichnis `tutorial/`):
@@ -217,11 +302,124 @@ cmake --build build
 ./build/VulkanQt
 ```
 
+Das Flag `VULKAN_MOLTENVK` ist unter Apple standardmäßig `ON`
+(`${APPLE}`), sonst `OFF`. Auf macOS kann man es also weglassen; unter Linux
+schaltet `-DVULKAN_MOLTENVK=ON` denselben MoltenVK-Pfad ein, was vor allem zum
+Testen der CMake-Logik ohne Mac nützlich ist. Wer auf dem Mac stattdessen den
+LunarG-Loader benutzen will, baut mit `-DVULKAN_MOLTENVK=OFF` (siehe unten).
+
 **Wichtig:** `--target-env` muss zur Vulkan-API-Version passen, die die
 Instanz anfordert. Wir setzen beides auf 1.2 (siehe Kapitel 1.1). Bei
 `--target-env=vulkan1.0` erzeugt `glslc` SPIR-V 1.0; bei `vulkan1.2` SPIR-V 1.5.
+`glslangValidator` verhält sich genauso (geprüft: `version 0x010500`).
 Passt es nicht, meldet die Validierung
 `Invalid SPIR-V binary version 1.5 for target environment SPIR-V 1.0`.
+
+### macOS (Apple Silicon) und MoltenVK
+
+macOS hat **kein natives Vulkan**. Der etablierte Weg ist
+[MoltenVK](https://github.com/KhronosGroup/MoltenVK): eine Bibliothek, die
+Vulkan-Aufrufe zur Laufzeit auf Metal abbildet. Für den Code ändert sich
+dadurch nichts – `QVulkanInstance`, `QVulkanWindow` und alle `Vk…`-Strukturen
+bleiben identisch. Es geht also nicht um ein anderes API, sondern nur um eine
+andere Implementierung unter der Haube.
+
+Drei Voraussetzungen müssen auf dem Mac erfüllt sein:
+
+1. **Qt muss mit Vulkan gebaut sein.** Die offiziellen Qt-Installer-Binaries
+   enthalten kein Vulkan (die `QVulkan*`-Klassen fehlen dann komplett). Mit
+   Homebrew ist es enthalten, weil `qtbase` gegen `vulkan-headers` und
+   `molten-vk` gebaut wird:
+
+   ```bash
+   brew install qtbase vulkan-headers molten-vk shaderc
+   ```
+
+   Alternativ das komplette LunarG Vulkan SDK installieren und `VULKAN_SDK`
+   setzen; darin sind Header, Loader, MoltenVK und `glslc` enthalten.
+
+2. **Vulkan-Header** für die Kompilierung (`vulkan/vulkan.h`). Qt selbst kommt
+   zwar mit Notfall-Typedefs aus, unser Renderer braucht aber die echten
+   Strukturen wie `VkPhysicalDeviceMemoryProperties`.
+
+3. **Ein GLSL-Compiler.** `glslc` (aus `shaderc` oder dem SDK) ist der
+   Normalfall; Homebrew's `molten-vk` bringt ihn nicht mit. Fehlt `glslc`,
+   nimmt das CMake automatisch `glslangValidator` (aus `glslang`).
+
+Der Build erkennt das Backend selbst (im Verzeichnis `tutorial/`):
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/VulkanQt
+```
+
+Auf Apple ist `VULKAN_MOLTENVK` automatisch `ON`. Das CMake sucht
+`libMoltenVK.dylib` und die Vulkan-Header und schreibt den Bibliothekspfad als
+`VULKAN_MOLTENVK_LIBRARY` in die Binary. Zur Laufzeit setzt `main.cpp` daraus
+`QT_VULKAN_LIB` – mehr braucht Qt nicht, um MoltenVK zu laden:
+
+```bash
+# passiert automatisch; manuell nur nötig, wenn man den Build-Pfad überschreiben will
+export QT_VULKAN_LIB=/opt/homebrew/lib/libMoltenVK.dylib
+```
+
+Eine bereits gesetzte Variable wird respektiert. So kann man ohne Neubau z. B.
+eine andere MoltenVK-Version oder das LunarG-SDK testen.
+
+Falls CMake das falsche Qt findet (z. B. parallel installierte
+Installer-Binaries), hilft:
+`cmake ... -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase)"`.
+
+**Alternative mit echtem Loader.** Wer `vulkan-loader` installiert hat, kann
+statt des direkten MoltenVK-Ladens den üblichen Weg gehen:
+
+```bash
+brew install vulkan-loader
+cmake -S . -B build -G Ninja -DVULKAN_MOLTENVK=OFF
+export VK_ICD_FILENAMES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json
+./build/VulkanQt
+```
+
+(Neuere Loader akzeptieren dafür auch `VK_DRIVER_FILES`; `VK_ICD_FILENAMES`
+funktioniert weiterhin.)
+
+Dann linkt das Projekt gegen `Vulkan::Vulkan`, und der Loader reicht die
+Aufrufe an MoltenVK weiter. Für dieses Tutorial ist der direkte Weg kürzer,
+weil er ohne zusätzliche Installation funktioniert.
+
+**`VK_KHR_portability_subset`.** MoltenVK meldet das Gerät als
+„Portability“-Implementierung und bietet diese Device-Extension an. Die
+Vulkan-Spezifikation verlangt, dass eine Anwendung sie aktiviert, wenn sie
+vorhanden ist. Qt 6.8 tut das nicht von selbst, deshalb fordert
+`VulkanWindow` sie im Konstruktor an (siehe Kapitel 1.1). Auf Linux wird die
+Anfrage von `QVulkanWindow` stillschweigend verworfen, weil die Extension dort
+nicht existiert.
+
+**Was auf dem Mac anders ist:**
+
+- **Unified Memory.** Apple Silicon hat keinen separaten VRAM. Buffer mit
+  `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT` liegen im selben Speicher wie der
+  Hauptspeicher; der Staging-Kopie-Schritt aus Kapitel 1.2 funktioniert
+  trotzdem und bleibt die portable Lösung. `findMemoryType()` sucht weiterhin
+  nach `DEVICE_LOCAL`, weil MoltenVK entsprechende Speichertypen anbietet.
+- **Keine Validation-Layer.** Der Khronos-Validation-Layer ist auf macOS nicht
+  verfügbar. Die Abfrage in `main.cpp` überspringt ihn dann einfach. MoltenVK
+  selbst loggt bei Bedarf über `MVK_CONFIG_LOG_LEVEL` (siehe MoltenVK-Doku).
+- **Kein XCB.** Der Linux-Workaround `QT_QPA_PLATFORM=xcb` ist im Code auf
+  `Q_OS_LINUX` begrenzt; auf macOS läuft die Cocoa-Plattform.
+- **Fenster/Einbettung.** `QWidget::createWindowContainer()` funktioniert auch
+  mit einem `QVulkanWindow`; das native `CAMetalLayer`-Backing übernimmt
+  MoltenVK zusammen mit Qt.
+- **API-Version.** MoltenVK 1.4 implementiert Vulkan 1.2 (plus Extensions).
+  `setApiVersion(QVersionNumber(1, 2))` und
+  `--target-env=vulkan1.2` passen deshalb weiterhin.
+
+> **Getestet?** Der macOS-Pfad ist hier sorgfältig vorbereitet, aber auf diesem
+> Rechner (Linux/AMD) nicht real gelaufen. Wenn etwas klemmt, sind die ersten
+> Anlaufstellen: `QT_LOGGING_RULES="qt.vulkan=true"` (zeigt, welche Bibliothek
+> Qt lädt), `otool -L build/VulkanQt` und ein Blick in
+> `QT_VULKAN_LIB`/`VK_ICD_FILENAMES`.
 
 ---
 
@@ -238,24 +436,53 @@ nach dem Fenster zerstört.
 
 #include <QApplication>
 #include <QVulkanInstance>
+#include <QtGui/qtguiglobal.h>
+
+// Qt ohne Vulkan-Support (z. B. die offiziellen macOS-Binaries) bricht hier
+// mit einer klaren Meldung ab statt mit "unbekannter Typ" irgendwo im Code.
+#if !QT_CONFIG(vulkan)
+#  error "This Qt build has no Vulkan support. Use a Qt build with Vulkan enabled (on macOS e.g. Homebrew's qtbase), not the official Qt installer binaries."
+#endif
+
+namespace
+{
+// Auf macOS ist MoltenVK die Vulkan-Implementierung. CMake hat den Pfad beim
+// Konfigurieren ermittelt und als String-Makro hinterlegt; QT_VULKAN_LIB sagt
+// Qt, welche Bibliothek es laden soll. Eine vorhandene Variable bleibt stehen.
+void setupVulkanBackend()
+{
+#ifdef VULKAN_MOLTENVK_LIBRARY
+    if (qEnvironmentVariableIsEmpty("QT_VULKAN_LIB"))
+        qputenv("QT_VULKAN_LIB", QByteArrayLiteral(VULKAN_MOLTENVK_LIBRARY));
+#endif
+}
+}
 
 int main(int argc, char* argv[])
 {
+#if defined(Q_OS_LINUX)
     // Wayland kann fremde Oberflächen nicht einbetten
     // (QWidget::createWindowContainer) -> über X11/XWayland laufen.
+    // macOS und Windows kennen diese Einschränkung nicht.
     qputenv("QT_QPA_PLATFORM", "xcb");
+#endif
+
+    // Muss vor QVulkanInstance::create() laufen: erst dann lädt Qt die
+    // Vulkan-Bibliothek.
+    setupVulkanBackend();
 
     QApplication app(argc, argv);
 
     QVulkanInstance instance;
     instance.setApiVersion(QVersionNumber(1, 2));   // muss zu --target-env passen
 
-    // Validation Layer nur aktivieren, wenn er installiert ist.
+    // Validation Layer nur aktivieren, wenn er installiert ist. Auf macOS
+    // gibt es ihn nicht; die Abfrage spart dann nur die Warnung.
     if (instance.supportedLayers().contains(QByteArrayLiteral("VK_LAYER_KHRONOS_validation")))
         instance.setLayers({ QByteArrayLiteral("VK_LAYER_KHRONOS_validation") });
 
     if (!instance.create())
-        qFatal("Vulkan-Instanz konnte nicht erstellt werden (Fehler %d)", int(instance.errorCode()));
+        qFatal("Could not create the Vulkan instance (error %d)", int(instance.errorCode()));
 
     Gui::MainWindow window(&instance);
     window.show();
@@ -286,7 +513,7 @@ namespace Gpu {
 class VulkanWindow : public QVulkanWindow
 {
     public:
-        VulkanWindow() = default;
+        VulkanWindow();
 
     protected:
         QVulkanWindowRenderer* createRenderer() override;
@@ -302,6 +529,18 @@ class VulkanWindow : public QVulkanWindow
 #include "Gpu/VulkanRenderer.h"
 
 using namespace Gpu;
+
+VulkanWindow::VulkanWindow()
+{
+#if defined(Q_OS_MACOS)
+    // MoltenVK bietet die Device-Extension VK_KHR_portability_subset an. Laut
+    // Spezifikation MUSS die Anwendung sie aktivieren, wenn sie vorhanden ist.
+    // Qt 6.8 fügt sie nicht selbst hinzu. Der Konstruktor ist der richtige Ort,
+    // weil setDeviceExtensions() vor der Initialisierung laufen muss; nicht
+    // unterstützte Extensions filtert QVulkanWindow selbst heraus.
+    setDeviceExtensions({ QByteArrayLiteral("VK_KHR_portability_subset") });
+#endif
+}
 
 QVulkanWindowRenderer* VulkanWindow::createRenderer()
 {
@@ -619,13 +858,14 @@ void VulkanRenderer::queryMemoryProperties()
     if (physicalDevice != VK_NULL_HANDLE)
         instanceFunctions->vkGetPhysicalDeviceMemoryProperties(physicalDevice, &m_memoryProperties);
     else
-        qWarning("Kein Physical Device gefunden - Speichertypen bleiben leer");
+        qWarning("No physical device found - memory types are left empty");
 
     m_memoryPropertiesQueried = true;
 }
 
-uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
-                                        VkMemoryPropertyFlags forbidden)
+std::optional<uint32_t> VulkanRenderer::findMemoryType(uint32_t typeBits,
+                                                      VkMemoryPropertyFlags required,
+                                                      VkMemoryPropertyFlags forbidden)
 {
     for (uint32_t i = 0; i < m_memoryProperties.memoryTypeCount; ++i)
     {
@@ -636,14 +876,47 @@ uint32_t VulkanRenderer::findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags
             return i;
     }
 
-    qWarning("Kein passender Speichertyp gefunden (typeBits=0x%x)", typeBits);
-    return 0;
+    return std::nullopt;
 }
 ```
 
 `required` ist ein Mindest-Satz (alle Flags müssen gesetzt sein), `forbidden`
 schließt Typen aus. Wer `setPhysicalDeviceIndex()` benutzt, muss den Index hier
 entsprechend mitziehen.
+
+**Warum `std::optional` statt `return 0`?** Fehlt ein passender Typ, ist `0`
+kein harmloser Ersatz: Index 0 muss nicht in `typeBits` stehen und darf dann
+gar nicht für diese Ressource verwendet werden. `vkAllocateMemory()` lehnt das
+entweder ab oder – schlimmer – die Validierung meldet es erst später an ganz
+anderer Stelle. `std::optional` macht den Fehlerfall Teil des Rückgabetyps, und
+weil sich ein `std::optional<uint32_t>` nicht stillschweigend in einen
+`uint32_t` umwandeln lässt, fällt das Vergessen bereits beim Kompilieren auf:
+
+```cpp
+// allocateInfo.memoryTypeIndex = memoryIndex;   // Fehler: optional -> uint32_t
+allocateInfo.memoryTypeIndex = *memoryIndex;     // nur nach der Prüfung
+```
+
+Der Aufrufer muss also entscheiden. In diesem Projekt ist ein fehlender
+Speichertyp ein Abbruchgrund – ohne Speicher keine Ressource:
+
+```cpp
+const std::optional<uint32_t> memoryIndex = findMemoryType(requirements.memoryTypeBits,
+                                                           memoryProperties,
+                                                           VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+if (!memoryIndex.has_value())
+    qFatal("No matching memory type (typeBits=0x%x, required=0x%x)",
+           requirements.memoryTypeBits, unsigned(memoryProperties));
+
+allocateInfo.memoryTypeIndex = *memoryIndex;
+```
+
+`qFatal()` beendet das Programm mit einer klaren Meldung. Für eine Anwendung,
+die ohne den Buffer nicht zeichnen kann, ist das ehrlicher als ein späterer
+Validierungsfehler oder ein zufällig funktionierender Index.
+
+Im Header kommt `#include <optional>` dazu; der Rückgabetyp der Deklaration
+lautet genauso `std::optional<uint32_t>`.
 
 #### Schneller GPU-Speicher für das Dreieck
 
@@ -769,13 +1042,17 @@ void VulkanRenderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     m_deviceFunctions->vkGetBufferMemoryRequirements(m_device, out->buffer, &requirements);
 
     // DEVICE_COHERENT (AMD) ausschließen, siehe oben.
-    const uint32_t memoryIndex = findMemoryType(requirements.memoryTypeBits, memoryProperties,
-                                                VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    const std::optional<uint32_t> memoryIndex = findMemoryType(requirements.memoryTypeBits,
+                                                               memoryProperties,
+                                                               VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    if (!memoryIndex.has_value())
+        qFatal("No matching memory type (typeBits=0x%x, required=0x%x)",
+               requirements.memoryTypeBits, unsigned(memoryProperties));
 
     VkMemoryAllocateInfo allocateInfo = {};
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = requirements.size;
-    allocateInfo.memoryTypeIndex = memoryIndex;
+    allocateInfo.memoryTypeIndex = *memoryIndex;
     m_deviceFunctions->vkAllocateMemory(m_device, &allocateInfo, nullptr, &out->memory);
     m_deviceFunctions->vkBindBufferMemory(m_device, out->buffer, out->memory, 0);
 
@@ -814,7 +1091,7 @@ VkShaderModule VulkanRenderer::createShaderModule(const QString& path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
     {
-        qWarning("Shader %s konnte nicht geladen werden", qPrintable(path));
+        qWarning("Could not load shader %s", qPrintable(path));
         return VK_NULL_HANDLE;
     }
 
@@ -873,8 +1150,9 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
         void destroyBuffer(Buffer* buffer);
         void queryMemoryProperties();
-        uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags required,
-                                VkMemoryPropertyFlags forbidden);
+        std::optional<uint32_t> findMemoryType(uint32_t typeBits,
+                                               VkMemoryPropertyFlags required,
+                                               VkMemoryPropertyFlags forbidden);
 
         QVulkanWindow* m_window = nullptr;
         QVulkanDeviceFunctions* m_deviceFunctions = nullptr;
@@ -924,6 +1202,13 @@ void VulkanRenderer::createPipeline()
 {
     const VkShaderModule vertexModule = createShaderModule(QStringLiteral(":/shaders/triangle.vert.spv"));
     const VkShaderModule fragmentModule = createShaderModule(QStringLiteral(":/shaders/triangle.frag.spv"));
+
+    // Ohne Module keine Pipeline: mit VK_NULL_HANDLE stürzt der Treiber ab.
+    if (vertexModule == VK_NULL_HANDLE || fragmentModule == VK_NULL_HANDLE)
+    {
+        qWarning("Could not create the shader modules - nothing will be drawn");
+        return;
+    }
 
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -1020,7 +1305,7 @@ void VulkanRenderer::createPipeline()
         m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_pipeline);
 
     if (result != VK_SUCCESS)
-        qWarning("vkCreateGraphicsPipelines fehlgeschlagen: %d", int(result));
+        qWarning("vkCreateGraphicsPipelines failed: %d", int(result));
 
     m_deviceFunctions->vkDestroyShaderModule(m_device, vertexModule, nullptr);
     m_deviceFunctions->vkDestroyShaderModule(m_device, fragmentModule, nullptr);
@@ -1440,12 +1725,16 @@ void VulkanRenderer::createTexture()
     VkMemoryRequirements requirements = {};
     m_deviceFunctions->vkGetImageMemoryRequirements(m_device, m_textureImage, &requirements);
 
+    const std::optional<uint32_t> memoryIndex = findMemoryType(requirements.memoryTypeBits,
+                                                               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                               VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    if (!memoryIndex.has_value())
+        qFatal("No matching memory type for the texture (typeBits=0x%x)", requirements.memoryTypeBits);
+
     VkMemoryAllocateInfo allocateInfo = {};
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = requirements.size;
-    allocateInfo.memoryTypeIndex = findMemoryType(requirements.memoryTypeBits,
-                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                                  VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD);
+    allocateInfo.memoryTypeIndex = *memoryIndex;
     m_deviceFunctions->vkAllocateMemory(m_device, &allocateInfo, nullptr, &m_textureMemory);
     m_deviceFunctions->vkBindImageMemory(m_device, m_textureImage, m_textureMemory, 0);
 
@@ -1769,6 +2058,10 @@ die Spezifikation. Praktisch sind drei Kategorien:
 - Sieht alles „verkehrt“ aus? Wickelrichtung/Culling, UV-Ursprung, fehlender
   Tiefentest.
 - Ist es zu hell/dunkel? sRGB vs. linear.
+- **Nur macOS:** Startet nicht oder `QVulkanWindow` fehlt im Build? Prüfen, ob
+  Qt mit Vulkan gebaut wurde (`QT_CONFIG(vulkan)`), ob `QT_VULKAN_LIB` auf
+  `libMoltenVK.dylib` zeigt und ob `VK_KHR_portability_subset` angefordert
+  wird.
 - Hängt die App beim Beenden? `releaseResources()` muss alle Objekte
   freigeben, die die GPU noch benutzen könnte – vorher `vkQueueWaitIdle`
   bzw. auf Fences warten.

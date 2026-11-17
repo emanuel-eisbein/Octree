@@ -11,7 +11,7 @@ class VulkanWindow : public QVulkanWindow
 {
     public:
 
-        VulkanWindow() = default;
+        VulkanWindow();
         //-------------------------------------------------------------------------------------------------------------- 
 
     protected:
