@@ -16,39 +16,13 @@ cmake --build build
 ./build/VulkanQt
 ```
 
-Voraussetzungen unter Linux: Qt 6 (Widgets/Gui) mit Vulkan-Support,
-Vulkan-Loader + Header, `glslc` (`glslang-tools`), optional
-`vulkan-validationlayers`. Fehlt `glslc`, nimmt das CMake automatisch
-`glslangValidator`.
+Voraussetzungen: Qt 6 (Widgets/Gui) mit Vulkan-Support, Vulkan-Loader +
+Header, `glslc` (`glslang-tools`), optional `vulkan-validationlayers`. Fehlt
+`glslc`, nimmt das CMake automatisch `glslangValidator`.
 
 Der Shader-Build läuft automatisch: `glslc` (oder `glslangValidator`) erzeugt
 `build/shaders/*.spv`, `qt_add_resources()` bettet sie als
 `:/shaders/triangle.vert.spv` bzw. `:/shaders/triangle.frag.spv` ein.
-
-### macOS (Apple Silicon)
-
-macOS hat kein natives Vulkan; die Anwendung läuft über **MoltenVK**
-(Vulkan → Metal). Wichtig:
-
-- Qt muss mit Vulkan gebaut sein. Die offiziellen Qt-Installer-Binaries
-  enthalten es **nicht**; Homebrew's `qtbase` schon.
-- Der Build sucht Header und `libMoltenVK.dylib` und setzt daraus
-  `QT_VULKAN_LIB` (CMake-Option `VULKAN_MOLTENVK`, unter Apple automatisch
-  `ON`).
-
-```bash
-brew install qtbase vulkan-headers molten-vk shaderc
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-./build/VulkanQt
-```
-
-Alternativ das LunarG Vulkan SDK installieren und `VULKAN_SDK` setzen. Wer
-statt des direkten MoltenVK-Ladens den Loader benutzen will:
-`brew install vulkan-loader`, mit `-DVULKAN_MOLTENVK=OFF` bauen und
-`VK_ICD_FILENAMES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json` setzen.
-Details und Stolpersteine stehen im macOS-Abschnitt von
-[`docs/vulkan-qt-tutorial.md`](../docs/vulkan-qt-tutorial.md).
 
 ## Dateien
 
@@ -71,8 +45,7 @@ Swapchain von `QVulkanWindow` neu aufgebaut; Viewport und Scissor sind
 dynamisch, deshalb bleibt das Bild ohne Artefakte.
 
 Vertex-Daten werden beim Start über einen Staging-Buffer in device-lokalen
-Speicher (VRAM; auf Apple Silicon Unified Memory) kopiert; die Textur macht
-das in `createTexture()` genauso.
+Speicher (VRAM) kopiert; die Textur macht das in `createTexture()` genauso.
 
 Läuft der Validation Layer (sofern installiert), sollte die Konsole leer
 bleiben. Typische Fehler und ihre Ursachen stehen im Anhang des Tutorials.

@@ -6,9 +6,10 @@
 
 namespace Gpu {
 
-// Minimaler Renderer: ein Dreieck mit festen Eckfarben (siehe Shader). Der
-// Default-Renderpass, Command-Buffer, Swapchain und Synchronisation kommen von
-// QVulkanWindow.
+// Minimaler Renderer: links ein Dreieck (nicht indiziert), rechts ein Quad
+// (indiziert, zwei Dreiecke). Beide nutzen dieselbe Pipeline; getrennt werden
+// sie nur durch Viewport/Scissor. Der Default-Renderpass, Command-Buffer,
+// Swapchain und Synchronisation kommen von QVulkanWindow.
 //
 // Groessenabhaengige Ressourcen (eigenes Depth-Image, Framebuffers, ...)
 // gehoeren spaeter in initSwapChainResources()/releaseSwapChainResources();
@@ -63,12 +64,11 @@ class VulkanRenderer : public QVulkanWindowRenderer
         //--------------------------------------------------------------------------------------------------------------
 
         void copyBuffer(VkBuffer source, VkBuffer destination, VkDeviceSize size);
-        //--------------------------------------------------------------------------------------------------------------
-
         void destroyBuffer(Buffer* buffer);
         //--------------------------------------------------------------------------------------------------------------
 
         void createVertexBuffer();
+        void createIndexBuffer();
         //--------------------------------------------------------------------------------------------------------------
 
         VkShaderModule createShaderModule(const QString& path);
@@ -86,7 +86,11 @@ class VulkanRenderer : public QVulkanWindowRenderer
         bool mMemoryPropertiesQueried = false;
         //--------------------------------------------------------------------------------------------------------------
 
+        // mVertexBuffer + mIndexBuffer: 4 Vertices + 6 Indizes (vkCmdDrawIndexed).
         Buffer           mVertexBuffer{};
+        Buffer           mIndexBuffer{};
+        //--------------------------------------------------------------------------------------------------------------
+
         VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;
         VkPipeline       mPipeline       = VK_NULL_HANDLE;
         //-------------------------------------------------------------------------------------------------------------- 

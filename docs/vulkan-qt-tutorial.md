@@ -3,8 +3,8 @@
 Dieses Tutorial ist der deutschsprachige Gegenentwurf zum englischen
 [Metal Tutorial](https://metaltutorial.com/). Es folgt derselben Lernkurve
 (Setup → Fenster → Dreieck → Texturen → 3D), verwendet aber statt
-Metal/metal-cpp/Xcode die Kombination **Vulkan + Qt 6 unter Linux** (und,
-über MoltenVK, auch unter macOS).
+Metal/metal-cpp/Xcode die Kombination **Vulkan + Qt 6**. Beim Bauen und Testen
+kam Linux mit Mesa/RADV zum Einsatz.
 
 Alle Texte hier sind eigenständig geschrieben; als Inspiration für Reihenfolge
 und Themen dienen ausschließlich das öffentliche Curriculum und die
@@ -19,19 +19,17 @@ allgemeinen Konzepte der Grafikprogrammierung.
 3. [Kapitel 0: Setup](#kapitel-0-setup)
 4. [Kapitel 1.1: Ein Fenster, in dem Vulkan zeichnet](#kapitel-11-ein-fenster-in-dem-vulkan-zeichnet)
 5. [Kapitel 1.2: Das Dreieck](#kapitel-12-das-dreieck)
-6. [Kapitel 1.3: Texturen](#kapitel-13-texturen)
-7. [Kapitel 2: Ab in die dritte Dimension (Bauplan)](#kapitel-2-ab-in-die-dritte-dimension-bauplan)
-8. [Kapitel 3: Compute-Shader (Bauplan)](#kapitel-3-compute-shader-bauplan)
-9. [Anhang: Resize, Farbraum, Fehlersuche](#anhang-resize-farbraum-fehlersuche)
+6. [Kapitel 1.2.5: Indiziertes Zeichnen – Dreieck und Viereck](#kapitel-125-indiziertes-zeichnen--dreieck-und-viereck)
+7. [Kapitel 1.3: Texturen](#kapitel-13-texturen)
+8. [Kapitel 2: Ab in die dritte Dimension (Bauplan)](#kapitel-2-ab-in-die-dritte-dimension-bauplan)
+9. [Kapitel 3: Compute-Shader (Bauplan)](#kapitel-3-compute-shader-bauplan)
+10. [Anhang: Resize, Farbraum, Fehlersuche](#anhang-resize-farbraum-fehlersuche)
 
 **Status:** Kapitel 0–1.3 sind vollständig implementiert und auf diesem System
 (AMD Radeon, RADV/Mesa) gebaut, gestartet und per Screenshot geprüft – inklusive
-Resize und ohne Warnungen des Vulkan-Validation-Layers. Der macOS-Pfad
-(MoltenVK) ist im Build und im Code vorbereitet, konnte hier aber mangels
-Apple-Hardware nicht real gestartet werden; das ist im macOS-Abschnitt
-entsprechend gekennzeichnet. Kapitel 2 und 3 sind bewusst als Bauplan
-formuliert: Sie beschreiben die nächsten Schritte, ohne Code zu behaupten, der
-nicht verifiziert wurde.
+Resize und ohne Warnungen des Vulkan-Validation-Layers. Kapitel 2 und 3 sind
+bewusst als Bauplan formuliert: Sie beschreiben die nächsten Schritte, ohne
+Code zu behaupten, der nicht verifiziert wurde.
 
 Der lauffähige Stand dieses Tutorials liegt im Unterverzeichnis
 [`tutorial/`](../tutorial/README.md) – als eigenständiges CMake-Projekt, getrennt
@@ -64,17 +62,11 @@ Voraussetzungen:
 
 - Linux mit Vulkan-Treiber (AMD/Mesa, NVIDIA oder Intel; Software-Rendering
   via `lavapipe` funktioniert für die ersten Kapitel ebenfalls)
-- **oder** macOS (Apple Silicon/Intel) mit MoltenVK – Details im
-  [macOS-Abschnitt](#macos-apple-silicon-und-moltenvk)
-- Qt 6 (getestet mit 6.8) inklusive `Widgets` und `Gui`; auf macOS muss der
-  Qt-Build Vulkan unterstützen (Homebrew's `qtbase`, nicht die offiziellen
-  Installer-Binaries)
-- Vulkan-Loader + Header (`libvulkan-dev`; auf macOS `vulkan-headers` +
-  `molten-vk`)
+- Qt 6 (getestet mit 6.8) inklusive `Widgets` und `Gui`
+- Vulkan-Loader + Header (`libvulkan-dev`)
 - `glslc` (aus `glslang-tools`/`shaderc`) zum Übersetzen der Shader;
   `glslangValidator` wird als Fallback ebenfalls akzeptiert
-- optional: `vulkan-validationlayers` und `vulkan-tools` (`vulkaninfo`);
-  auf macOS gibt es keine Khronos-Validation-Layer
+- optional: `vulkan-validationlayers` und `vulkan-tools` (`vulkaninfo`)
 
 ```bash
 sudo apt install build-essential cmake ninja-build \
@@ -153,10 +145,10 @@ Die Pfade in den Codeblöcken unten sind relativ zu `tutorial/`.
 ### CMake
 
 Zwei Dinge kommen gegenüber einem reinen Qt-Projekt dazu: Vulkan einbinden
-(Header, auf Linux/Windows der Loader, auf macOS MoltenVK) und GLSL zur
-Build-Zeit nach SPIR-V übersetzen. Die `.spv`-Dateien landen danach per
-`qt_add_resources()` in der Binary – die Anwendung muss also keine
-Shader-Dateien neben dem Executable mit sich herumtragen.
+(Header und Loader) und GLSL zur Build-Zeit nach SPIR-V übersetzen. Die
+`.spv`-Dateien landen danach per `qt_add_resources()` in der Binary – die
+Anwendung muss also keine Shader-Dateien neben dem Executable mit sich
+herumtragen.
 
 ```cmake
 cmake_minimum_required(VERSION 3.24)
@@ -171,52 +163,15 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Gui)
 
 # --- Vulkan-Backend ---------------------------------------------------------
-# Linux/Windows: nativer Loader (libvulkan / vulkan-1.dll), gegen den gelinkt
-# wird. macOS: MoltenVK (Vulkan -> Metal). Dort gibt es keinen nativen Treiber;
-# Qt lädt MoltenVK selbst, der Build muss ihm nur den Pfad mitgeben.
-option(VULKAN_MOLTENVK
-    "Vulkan on macOS via MoltenVK (Vulkan -> Metal)"
-    ${APPLE}
-)
-
-if(VULKAN_MOLTENVK)
-    set(VULKAN_SEARCH_DIRS
-        "$ENV{VULKAN_SDK}"      # LunarG SDK
-        "/opt/homebrew"         # Homebrew, Apple Silicon
-        "/usr/local"            # Homebrew, Intel
-    )
-
-    find_path(VULKAN_INCLUDE_DIR
-        NAMES vulkan/vulkan.h
-        HINTS ${VULKAN_SEARCH_DIRS}
-        PATH_SUFFIXES include
-    )
-    find_library(MOLTENVK_LIBRARY
-        NAMES MoltenVK
-        HINTS ${VULKAN_SEARCH_DIRS}
-        PATH_SUFFIXES lib
-    )
-
-    if(NOT VULKAN_INCLUDE_DIR OR NOT MOLTENVK_LIBRARY)
-        message(FATAL_ERROR
-            "VULKAN_MOLTENVK=ON, but the Vulkan headers and/or MoltenVK were not found.\n"
-            "Install them with Homebrew:\n"
-            "    brew install qtbase vulkan-headers molten-vk shaderc\n"
-            "or install the LunarG Vulkan SDK and point VULKAN_SDK at it."
-        )
-    endif()
-
-    message(STATUS "Vulkan backend: MoltenVK (${MOLTENVK_LIBRARY})")
-    message(STATUS "Vulkan headers: ${VULKAN_INCLUDE_DIR}")
-    set(VULKAN_INCLUDE_DIRS "${VULKAN_INCLUDE_DIR}")
-else()
-    find_package(Vulkan REQUIRED)
-    set(VULKAN_INCLUDE_DIRS "${Vulkan_INCLUDE_DIRS}")
-endif()
+# Qt bringt keinen eigenen Loader mit: Header und libvulkan kommen aus dem
+# Vulkan-SDK des Systems, find_package liefert beides. Zur Laufzeit laedt Qt
+# den Loader (unter Windows vulkan-1.dll).
+find_package(Vulkan REQUIRED)
+set(VULKAN_INCLUDE_DIRS "${Vulkan_INCLUDE_DIRS}")
 
 # --- Shader: GLSL -> SPIR-V -------------------------------------------------
-# glslc kommt mit shaderc bzw. dem LunarG SDK. Fehlt es (Homebrew's molten-vk
-# bringt keinen Compiler mit), tut es glslangValidator genauso.
+# glslc kommt mit shaderc bzw. dem LunarG SDK. Fehlt es, tut es
+# glslangValidator genauso.
 find_program(GLSLC NAMES glslc)
 if(GLSLC)
     set(SHADER_COMPILER "${GLSLC}")
@@ -227,7 +182,7 @@ else()
     if(NOT GLSLANG_VALIDATOR)
         message(FATAL_ERROR
             "No GLSL compiler found. Install shaderc (glslc) or glslang\n"
-            "(glslangValidator), e.g. `brew install shaderc`, or the LunarG SDK."
+            "(glslangValidator), or the LunarG SDK."
         )
     endif()
     set(SHADER_COMPILER "${GLSLANG_VALIDATOR}")
@@ -281,17 +236,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Widgets
     Qt6::Gui
+    Vulkan::Vulkan
 )
-
-if(VULKAN_MOLTENVK)
-    # Der Pfad wird in main.cpp zu QT_VULKAN_LIB. Die Anführungszeichen sind
-    # Teil der Definition, damit der Compiler ein String-Literal sieht.
-    target_compile_definitions(${PROJECT_NAME} PRIVATE
-        "VULKAN_MOLTENVK_LIBRARY=\"${MOLTENVK_LIBRARY}\""
-    )
-else()
-    target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Vulkan)
-endif()
 ```
 
 Bauen und starten (im Verzeichnis `tutorial/`):
@@ -302,11 +248,11 @@ cmake --build build
 ./build/VulkanQt
 ```
 
-Das Flag `VULKAN_MOLTENVK` ist unter Apple standardmäßig `ON`
-(`${APPLE}`), sonst `OFF`. Auf macOS kann man es also weglassen; unter Linux
-schaltet `-DVULKAN_MOLTENVK=ON` denselben MoltenVK-Pfad ein, was vor allem zum
-Testen der CMake-Logik ohne Mac nützlich ist. Wer auf dem Mac stattdessen den
-LunarG-Loader benutzen will, baut mit `-DVULKAN_MOLTENVK=OFF` (siehe unten).
+`find_package(Vulkan REQUIRED)` setzt `Vulkan::Vulkan` (Loader) und
+`Vulkan_INCLUDE_DIRS`. Gegen den Loader wird gelinkt; die Implementierung
+dahinter (Mesa/RADV, NVIDIA, Intel, lavapipe …) wählt der Loader zur Laufzeit
+anhand der installierten ICDs. Deshalb braucht der Code dafür keine
+Sonderfälle.
 
 **Wichtig:** `--target-env` muss zur Vulkan-API-Version passen, die die
 Instanz anfordert. Wir setzen beides auf 1.2 (siehe Kapitel 1.1). Bei
@@ -314,112 +260,6 @@ Instanz anfordert. Wir setzen beides auf 1.2 (siehe Kapitel 1.1). Bei
 `glslangValidator` verhält sich genauso (geprüft: `version 0x010500`).
 Passt es nicht, meldet die Validierung
 `Invalid SPIR-V binary version 1.5 for target environment SPIR-V 1.0`.
-
-### macOS (Apple Silicon) und MoltenVK
-
-macOS hat **kein natives Vulkan**. Der etablierte Weg ist
-[MoltenVK](https://github.com/KhronosGroup/MoltenVK): eine Bibliothek, die
-Vulkan-Aufrufe zur Laufzeit auf Metal abbildet. Für den Code ändert sich
-dadurch nichts – `QVulkanInstance`, `QVulkanWindow` und alle `Vk…`-Strukturen
-bleiben identisch. Es geht also nicht um ein anderes API, sondern nur um eine
-andere Implementierung unter der Haube.
-
-Drei Voraussetzungen müssen auf dem Mac erfüllt sein:
-
-1. **Qt muss mit Vulkan gebaut sein.** Die offiziellen Qt-Installer-Binaries
-   enthalten kein Vulkan (die `QVulkan*`-Klassen fehlen dann komplett). Mit
-   Homebrew ist es enthalten, weil `qtbase` gegen `vulkan-headers` und
-   `molten-vk` gebaut wird:
-
-   ```bash
-   brew install qtbase vulkan-headers molten-vk shaderc
-   ```
-
-   Alternativ das komplette LunarG Vulkan SDK installieren und `VULKAN_SDK`
-   setzen; darin sind Header, Loader, MoltenVK und `glslc` enthalten.
-
-2. **Vulkan-Header** für die Kompilierung (`vulkan/vulkan.h`). Qt selbst kommt
-   zwar mit Notfall-Typedefs aus, unser Renderer braucht aber die echten
-   Strukturen wie `VkPhysicalDeviceMemoryProperties`.
-
-3. **Ein GLSL-Compiler.** `glslc` (aus `shaderc` oder dem SDK) ist der
-   Normalfall; Homebrew's `molten-vk` bringt ihn nicht mit. Fehlt `glslc`,
-   nimmt das CMake automatisch `glslangValidator` (aus `glslang`).
-
-Der Build erkennt das Backend selbst (im Verzeichnis `tutorial/`):
-
-```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-./build/VulkanQt
-```
-
-Auf Apple ist `VULKAN_MOLTENVK` automatisch `ON`. Das CMake sucht
-`libMoltenVK.dylib` und die Vulkan-Header und schreibt den Bibliothekspfad als
-`VULKAN_MOLTENVK_LIBRARY` in die Binary. Zur Laufzeit setzt `main.cpp` daraus
-`QT_VULKAN_LIB` – mehr braucht Qt nicht, um MoltenVK zu laden:
-
-```bash
-# passiert automatisch; manuell nur nötig, wenn man den Build-Pfad überschreiben will
-export QT_VULKAN_LIB=/opt/homebrew/lib/libMoltenVK.dylib
-```
-
-Eine bereits gesetzte Variable wird respektiert. So kann man ohne Neubau z. B.
-eine andere MoltenVK-Version oder das LunarG-SDK testen.
-
-Falls CMake das falsche Qt findet (z. B. parallel installierte
-Installer-Binaries), hilft:
-`cmake ... -DCMAKE_PREFIX_PATH="$(brew --prefix qtbase)"`.
-
-**Alternative mit echtem Loader.** Wer `vulkan-loader` installiert hat, kann
-statt des direkten MoltenVK-Ladens den üblichen Weg gehen:
-
-```bash
-brew install vulkan-loader
-cmake -S . -B build -G Ninja -DVULKAN_MOLTENVK=OFF
-export VK_ICD_FILENAMES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json
-./build/VulkanQt
-```
-
-(Neuere Loader akzeptieren dafür auch `VK_DRIVER_FILES`; `VK_ICD_FILENAMES`
-funktioniert weiterhin.)
-
-Dann linkt das Projekt gegen `Vulkan::Vulkan`, und der Loader reicht die
-Aufrufe an MoltenVK weiter. Für dieses Tutorial ist der direkte Weg kürzer,
-weil er ohne zusätzliche Installation funktioniert.
-
-**`VK_KHR_portability_subset`.** MoltenVK meldet das Gerät als
-„Portability“-Implementierung und bietet diese Device-Extension an. Die
-Vulkan-Spezifikation verlangt, dass eine Anwendung sie aktiviert, wenn sie
-vorhanden ist. Qt 6.8 tut das nicht von selbst, deshalb fordert
-`VulkanWindow` sie im Konstruktor an (siehe Kapitel 1.1). Auf Linux wird die
-Anfrage von `QVulkanWindow` stillschweigend verworfen, weil die Extension dort
-nicht existiert.
-
-**Was auf dem Mac anders ist:**
-
-- **Unified Memory.** Apple Silicon hat keinen separaten VRAM. Buffer mit
-  `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT` liegen im selben Speicher wie der
-  Hauptspeicher; der Staging-Kopie-Schritt aus Kapitel 1.2 funktioniert
-  trotzdem und bleibt die portable Lösung. `findMemoryType()` sucht weiterhin
-  nach `DEVICE_LOCAL`, weil MoltenVK entsprechende Speichertypen anbietet.
-- **Keine Validation-Layer.** Der Khronos-Validation-Layer ist auf macOS nicht
-  verfügbar. Die Abfrage in `main.cpp` überspringt ihn dann einfach. MoltenVK
-  selbst loggt bei Bedarf über `MVK_CONFIG_LOG_LEVEL` (siehe MoltenVK-Doku).
-- **Kein XCB.** Der Linux-Workaround `QT_QPA_PLATFORM=xcb` ist im Code auf
-  `Q_OS_LINUX` begrenzt; auf macOS läuft die Cocoa-Plattform.
-- **Fenster/Einbettung.** `QWidget::createWindowContainer()` funktioniert auch
-  mit einem `QVulkanWindow`; das native `CAMetalLayer`-Backing übernimmt
-  MoltenVK zusammen mit Qt.
-- **API-Version.** MoltenVK 1.4 implementiert Vulkan 1.2 (plus Extensions).
-  `setApiVersion(QVersionNumber(1, 2))` und
-  `--target-env=vulkan1.2` passen deshalb weiterhin.
-
-> **Getestet?** Der macOS-Pfad ist hier sorgfältig vorbereitet, aber auf diesem
-> Rechner (Linux/AMD) nicht real gelaufen. Wenn etwas klemmt, sind die ersten
-> Anlaufstellen: `QT_LOGGING_RULES="qt.vulkan=true"` (zeigt, welche Bibliothek
-> Qt lädt), `otool -L build/VulkanQt` und ein Blick in
-> `QT_VULKAN_LIB`/`VK_ICD_FILENAMES`.
 
 ---
 
@@ -438,46 +278,26 @@ nach dem Fenster zerstört.
 #include <QVulkanInstance>
 #include <QtGui/qtguiglobal.h>
 
-// Qt ohne Vulkan-Support (z. B. die offiziellen macOS-Binaries) bricht hier
-// mit einer klaren Meldung ab statt mit "unbekannter Typ" irgendwo im Code.
+// Qt ohne Vulkan-Support bricht hier mit einer klaren Meldung ab statt mit
+// "unbekannter Typ" irgendwo im Code.
 #if !QT_CONFIG(vulkan)
-#  error "This Qt build has no Vulkan support. Use a Qt build with Vulkan enabled (on macOS e.g. Homebrew's qtbase), not the official Qt installer binaries."
+#  error "This Qt build has no Vulkan support. Use a Qt build with Vulkan enabled."
 #endif
-
-namespace
-{
-// Auf macOS ist MoltenVK die Vulkan-Implementierung. CMake hat den Pfad beim
-// Konfigurieren ermittelt und als String-Makro hinterlegt; QT_VULKAN_LIB sagt
-// Qt, welche Bibliothek es laden soll. Eine vorhandene Variable bleibt stehen.
-void setupVulkanBackend()
-{
-#ifdef VULKAN_MOLTENVK_LIBRARY
-    if (qEnvironmentVariableIsEmpty("QT_VULKAN_LIB"))
-        qputenv("QT_VULKAN_LIB", QByteArrayLiteral(VULKAN_MOLTENVK_LIBRARY));
-#endif
-}
-}
 
 int main(int argc, char* argv[])
 {
 #if defined(Q_OS_LINUX)
     // Wayland kann fremde Oberflächen nicht einbetten
     // (QWidget::createWindowContainer) -> über X11/XWayland laufen.
-    // macOS und Windows kennen diese Einschränkung nicht.
     qputenv("QT_QPA_PLATFORM", "xcb");
 #endif
-
-    // Muss vor QVulkanInstance::create() laufen: erst dann lädt Qt die
-    // Vulkan-Bibliothek.
-    setupVulkanBackend();
 
     QApplication app(argc, argv);
 
     QVulkanInstance instance;
     instance.setApiVersion(QVersionNumber(1, 2));   // muss zu --target-env passen
 
-    // Validation Layer nur aktivieren, wenn er installiert ist. Auf macOS
-    // gibt es ihn nicht; die Abfrage spart dann nur die Warnung.
+    // Validation Layer nur aktivieren, wenn er installiert ist.
     if (instance.supportedLayers().contains(QByteArrayLiteral("VK_LAYER_KHRONOS_validation")))
         instance.setLayers({ QByteArrayLiteral("VK_LAYER_KHRONOS_validation") });
 
@@ -532,14 +352,6 @@ using namespace Gpu;
 
 VulkanWindow::VulkanWindow()
 {
-#if defined(Q_OS_MACOS)
-    // MoltenVK bietet die Device-Extension VK_KHR_portability_subset an. Laut
-    // Spezifikation MUSS die Anwendung sie aktivieren, wenn sie vorhanden ist.
-    // Qt 6.8 fügt sie nicht selbst hinzu. Der Konstruktor ist der richtige Ort,
-    // weil setDeviceExtensions() vor der Initialisierung laufen muss; nicht
-    // unterstützte Extensions filtert QVulkanWindow selbst heraus.
-    setDeviceExtensions({ QByteArrayLiteral("VK_KHR_portability_subset") });
-#endif
 }
 
 QVulkanWindowRenderer* VulkanWindow::createRenderer()
@@ -1579,12 +1391,384 @@ Typische Stolpersteine, die wir beim Bau dieses Kapitels tatsächlich hatten:
 
 ---
 
+## Kapitel 1.2.5: Indiziertes Zeichnen – Dreieck und Viereck
+
+Bis hierher war der Vertex-Buffer deckungsgleich mit dem, was gezeichnet
+wurde: drei Vertices, ein Aufruf `vkCmdDraw(cmd, 3, 1, 0, 0)`. Ein Viereck
+lässt sich so nicht sauber beschreiben, denn ein Viereck besteht aus zwei
+Dreiecken – also aus sechs Ecken. Zwei davon sind Kopien: Die Diagonale
+berührt zwei Ecken, die beide Dreiecke gemeinsam haben.
+
+Der Ausweg heißt **Index-Buffer**. Man lädt jede Ecke genau einmal hoch und
+beschreibt die Dreiecke über Nummern in diese Eckenliste. Das Dreieck bleibt
+dabei als eigener, nicht indizierter Buffer erhalten – es zeigt den
+einfacheren Weg und wird links neben dem Viereck gezeichnet.
+
+### Warum Indizes?
+
+Für unser Viereck mit `Vertex = { position[3], color[3] }` (24 Byte pro Ecke):
+
+| | ohne Indizes | mit Indizes |
+| --- | --- | --- |
+| Vertices im Buffer | 6 | 4 |
+| Vertex-Daten | 144 B | 96 B |
+| Index-Daten (`uint16_t`) | 0 B | 12 B |
+| Vertex-Shader-Aufrufe pro Frame | 6 | 4 |
+
+Die Bytes sind der kleinere Gewinn. Wichtiger ist, dass der Vertex-Shader nur
+viermal läuft. Bei einem Viereck ist das noch harmlos; bei einem Würfel mit
+hunderten Dreiecken und echten Vertex-Shadern (Beleuchtung, Animation) ist es
+der Unterschied zwischen „läuft“ und „läuft nicht“. Moderne GPUs haben
+zusätzlich einen Cache für bereits verarbeitete Vertices (Post-Transform-Cache):
+Ein Vertex, der kurz zuvor schon transformiert wurde, wird wiederverwendet,
+statt erneut durch den Vertex-Shader zu laufen. Damit das greift, müssen die
+Indizes die Ecken in sinnvoller Reihenfolge ansprechen – die GPU schaut sich
+nur ein kleines Fenster von Indizes an, nicht den ganzen Buffer.
+
+Sobald Texturkoordinaten dazukommen (Kapitel 1.3), kommen pro Ecke weitere
+Bytes dazu – mit jedem zusätzlichen Attribut wächst der Vorteil.
+
+### Vier Ecken, sechs Indizes
+
+```cpp
+struct Vertex
+{
+    // Offset  0
+    float position[3];
+
+    // Offset 12
+    float color[3];
+};
+
+constexpr Vertex kQuad[] =
+{
+    { { -0.7f, -0.7f, 0.0f }, {1.0f, 0.0f, 0.0f} },   // 0: oben links (rot)
+    { {  0.7f, -0.7f, 0.0f }, {0.0f, 1.0f, 0.0f} },   // 1: oben rechts (grün)
+    { {  0.7f,  0.7f, 0.0f }, {0.0f, 0.0f, 1.0f} },   // 2: unten rechts (blau)
+    { { -0.7f,  0.7f, 0.0f }, {1.0f, 1.0f, 0.0f} }    // 3: unten links (gelb)
+};
+
+// Zwei Dreiecke: 0-1-2 und 2-3-0. Die Diagonale verläuft von Ecke 0 nach
+// Ecke 2 und wird von beiden Dreiecken gemeinsam benutzt.
+constexpr uint16_t kQuadIndices[] =
+{
+    0, 1, 2,
+    2, 3, 0
+};
+```
+
+Die Kommentare beschreiben das **Bild**, nicht die Mathematik: In Vulkan zeigt
+die NDC-Y-Achse nach unten, `-0.7` landet also am oberen Fensterrand. Wer von
+OpenGL kommt, hat das genau andersherum im Kopf – und wundert sich, warum sein
+„unten links“ oben links erscheint.
+
+Das zweite Dreieck könnte genauso gut `0, 2, 3` heißen – dieselbe Fläche,
+nur ein anderer Startpunkt. Wichtig ist, dass beide Dreiecke **gleich herum**
+laufen. Solange `cullMode` auf `VK_CULL_MODE_NONE` steht (so ist unsere
+Pipeline eingestellt), ist die Wickelrichtung egal. Wer später Rückseiten
+wegcullt, muss darauf achten: Im Framebuffer zeigt die Y-Achse nach unten,
+deshalb erscheint ein in NDC gegen den Uhrzeigersinn laufendes Dreieck auf dem
+Bildschirm im Uhrzeigersinn. Beide Dreiecke unseres Vierecks verhalten sich
+hier gleich – das ist der Punkt.
+
+`uint16_t` reicht bis 65535 Ecken. Für unsere vier ist das reichlich; der
+Vorteil gegenüber `uint32_t` ist der halbierte Index-Verbrauch. Wer mehr als
+65535 Vertices in einem Buffer hat, muss auf `VK_INDEX_TYPE_UINT32` wechseln.
+
+### Der Index-Buffer
+
+Anlegen läuft exakt wie beim Vertex-Buffer: Staging-Buffer füllen, in
+device-lokalen Speicher kopieren, Staging freigeben. Nur die Usage-Flags
+unterscheiden sich.
+
+```cpp
+void VulkanRenderer::createIndexBuffer()
+{
+    // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
+    Buffer staging;
+
+    createBuffer
+    (
+        sizeof(kQuadIndices),
+        // Staging ist die QUELLE der Kopie, deshalb TRANSFER_SRC. Das Flag
+        // INDEX_BUFFER gehört an den Ziel-Buffer, nicht hierher.
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        &staging,
+        kQuadIndices,
+        sizeof(kQuadIndices)
+    );
+
+    // 2. Ziel: schneller Device-Speicher (VRAM), spaeter vom Index-Fetch
+    //    gelesen, deshalb INDEX_BUFFER | TRANSFER_DST.
+    m_indexBuffer = {};
+    createBuffer
+    (
+        sizeof(kQuadIndices),
+        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+        &m_indexBuffer
+    );
+
+    // 3. Kopieren und Staging wieder freigeben.
+    copyBuffer(staging.buffer, m_indexBuffer.buffer, sizeof(kQuadIndices));
+    destroyBuffer(&staging);
+}
+```
+
+Diese Usage-Flags sind eine echte Stolperfalle, und wir sind beim Bau dieses
+Kapitels direkt hineingelaufen: Im Staging-Buffer stand zuerst
+`VK_BUFFER_USAGE_INDEX_BUFFER_BIT`. Das klingt logisch („es ist doch ein
+Index-Buffer“), ist aber falsch. Die Validation Layer meldet dann:
+
+```text
+vkCmdCopyBuffer(): srcBuffer ... requires VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+```
+
+Die Regel ist simpel: **Jeder Buffer, der kopiert wird, braucht zusätzlich
+`TRANSFER_SRC` (als Quelle) oder `TRANSFER_DST` (als Ziel), passend zur
+Richtung.** Dass der Ziel-Buffer ein Index-Buffer ist, ändert daran nichts.
+
+Nebenbei: Für ein paar Dutzend Indizes könnte man den Staging-Buffer auch
+weglassen und direkt host-sichtbaren Speicher mit `INDEX_BUFFER`-Usage
+benutzen. Der Umweg über device-lokalen Speicher ist trotzdem das Muster, das
+man behalten will – bei großen Meshes ist er deutlich schneller.
+
+Der Header bekommt dazu `m_indexBuffer` und `createIndexBuffer()`; die
+Reihenfolge in `initResources()` ist:
+
+```cpp
+queryMemoryProperties();
+createTriangleBuffer();
+createVertexBuffer();
+createIndexBuffer();
+createPipeline();
+```
+
+`createIndexBuffer()` darf vor oder nach dem Vertex-Buffer laufen – die beiden
+kennen sich nicht. Erst beim Zeichnen müssen beide gebunden sein.
+
+### Binden und zeichnen
+
+```cpp
+VkDeviceSize offset = 0;
+
+const VkBuffer vertexBuffer = m_vertexBuffer.buffer;
+m_deviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
+
+// Der Index-Buffer muss vor dem Draw gebunden sein. Offset 0 ist der Start
+// im Buffer, UINT16 passt zu unserem uint16_t-Array.
+m_deviceFunctions->vkCmdBindIndexBuffer(commandBuffer,
+                                        m_indexBuffer.buffer,
+                                        0,
+                                        VK_INDEX_TYPE_UINT16);
+
+m_deviceFunctions->vkCmdDrawIndexed
+(
+    commandBuffer,
+    uint32_t(std::size(kQuadIndices)),  // indexCount
+    1,                                  // instanceCount
+    0,                                  // firstIndex
+    0,                                  // vertexOffset
+    0                                   // firstInstance
+);
+```
+
+Die Parameter von `vkCmdDrawIndexed()`:
+
+| Parameter | Bedeutung |
+| --- | --- |
+| `indexCount` | Wie viele Indizes gelesen werden (6, nicht 2 Dreiecke) |
+| `instanceCount` | Anzahl Instanzen; 1 = kein Instancing |
+| `firstIndex` | Startposition im Index-Buffer, **in Indizes**, nicht in Bytes |
+| `vertexOffset` | Wird auf jeden gelesenen Index addiert |
+| `firstInstance` | Erste Instanz-ID (`gl_InstanceIndex`) |
+
+`std::size()` kommt aus `<iterator>` und liefert die Elementzahl des Arrays –
+robuster als ein hartkodiertes `6`, das nach dem Ergänzen einer Ecke still
+falsch wäre.
+
+**Der Fehler, den wir gemacht haben:** Der Index-Buffer war gebunden, aber im
+Draw stand weiterhin `vkCmdDraw(commandBuffer, 3, 1, 0, 0)`. Das kompiliert,
+läuft ohne Validation-Meldung und zeichnet … ein Dreieck. `vkCmdDraw()` liest
+die Vertices schlicht der Reihe nach aus dem Vertex-Buffer und ignoriert den
+Index-Buffer vollständig. Gebunden zu haben reicht nicht – es muss auch der
+passende Draw-Befehl sein. Merksatz: **`vkCmdDrawIndexed()` ohne gebundenen
+Index-Buffer ist ein Fehler; `vkCmdDraw()` mit gebundenem Index-Buffer ist
+kein Fehler, benutzt ihn aber nicht.**
+
+### Zwei Objekte, eine Pipeline: Viewport und Scissor
+
+Dreieck und Viereck sollen nebeneinander erscheinen. Dafür gibt es mehrere
+Wege (zwei Vertex-Buffer in einem großen Buffer mit `vertexOffset`, zwei
+Pipelines, zwei Renderpass-Durchläufe). Der billigste: beide Objekte benutzen
+dieselbe Pipeline, und wir setzen vor jedem Draw **Viewport und Scissor** neu.
+
+Das funktioniert nur, weil beide Zustände in der Pipeline als *dynamisch*
+deklariert sind (`VK_DYNAMIC_STATE_VIEWPORT`, `VK_DYNAMIC_STATE_SCISSOR`).
+Wären sie statisch, müsste für jede Aufteilung eine eigene Pipeline gebaut
+werden.
+
+Der Viewport bildet NDC auf Fensterkoordinaten ab:
+
+```text
+x_fenster = viewport.x + (x_ndc + 1) * viewport.width  / 2
+y_fenster = viewport.y + (y_ndc + 1) * viewport.height / 2
+```
+
+Ein Viewport mit halber Breite und halber Höhe bildet NDC also auf ein
+Rechteck ab, das ein Viertel der Fensterfläche groß ist. Wird nur die Breite
+halbiert, bleibt die Höhe voll – die Formen werden horizontal gestaucht.
+Deshalb werden **beide** Dimensionen halbiert, und die Viewports liegen
+vertikal mittig:
+
+```cpp
+const uint32_t width  = uint32_t(size.width());
+const uint32_t height = uint32_t(size.height());
+const float halfWidth  = float(width) * 0.5f;
+const float halfHeight = float(height) * 0.5f;
+const float halfTop    = halfHeight * 0.5f;
+
+// --- links: Dreieck, nicht indiziert -------------------------------------
+VkViewport leftViewport = { 0.0f, halfTop, halfWidth, halfHeight, 0.0f, 1.0f };
+VkRect2D   leftScissor  = { { 0, 0 }, { width / 2, height } };
+m_deviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &leftViewport);
+m_deviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &leftScissor);
+
+VkDeviceSize offset = 0;
+const VkBuffer triangleBuffer = m_triangleBuffer.buffer;
+m_deviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &triangleBuffer, &offset);
+m_deviceFunctions->vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+
+// --- rechts: Viereck, indiziert -----------------------------------------
+VkViewport rightViewport = { halfWidth, halfTop, halfWidth, halfHeight, 0.0f, 1.0f };
+VkRect2D   rightScissor  = { { int32_t(width / 2), 0 },
+                             { width - width / 2, height } };
+m_deviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &rightViewport);
+m_deviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &rightScissor);
+
+const VkBuffer quadBuffer = m_vertexBuffer.buffer;
+m_deviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &quadBuffer, &offset);
+m_deviceFunctions->vkCmdBindIndexBuffer(commandBuffer, m_indexBuffer.buffer, 0,
+                                        VK_INDEX_TYPE_UINT16);
+m_deviceFunctions->vkCmdDrawIndexed(commandBuffer,
+                                    uint32_t(std::size(kQuadIndices)),
+                                    1, 0, 0, 0);
+```
+
+Ein paar Details:
+
+- `VkViewport.y` ist die **obere** Kante im Framebuffer (Y zeigt nach unten).
+  `halfTop = height / 4` zentriert den Ausschnitt vertikal.
+- Der Scissor ist ein hartes Rechteck in Fensterkoordinaten. Für diese
+  Aufteilung würde der Viewport allein reichen, denn NDC-Geometrie landet
+  immer innerhalb des Viewport-Rechtecks. Der Scissor macht die Absicht
+  explizit und ist dann nötig, wenn sich mehrere Draws einen großen Viewport
+  teilen und nur Ausschnitte sichtbar sein sollen (etwa bei UI-Clipbereichen).
+- `width - width / 2` statt `width / 2` fängt ungerade Breiten ab. Bei
+  ungeraden Zahlen bleibt sonst eine Spalte unbedeckt.
+- `vkCmdSetViewport()` und `vkCmdSetScissor()` gelten ab dem Aufruf für alle
+  folgenden Draws im Command-Buffer – die Reihenfolge *setzen, dann zeichnen*
+  ist also wesentlich. Ein späteres `vkCmdDraw()` ohne erneutes Setzen würde
+  den zuletzt gesetzten Viewport benutzen.
+- Das Binden von Vertex- und Index-Buffer ist unabhängig; beide müssen vor dem
+  Draw aktuell sein. Ein nicht gebundener Vertex-Buffer ist ein
+  Validation-Fehler, kein stilles Nichts.
+
+### Header und Lebenszyklus
+
+```cpp
+// Drei Puffer, drei Wege:
+//   m_triangleBuffer: 3 Vertices, nicht indiziert (vkCmdDraw)
+//   m_vertexBuffer + m_indexBuffer: 4 Vertices + 6 Indizes (vkCmdDrawIndexed)
+Buffer m_triangleBuffer;
+Buffer m_vertexBuffer;
+Buffer m_indexBuffer;
+
+void createTriangleBuffer();
+void createVertexBuffer();
+void createIndexBuffer();
+```
+
+`releaseResources()` muss alle drei freigeben. Weil `destroyBuffer()` den
+Buffer zurücksetzt, ist die Reihenfolge egal, aber vollständig muss sie sein:
+
+```cpp
+destroyBuffer(&m_triangleBuffer);
+destroyBuffer(&m_vertexBuffer);
+destroyBuffer(&m_indexBuffer);
+```
+
+Der Grund, warum das Dreieck nicht einfach durch das Viereck ersetzt wird:
+Der nicht indizierte Pfad ist eigenständiger Code, der später in der kleinen
+Bibliothek gebraucht wird (und beim Würfel wieder auftaucht, wenn Vertices
+absichtlich ohne Index-Buffer gezeichnet werden). Außerdem ist es der
+Vergleich, der den Unterschied erklärt.
+
+### Kontrolle
+
+Erwartetes Bild: links ein Dreieck mit Farbverlauf rot (Spitze oben) → grün
+(unten rechts) → blau (unten links), rechts ein Viereck mit Farbverlauf rot
+(oben links) → grün (oben rechts) → blau (unten rechts) → gelb (unten links),
+auf schwarzem Hintergrund. Beide Formen sind gleich skaliert – ein NDC-Schritt
+ist in beiden Hälften gleich viele Pixel – und sitzen mittig in ihrer Hälfte.
+Im Terminal steht nichts vom Validation Layer.
+
+Zwei Beobachtungen, die zunächst wie Fehler aussehen:
+
+**Entlang der Diagonale des Vierecks ist eine sichtbare Farbkante.** Das ist
+kein Geometriefehler, sondern Mathematik. Innerhalb eines Dreiecks werden die
+Eckfarben baryzentrisch interpoliert, also linear. Eine lineare Funktion ist
+durch drei Werte eindeutig bestimmt – die vierte Ecke bleibt außen vor. Für
+das linke Dreieck (0-1-2) ergibt sich eine andere lineare Funktion als für das
+rechte (2-3-0). Beide stimmen nur auf der gemeinsamen Kante überein. Der
+Farbverlauf ist damit stetig (C0), aber seine Ableitung springt (C1) – man
+sieht einen Knick. Wer einen glatten Verlauf will, berechnet die Farbe im
+Fragment-Shader aus der Position statt sie zu interpolieren.
+
+**Das Dreieck sitzt woanders.** Dadurch, dass der Viewport halbiert ist, sind
+die Formen im Verhältnis zum Fenster kleiner und sitzen in der jeweiligen
+Mitte. Das Dreieck liegt jetzt in der linken Hälfte, nicht mehr in der
+Fenstermitte. Wer das alte Bild erwartet, sucht an der falschen Stelle.
+
+### `gl_VertexIndex` ist jetzt ein Index
+
+In Kapitel 1.2 („Variante A“) hat der Vertex-Shader `gl_VertexIndex` als
+Eckennummer benutzt, um drei Farben aus einem Array zu holen. Mit einem
+Index-Buffer ändert sich die Bedeutung: `gl_VertexIndex` enthält den **Wert
+aus dem Index-Buffer**, nicht einen laufenden Zähler von 0 bis `indexCount-1`.
+
+Für das Dreieck ist das noch identisch (0, 1, 2). Beim Viereck lauten die
+Werte 0, 1, 2, 2, 3, 0 – dieselbe Ecke 2 erscheint zweimal mit demselben
+Index. Genau das will man: Die Farbe hängt an der Ecke, nicht an der
+Position im Draw-Aufruf.
+
+`vertexOffset` aus `vkCmdDrawIndexed()` wird auf jeden gelesenen Index
+addiert, bevor der Vertex geholt wird. Damit lassen sich mehrere Objekte in
+einem gemeinsamen Vertex-Buffer unterbringen: Objekt A bei Offset 0, Objekt B
+bei Offset 4, und der Index-Buffer enthält für beide dieselben lokalen
+Nummern. Das ist der Weg, den wir beim Würfel gehen werden.
+
+### Ausblick: der Würfel
+
+Ein Würfel hat 8 Ecken und 12 Dreiecke, also 36 Indizes. Ohne Index-Buffer
+wären es 36 Vertices mit je 24 Byte (864 B) statt 8 Vertices (192 B) plus
+36 Indizes (72 B). Der Vertex-Shader liefe 36-mal statt 8-mal. Sobald jede
+Fläche eigene Normalen und Texturkoordinaten bekommt (Kapitel 2.1), werden
+daraus 24 Ecken – der Index-Buffer bleibt trotzdem sinnvoll, weil sonst 36
+Vertices nötig wären. Das ist der Grund, warum indiziertes Zeichnen nicht „die
+kompliziertere Variante“ ist, sondern der Normalfall – und warum das Dreieck
+im Projekt bleibt: als Referenz für den einfachen Fall.
+
+---
+
 ## Kapitel 1.3: Texturen
 
-Aus dem Dreieck wird ein texturiertes Quad. Dafür kommen vier Dinge dazu:
-Texturkoordinaten im Vertex, ein Index-Buffer, ein Bild im Device-Speicher
-(über einen Staging-Buffer gefüllt) und ein Descriptor-Set, das Bild und
-Sampler an den Fragment-Shader bindet.
+Aus dem Dreieck wird ein texturiertes Quad. Die Technik dahinter – Index-Buffer
+plus `vkCmdDrawIndexed()` – ist seit Kapitel 1.2.5 bekannt. Dazu kommen drei
+Dinge: Texturkoordinaten im Vertex, ein Bild im Device-Speicher (über einen
+Staging-Buffer gefüllt) und ein Descriptor-Set, das Bild und Sampler an den
+Fragment-Shader bindet.
 
 Im Header kommen dafür `m_indexBuffer`, `m_textureImage`, `m_textureMemory`,
 `m_textureView`, `m_sampler`, `m_descriptorSetLayout`, `m_descriptorPool`,
@@ -2058,10 +2242,8 @@ die Spezifikation. Praktisch sind drei Kategorien:
 - Sieht alles „verkehrt“ aus? Wickelrichtung/Culling, UV-Ursprung, fehlender
   Tiefentest.
 - Ist es zu hell/dunkel? sRGB vs. linear.
-- **Nur macOS:** Startet nicht oder `QVulkanWindow` fehlt im Build? Prüfen, ob
-  Qt mit Vulkan gebaut wurde (`QT_CONFIG(vulkan)`), ob `QT_VULKAN_LIB` auf
-  `libMoltenVK.dylib` zeigt und ob `VK_KHR_portability_subset` angefordert
-  wird.
+- **Fehlt `QVulkanWindow` im Build?** Dann wurde Qt ohne Vulkan gebaut
+  (`QT_CONFIG(vulkan)`); ein Qt-Build mit Vulkan-Unterstützung verwenden.
 - Hängt die App beim Beenden? `releaseResources()` muss alle Objekte
   freigeben, die die GPU noch benutzen könnte – vorher `vkQueueWaitIdle`
   bzw. auf Fences warten.

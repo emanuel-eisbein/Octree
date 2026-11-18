@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 namespace {
@@ -24,7 +25,10 @@ struct Vertex
     float position[3];
 
     // Offset 12
-    float color[3];      
+    float color[3];   
+    
+    // Offset 24
+    //float texCoord[2];
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -32,7 +36,24 @@ constexpr Vertex kTriangle[] =
 {
     { {  0.0f, -0.5f, 0.0f }, {1.0f, 0.0f, 0.0f} },
     { {  0.5f,  0.5f, 0.0f }, {0.0f, 1.0f, 0.0f} },
-    { { -0.5f,  0.5f, 0.0f }, {0.0f, 0.0f, 1.0f} },
+    { { -0.5f,  0.5f, 0.0f }, {0.0f, 0.0f, 1.0f} }
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+constexpr Vertex kQuad[] = 
+{
+    { { -0.7f, -0.7f, 0.0f }, {1.0f, 0.0f, 0.0f} },
+    { {  0.7f, -0.7f, 0.0f }, {0.0f, 1.0f, 0.0f} },
+    { {  0.7f,  0.7f, 0.0f }, {0.0f, 0.0f, 1.0f} },
+    { { -0.7f,  0.7f, 0.0f }, {1.0f, 1.0f, 0.0f} }
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+// Ein Quad aus zwei Dreiecken: 0-1-2 und 0-2-3.
+constexpr uint16_t kQuadIndices[] = 
+{
+    0, 1, 2, 
+    2, 3, 0 
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -99,22 +120,54 @@ void VulkanRenderer::startNextFrame()
     {
         mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeline);
 
-        // Viewport und Scissor sind dynamisch (siehe Pipeline), werden also pro
-        // Frame gesetzt. Dadurch ueberlebt ein Fenster-Resize ohne Neubau der
-        // Pipeline; QVulkanWindow tauscht nur die Swapchain aus.
-        VkViewport viewport = { 0.0f, 0.0f, float(size.width()), float(size.height()), 0.0f, 1.0f };
-        VkRect2D scissor = { { 0, 0 }, { uint32_t(size.width()), uint32_t(size.height()) } };
+        VkDeviceSize offset = 0;
+
+        // Beide Objekte benutzen dieselbe Pipeline. Getrennt werden sie nur
+        // durch Viewport und Scissor: links das Dreieck, rechts das Quad.
+        //
+        // Breite UND Hoehe werden halbiert, damit das Seitenverhaeltnis
+        // erhalten bleibt. Nur die Breite zu halbieren wuerde die Formen
+        // horizontal stauchen. Die Viewports liegen vertikal mittig.
+        //const uint32_t width  = uint32_t(size.width());
+        //const uint32_t height = uint32_t(size.height());
+        //const float halfWidth  = float(width) * 0.5f;
+        //const float halfHeight = float(height) * 0.5f;
+        //const float halfTop    = halfHeight * 0.5f;
+
+        //VkViewport leftViewport = { 0.0f, halfTop, halfWidth, halfHeight, 0.0f, 1.0f };
+        //VkRect2D   leftScissor  = { { 0, 0 }, { width / 2, height } };
+        //mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &leftViewport);
+        //mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &leftScissor);
+
+        // Links: nicht indiziert. vkCmdDraw nimmt die ersten drei Vertices aus
+        // dem gebundenen Vertex-Buffer - genau unser Dreieck.
+        //VkDeviceSize offset = 0;
+        //const VkBuffer triangleBuffer = mTriangleBuffer.buffer;
+        //mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &triangleBuffer, &offset);
+        //mDeviceFunctions->vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+
+        // indiziert. Der Index-Buffer bestimmt, welche Vertices die
+        // beiden Dreiecke des Quads bilden. Er wird vor dem Draw gebunden.
+        VkViewport viewport = { 0, 0, float(size.width()), float(size.height()), 0.0f, 1.0f };
+        VkRect2D   scissor  = { { 0, 0 }, { uint32_t(size.width()), uint32_t(size.height()) } };
         mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
         mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-        // Buffer 0 binden; der Offset ist der Startpunkt im Buffer (hier 0).
-        VkDeviceSize offset = 0;
-        const VkBuffer vertexBuffer = mVertexBuffer.buffer;
+        const VkBuffer quadBuffer = mVertexBuffer.buffer;
+        mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &quadBuffer, &offset);
+        mDeviceFunctions->vkCmdBindIndexBuffer(commandBuffer, mIndexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);
 
-        mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer, &offset);
-
-        // 3 Vertices, 1 Instanz, erster Vertex 0, erste Instanz 0.
-        mDeviceFunctions->vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+        // 6 Indizes (zwei Dreiecke), 1 Instanz, erster Index 0,
+        // Vertex-Offset 0, erste Instanz 0.
+        mDeviceFunctions->vkCmdDrawIndexed
+        (
+            commandBuffer,
+            uint32_t(std::size(kQuadIndices)),
+            1,
+            0,
+            0,
+            0
+        );
     }
 
     mDeviceFunctions->vkCmdEndRenderPass(commandBuffer);
@@ -130,6 +183,7 @@ void VulkanRenderer::initResources()
 
     queryMemoryProperties();
     createVertexBuffer();
+    createIndexBuffer();
     createPipeline();
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -149,12 +203,14 @@ void VulkanRenderer::releaseResources()
         }
 
         destroyBuffer(&mVertexBuffer);
+        destroyBuffer(&mIndexBuffer);
     }
 
     mPipeline = VK_NULL_HANDLE;
     mPipelineLayout = VK_NULL_HANDLE;
 
     mVertexBuffer    = {};
+    mIndexBuffer     = {};
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;
 }
@@ -362,26 +418,59 @@ void VulkanRenderer::createVertexBuffer()
 
     createBuffer
     (
-        sizeof(kTriangle), 
+        sizeof(kQuad), 
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
         &staging, 
-        kTriangle, 
-        sizeof(kTriangle)
+        kQuad, 
+        sizeof(kQuad)
     );
 
     // 2. Ziel: schneller Device-Speicher (VRAM).
     mVertexBuffer = {};
     createBuffer
     (
-        sizeof(kTriangle),
+        sizeof(kQuad),
         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
         &mVertexBuffer
     );
 
     // 3. Kopieren und Staging wieder freigeben.
-    copyBuffer(staging.buffer, mVertexBuffer.buffer, sizeof(kTriangle));
+    copyBuffer(staging.buffer, mVertexBuffer.buffer, sizeof(kQuad));
+    destroyBuffer(&staging);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::createIndexBuffer()
+{
+    // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
+    Buffer staging;
+
+    createBuffer
+    (
+        sizeof(kQuadIndices), 
+        // Staging ist die Quelle der Kopie, deshalb TRANSFER_SRC (nicht
+        // INDEX_BUFFER: das Flag gehoert an den Ziel-Buffer).
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        &staging, 
+        kQuadIndices, 
+        sizeof(kQuadIndices)
+    );
+
+    // 2. Ziel: schneller Device-Speicher (VRAM).
+    mIndexBuffer = {};
+    createBuffer
+    (
+        sizeof(kQuadIndices),
+        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mIndexBuffer
+    );
+
+    // 3. Kopieren und Staging wieder freigeben.
+    copyBuffer(staging.buffer, mIndexBuffer.buffer, sizeof(kQuadIndices));
     destroyBuffer(&staging);
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -448,10 +537,10 @@ void VulkanRenderer::createPipeline()
     binding.stride = sizeof(Vertex);
     binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-    // Ein Attribut, weil der Vertex-Shader nur die Position liest. Die Farben
-    // kommen dort aus gl_VertexIndex (siehe triangle.vert). Location,
-    // Binding und Offset muessen zur Shader-Deklaration und zur Vertex-Struktur
-    // passen: location 0 = layout(location = 0), offset = Offset des Feldes.
+    // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
+    // zur Shader-Deklaration und zur Vertex-Struktur passen:
+    // location 0 = layout(location = 0), offset = Offset des Feldes in Vertex.
+    // Der stride oben sorgt dafuer, dass die GPU zum naechsten Vertex springt.
     VkVertexInputAttributeDescription attributes[2] = {};
     attributes[0].location = 0;                                  // entspricht layout(location = 0) im Shader
     attributes[0].binding = 0;
