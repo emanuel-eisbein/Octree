@@ -19,6 +19,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/GpuView.cpp"
     "${SOURCE_DIR}/Gpu/VulkanWindow.cpp"
     "${SOURCE_DIR}/Gpu/VulkanRenderer.cpp"
+    "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
 )
 
 # header
@@ -27,6 +28,8 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gui/GpuView.h"
     "${SOURCE_DIR}/Gpu/VulkanWindow.h"
     "${SOURCE_DIR}/Gpu/VulkanRenderer.h"
+    "${SOURCE_DIR}/Gpu/Buffer.h"
+    "${SOURCE_DIR}/Gpu/BufferFactory.h"
 )
 
 # libraies
