@@ -1,18 +1,12 @@
 #include "Pipeline.h"
 
-#include <QFile>
-#include <QVulkanDeviceFunctions>
-
-#include <cstddef>
-#include <cstdint>
-#include <qlogging.h>
+#include <cstdio>
 
 using namespace Gpu;
 
-Pipeline::Pipeline(VkDevice device, QVulkanDeviceFunctions* deviceFunctions) noexcept
-    : mDevice(device), mDeviceFunctions(deviceFunctions)
+Pipeline::Pipeline(VkDevice device) noexcept: mDevice(device)
 {
-    mIsValid = mDevice != VK_NULL_HANDLE && mDeviceFunctions != nullptr;
+    mIsValid = mDevice != VK_NULL_HANDLE;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -20,29 +14,28 @@ Pipeline::~Pipeline()
 {
     destroy();
 
-    mDevice          = VK_NULL_HANDLE;
-    mDeviceFunctions = nullptr;
-    mIsValid         = false;
+    mDevice  = VK_NULL_HANDLE;
+    mIsValid = false;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 bool Pipeline::create
 (
-    const QString& vertexShaderPath,
-    const QString& fragmentShaderPath,
+    const ShaderCode& vertexShader,
+    const ShaderCode& fragmentShader,
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
     const VertexInput& vertexInput
 ){
     if (!isValid())
     {
-        qWarning("Pipeline: no device or device functions - nothing will be drawn");
+        fprintf(stderr, "Pipeline: no device - nothing will be drawn\n");
         return false;
     }
 
     // Renderpass, Sample-Anzahl und Vertex-Layout muessen vorhanden sein.
     // Ohne diese Angaben waere die Pipeline unvollstaendig und die Validierung
-    // wuerde beim Draw ansetzen.
+    // wuerde erst beim Draw ansetzen.
     if
     (
         renderPass == VK_NULL_HANDLE
@@ -52,7 +45,7 @@ bool Pipeline::create
         || vertexInput.attributeCount == 0
     )
     {
-        qWarning("Pipeline: invalid create parameters - nothing will be drawn");
+        fprintf(stderr, "Pipeline: invalid create parameters - nothing will be drawn\n");
         return false;
     }
 
@@ -60,8 +53,8 @@ bool Pipeline::create
     // Devices im Speicher bleiben.
     destroy();
 
-    VkShaderModule vertexModule   = createShaderModule(vertexShaderPath);
-    VkShaderModule fragmentModule = createShaderModule(fragmentShaderPath);
+    VkShaderModule vertexModule   = VK_NULL_HANDLE;
+    VkShaderModule fragmentModule = VK_NULL_HANDLE;
 
     // Gibt die Shader-Module auf allen Fehlerpfaden wieder frei. Die Pipeline
     // braucht sie nur bis vkCreateGraphicsPipelines; danach sind sie
@@ -70,22 +63,28 @@ bool Pipeline::create
     {
         if (vertexModule != VK_NULL_HANDLE)
         {
-            mDeviceFunctions->vkDestroyShaderModule(mDevice, vertexModule, nullptr);
+            vkDestroyShaderModule(mDevice, vertexModule, nullptr);
             vertexModule = VK_NULL_HANDLE;
         }
 
         if (fragmentModule != VK_NULL_HANDLE)
         {
-            mDeviceFunctions->vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
+            vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
             fragmentModule = VK_NULL_HANDLE;
         }
     };
 
-    if (vertexModule == VK_NULL_HANDLE || fragmentModule == VK_NULL_HANDLE)
+    if (!createShaderModule(vertexShader, "vertex", &vertexModule))
     {
         // Ohne beide Module laesst sich keine Pipeline bauen. Wuerden wir
         // trotzdem weiterlaufen, bekaeme vkCreateGraphicsPipelines einen
         // Null-Handle und der Treiber stuerzt womoeglich ab.
+        destroyModules();
+        return false;
+    }
+
+    if (!createShaderModule(fragmentShader, "fragment", &fragmentModule))
+    {
         destroyModules();
         return false;
     }
@@ -169,7 +168,7 @@ bool Pipeline::create
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
-    VkResult result = mDeviceFunctions->vkCreatePipelineLayout
+    VkResult result = vkCreatePipelineLayout
     (
         mDevice, 
         &layoutInfo, 
@@ -179,7 +178,7 @@ bool Pipeline::create
 
     if (result != VK_SUCCESS)
     {
-        qWarning("vkCreatePipelineLayout failed: %d", int(result));
+        fprintf(stderr, "vkCreatePipelineLayout failed: %d\n", int(result));
 
         mPipelineLayout = VK_NULL_HANDLE;
         destroyModules();
@@ -202,7 +201,7 @@ bool Pipeline::create
     pipelineInfo.renderPass          = renderPass;
     pipelineInfo.subpass             = 0;
 
-    result = mDeviceFunctions->vkCreateGraphicsPipelines
+    result = vkCreateGraphicsPipelines
     (
         mDevice, 
         VK_NULL_HANDLE, 
@@ -218,7 +217,7 @@ bool Pipeline::create
 
     if (result != VK_SUCCESS)
     {
-        qWarning("vkCreateGraphicsPipelines failed: %d", int(result));
+        fprintf(stderr, "vkCreateGraphicsPipelines failed: %d\n", int(result));
 
         // Pipeline-Handle ist bei einem Fehler undefiniert - auf keinen Fall
         // spaeter zerstoeren. Das Layout gehoert aber uns und muss weg.
@@ -234,9 +233,9 @@ bool Pipeline::create
 
 void Pipeline::destroy()
 {
-    // Ohne Device oder Funktionen koennen die Handles nicht freigegeben
-    // werden. Das passiert nur, wenn das Device schon weg ist; dann hat Qt
-    // die Objekte ohnehin entsorgt.
+    // Ohne Device koennen die Handles nicht freigegeben werden. Das passiert
+    // nur, wenn das Device schon weg ist; dann hat der Aufrufer die Objekte
+    // ohnehin entsorgt.
     if (!isValid())
     {
         mPipeline       = VK_NULL_HANDLE;
@@ -248,51 +247,55 @@ void Pipeline::destroy()
     // Pipeline zerstoeren.
     if (mPipeline != VK_NULL_HANDLE)
     {
-        mDeviceFunctions->vkDestroyPipeline(mDevice, mPipeline, nullptr);
+        vkDestroyPipeline(mDevice, mPipeline, nullptr);
         mPipeline = VK_NULL_HANDLE;
     }
 
     if (mPipelineLayout != VK_NULL_HANDLE)
     {
-        mDeviceFunctions->vkDestroyPipelineLayout(mDevice, mPipelineLayout, nullptr);
+        vkDestroyPipelineLayout(mDevice, mPipelineLayout, nullptr);
         mPipelineLayout = VK_NULL_HANDLE;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-VkShaderModule Pipeline::createShaderModule(const QString& path)
-{
-    // Der Pfad ist ein Qt-Ressourcenpfad (:/shaders/...). qt_add_resources hat
-    // die SPIR-V-Dateien in die Binary eingebettet; QFile liest sie wie eine
-    // normale Datei. Zur Laufzeit muss also keine .spv-Datei auf der Platte
-    // liegen - das ist wichtig, wenn das Programm spaeter installiert wird.
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+bool Pipeline::createShaderModule
+(
+    const ShaderCode& shader, 
+    const char* which, 
+    VkShaderModule* out
+){
+    if (out == nullptr)
     {
-        qWarning("Could not load shader %s", qPrintable(path));
-        return VK_NULL_HANDLE;
+        return false;
     }
 
-    // SPIR-V ist ein Byte-Strom aus 32-Bit-Woertern. codeSize ist die Groesse
-    // in Bytes, pCode zeigt auf die Wortfolge - daher der Cast.
-    const QByteArray blob = file.readAll();
+    *out = VK_NULL_HANDLE;
+
+    // SPIR-V besteht aus 32-Bit-Woertern; eine Byte-Groesse, die nicht durch
+    // 4 teilbar ist, kann kein gueltiger Shader sein.
+    if (shader.code == nullptr || shader.byteSize == 0 || (shader.byteSize % 4) != 0)
+    {
+        fprintf(stderr, "Pipeline: invalid SPIR-V data for the %s shader\n", which);
+        return false;
+    }
 
     VkShaderModuleCreateInfo shaderInfo = {};
     shaderInfo.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    shaderInfo.codeSize = size_t(blob.size());
-    shaderInfo.pCode    = reinterpret_cast<const uint32_t*>(blob.constData());
+    shaderInfo.codeSize = shader.byteSize;
+    shaderInfo.pCode    = shader.code;
 
     // Das Modul ist nur ein Container fuer den SPIR-V-Code. Ob der Code
     // gueltig ist, prueft der Treiber erst beim Erzeugen der Pipeline.
-    VkShaderModule module = VK_NULL_HANDLE;
-    const VkResult result = mDeviceFunctions->vkCreateShaderModule(mDevice, &shaderInfo, nullptr, &module);
+    const VkResult result = vkCreateShaderModule(mDevice, &shaderInfo, nullptr, out);
 
     if (result != VK_SUCCESS)
     {
-        qWarning("vkCreateShaderModule failed for %s: %d", qPrintable(path), int(result));
-        return VK_NULL_HANDLE;
+        fprintf(stderr, "vkCreateShaderModule failed for the %s shader: %d\n", which, int(result));
+        *out = VK_NULL_HANDLE;
+        return false;
     }
 
-    return module;
+    return true;
 }
 //----------------------------------------------------------------------------------------------------------------------

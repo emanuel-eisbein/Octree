@@ -3,6 +3,8 @@
 #include "Gpu/BufferFactory.h"
 #include "Gpu/Pipeline.h"
 
+#include <QByteArray>
+#include <QFile>
 #include <QSize>
 #include <QString>
 #include <QVulkanDeviceFunctions>
@@ -58,6 +60,29 @@ constexpr uint16_t kQuadIndices[] =
     0, 1, 2, 
     2, 3, 0 
 };
+//----------------------------------------------------------------------------------------------------------------------
+
+// Laedt SPIR-V aus einem Qt-Ressourcenpfad (:/shaders/...). qt_add_resources
+// hat die Dateien in die Binary eingebettet, QFile liest sie wie eine normale
+// Datei - zur Laufzeit muss also keine .spv-Datei auf der Platte liegen.
+//
+// Das Laden bleibt bewusst hier im Renderer: QFile ist eine Qt-Klasse, und
+// Gpu::Pipeline soll ohne Qt auskommen. Sie bekommt nur den fertigen
+// Byte-Strom.
+bool loadShaderFile(const QString& path, QByteArray* out)
+{
+    if (out == nullptr) return false;
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+    {
+        qWarning("Could not load shader %s", qPrintable(path));
+        return false;
+    }
+
+    *out = file.readAll();
+    return !out->isEmpty();
+}
 //----------------------------------------------------------------------------------------------------------------------
 
 } // namespace
@@ -183,7 +208,7 @@ void VulkanRenderer::initResources()
     // Pipeline und Layout stecken in dieser Klasse. Sie merkt sich Device und
     // DeviceFunctions, damit sie beides in releaseResources() wieder freigeben
     // kann, solange das Device noch existiert.
-    mPipeline = std::make_unique<Pipeline>(mDevice, mDeviceFunctions);
+    mPipeline = std::make_unique<Pipeline>(mDevice);
 
     if (!mPipeline->isValid())
     {
@@ -335,6 +360,30 @@ void VulkanRenderer::createPipeline()
 {
     if (!mPipeline) return;
 
+    // SPIR-V laden, bevor die Pipeline gebaut wird. Die QByteArrays muessen
+    // bis zum Ende von create() leben, weil Pipeline::ShaderCode nur auf die
+    // Daten zeigt (und vkCreateShaderModule sie dort kopiert).
+    QByteArray vertexBlob;
+    QByteArray fragmentBlob;
+
+    if
+    (
+        !loadShaderFile(QStringLiteral(":/shaders/triangle.vert.spv"), &vertexBlob)
+        || !loadShaderFile(QStringLiteral(":/shaders/triangle.frag.spv"), &fragmentBlob)
+    )
+    {
+        qWarning("Could not load the shader files - nothing will be drawn");
+        return;
+    }
+
+    Pipeline::ShaderCode vertexShader;
+    vertexShader.code     = reinterpret_cast<const uint32_t*>(vertexBlob.constData());
+    vertexShader.byteSize = size_t(vertexBlob.size());
+
+    Pipeline::ShaderCode fragmentShader;
+    fragmentShader.code     = reinterpret_cast<const uint32_t*>(fragmentBlob.constData());
+    fragmentShader.byteSize = size_t(fragmentBlob.size());
+
     // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
     // zur Shader-Deklaration und zur Vertex-Struktur passen:
     // location 0 = layout(location = 0), offset = Offset des Feldes in Vertex.
@@ -358,8 +407,8 @@ void VulkanRenderer::createPipeline()
 
     if (!mPipeline->create
     (
-        QStringLiteral(":/shaders/triangle.vert.spv"),
-        QStringLiteral(":/shaders/triangle.frag.spv"),
+        vertexShader,
+        fragmentShader,
         mWindow->defaultRenderPass(),
         mWindow->sampleCountFlagBits(),
         vertexInput

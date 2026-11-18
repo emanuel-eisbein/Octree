@@ -2,23 +2,22 @@
 
 #include <vulkan/vulkan_core.h>
 
-#include <QString>
-
-class QVulkanDeviceFunctions;
+#include <cstddef>
+#include <cstdint>
 
 namespace Gpu {
 
 // Fasst Grafik-Pipeline und Pipeline-Layout zusammen.
 //
-// Die Klasse merkt sich Device und DeviceFunctions (von
-// QVulkanInstance::deviceFunctions()); beide muessen die Pipeline ueberleben.
-// Die Shader-Module werden nur waehrend create() gebraucht und danach sofort
-// wieder zerstoert - die Pipeline behaelt ihren Code selbst.
+// Die Klasse benutzt ausschliesslich Vulkan und den C++-Standard, keine
+// Qt-Klassen oder -Funktionen. Shader-Code und Fehlermeldungen kommen von
+// aussen: Der Aufrufer uebergibt bereits geladenen SPIR-V-Code und bekommt
+// Fehler ueber den Rueckgabewert von create().
 //
 // Anders als BufferFactory besitzt die Klasse ihre Vulkan-Handles selbst:
 // destroy() gibt Pipeline und Layout wieder frei und wird auch vom Destruktor
 // aufgerufen. Wichtig: destroy() muss laufen, solange das Device noch lebt;
-// Qt zerstoert das Device nach releaseResources().
+// in Qt passiert das in QVulkanWindowRenderer::releaseResources().
 class Pipeline
 {
     public:
@@ -39,13 +38,24 @@ class Pipeline
         };
         //--------------------------------------------------------------------------------------------------------------
 
-        Pipeline(VkDevice device, QVulkanDeviceFunctions* deviceFunctions) noexcept;
+        // SPIR-V-Code eines Shaders. Die Pipeline kopiert den Code beim
+        // Erzeugen; der Speicher muss also nur bis zum Ende von create()
+        // gueltig bleiben (die Shader-Module werden dort direkt wieder
+        // zerstoert).
+        struct ShaderCode
+        {
+            const uint32_t* code     = nullptr;  // SPIR-V ist ein Strom aus 32-Bit-Woertern
+            size_t          byteSize = 0;        // Groesse in Bytes, Vielfaches von 4
+        };
+        //--------------------------------------------------------------------------------------------------------------
+
+        Pipeline(VkDevice device) noexcept;
         ~Pipeline();
         //--------------------------------------------------------------------------------------------------------------
 
-        // true, wenn Device und DeviceFunctions vorhanden sind. Das sagt noch
-        // nichts darueber aus, ob create() geklappt hat - dafuer sind der
-        // Rueckgabewert von create() und pipeline() zustaendig.
+        // true, wenn ein Device vorhanden ist. Das sagt noch nichts darueber
+        // aus, ob create() geklappt hat - dafuer sind der Rueckgabewert von
+        // create() und pipeline() zustaendig.
         bool isValid() const {return mIsValid;}
         //--------------------------------------------------------------------------------------------------------------
 
@@ -56,8 +66,8 @@ class Pipeline
         // keine Teilressourcen zurueck und die Funktion liefert false.
         bool create
         (
-            const QString& vertexShaderPath,
-            const QString& fragmentShaderPath,
+            const ShaderCode& vertexShader,
+            const ShaderCode& fragmentShader,
             VkRenderPass renderPass,
             VkSampleCountFlagBits samples,
             const VertexInput& vertexInput
@@ -74,14 +84,20 @@ class Pipeline
 
     private:
 
-        VkShaderModule createShaderModule(const QString& path);
+        // Erzeugt aus dem SPIR-V-Code ein Shader-Modul. which ("vertex" oder
+        // "fragment") landet nur in der Fehlermeldung.
+        bool createShaderModule
+        (
+            const ShaderCode& shader, 
+            const char* which, 
+            VkShaderModule* out
+        );
         //--------------------------------------------------------------------------------------------------------------
 
-        VkDevice                mDevice{VK_NULL_HANDLE};
-        QVulkanDeviceFunctions* mDeviceFunctions{nullptr};
-        VkPipelineLayout        mPipelineLayout{VK_NULL_HANDLE};
-        VkPipeline              mPipeline{VK_NULL_HANDLE};
-        bool                    mIsValid{false};
+        VkDevice         mDevice{VK_NULL_HANDLE};
+        VkPipelineLayout mPipelineLayout{VK_NULL_HANDLE};
+        VkPipeline       mPipeline{VK_NULL_HANDLE};
+        bool             mIsValid{false};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
