@@ -9,6 +9,7 @@
 namespace Gpu {
 
 class BufferFactory;
+class Pipeline;
 
 // Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
 // Dreiecksdaten stehen weiterhin im Code, werden aber derzeit weder
@@ -46,9 +47,6 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void createIndexBuffer();
         //--------------------------------------------------------------------------------------------------------------
 
-        VkShaderModule createShaderModule(const QString& path);
-        //--------------------------------------------------------------------------------------------------------------
-
         void createPipeline();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -66,8 +64,10 @@ class VulkanRenderer : public QVulkanWindowRenderer
         Buffer                         mIndexBuffer{};
         //--------------------------------------------------------------------------------------------------------------
 
-        VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;
-        VkPipeline       mPipeline       = VK_NULL_HANDLE;
+        // Pipeline und Layout stecken in Gpu::Pipeline. Die Klasse raeumt beides
+        // selbst auf; releaseResources() gibt sie frei, solange das Device noch
+        // existiert.
+        std::unique_ptr<Pipeline> mPipeline;
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

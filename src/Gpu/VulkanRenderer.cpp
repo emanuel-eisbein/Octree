@@ -1,13 +1,15 @@
 #include "VulkanRenderer.h"
 
 #include "Gpu/BufferFactory.h"
+#include "Gpu/Pipeline.h"
 
-#include <QFile>
 #include <QSize>
+#include <QString>
 #include <QVulkanDeviceFunctions>
 #include <QVulkanFunctions>
 #include <QVulkanInstance>
 
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <qlogging.h>
@@ -117,9 +119,9 @@ void VulkanRenderer::startNextFrame()
 
     // Ohne gueltige Pipeline (z. B. Shader fehlt) nur clearen. vkCmdBindPipeline
     // mit VK_NULL_HANDLE laesst manche Treiber abstuerzen.
-    if (mPipeline != VK_NULL_HANDLE)
+    if (mPipeline && mPipeline->pipeline() != VK_NULL_HANDLE)
     {
-        mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeline);
+        mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeline->pipeline());
 
         VkDeviceSize offset = 0;
 
@@ -178,6 +180,17 @@ void VulkanRenderer::initResources()
         qFatal("Could not create a valid BufferFactory");
     }
 
+    // Pipeline und Layout stecken in dieser Klasse. Sie merkt sich Device und
+    // DeviceFunctions, damit sie beides in releaseResources() wieder freigeben
+    // kann, solange das Device noch existiert.
+    mPipeline = std::make_unique<Pipeline>(mDevice, mDeviceFunctions);
+
+    if (!mPipeline->isValid())
+    {
+        mPipeline.reset();
+        qFatal("Could not create a valid Pipeline");
+    }
+
     createVertexBuffer();
     createIndexBuffer();
     createPipeline();
@@ -189,22 +202,10 @@ void VulkanRenderer::releaseResources()
     // Bewusst kein assert: Qt darf releaseResources() auch dann aufrufen, wenn
     // initResources() nie gelaufen ist (Fenster vor dem ersten Frame
     // geschlossen). Die Pruefungen unten decken diesen Fall ab.
-    if (mDeviceFunctions != nullptr && mDevice != VK_NULL_HANDLE)
-    {
-        if (mPipeline != VK_NULL_HANDLE)
-        {
-            mDeviceFunctions->vkDestroyPipeline(mDevice, mPipeline, nullptr);
-            mPipeline        = VK_NULL_HANDLE;
-        }
-
-        if (mPipelineLayout != VK_NULL_HANDLE)
-        {
-            mDeviceFunctions->vkDestroyPipelineLayout(mDevice, mPipelineLayout, nullptr);
-            mPipelineLayout  = VK_NULL_HANDLE;
-        }
-
-        mDeviceFunctions = nullptr;
-    }
+    //
+    // Die Pipeline muss hier weg, nicht erst im Destruktor des Renderers: Qt
+    // zerstoert das Device direkt nach diesem Aufruf.
+    mPipeline.reset();
 
     // Die Factory raeumt die Buffer ab und wird danach freigegeben. destroyBuffer()
     // setzt die Handles selbst zurueck; ein zusaetzliches mVertexBuffer = {}
@@ -217,6 +218,7 @@ void VulkanRenderer::releaseResources()
         mBufferFactory.reset();
     }
    
+    mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -329,209 +331,42 @@ void VulkanRenderer::createIndexBuffer()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-VkShaderModule VulkanRenderer::createShaderModule(const QString& path)
-{
-    // Der Pfad ist ein Qt-Ressourcenpfad (:/shaders/...). qt_add_resources hat
-    // die SPIR-V-Dateien in die Binary eingebettet; QFile liest sie wie eine
-    // normale Datei. Zur Laufzeit muss also keine .spv-Datei auf der Platte
-    // liegen - das ist wichtig, wenn das Programm spaeter installiert wird.
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-    {
-        qWarning("Could not load shader %s", qPrintable(path));
-        return VK_NULL_HANDLE;
-    }
-
-    // SPIR-V ist ein Byte-Strom aus 32-Bit-Woertern. codeSize ist die Groesse
-    // in Bytes, pCode zeigt auf die Wortfolge - daher der Cast.
-    const QByteArray blob = file.readAll();
-
-    VkShaderModuleCreateInfo shaderInfo = {};
-    shaderInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    shaderInfo.codeSize = size_t(blob.size());
-    shaderInfo.pCode = reinterpret_cast<const uint32_t*>(blob.constData());
-
-    // Das Modul ist nur ein Container fuer den SPIR-V-Code. Ob der Code
-    // gueltig ist, prueft der Treiber erst beim Erzeugen der Pipeline.
-    VkShaderModule module = VK_NULL_HANDLE;
-    mDeviceFunctions->vkCreateShaderModule(mDevice, &shaderInfo, nullptr, &module);
-    return module;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
 void VulkanRenderer::createPipeline()
 {
-    const VkShaderModule vertexModule = createShaderModule(QStringLiteral(":/shaders/triangle.vert.spv"));
-    const VkShaderModule fragmentModule = createShaderModule(QStringLiteral(":/shaders/triangle.frag.spv"));
-
-    // Ohne beide Module laesst sich keine Pipeline bauen. Wuerden wir trotzdem
-    // weiterlaufen, bekaeme vkCreateGraphicsPipelines einen Null-Handle und
-    // der Treiber stuerzt ab. startNextFrame() cleart dann nur noch das Bild.
-    if (vertexModule == VK_NULL_HANDLE || fragmentModule == VK_NULL_HANDLE)
-    {
-        qWarning("Could not create the shader modules - nothing will be drawn");
-
-        // Das Modul, das schon existiert, muss hier weg: Der fruehe Return
-        // wuerde es sonst bis zum Ende des Devices im Speicher lassen.
-        if (vertexModule != VK_NULL_HANDLE)
-        {
-            mDeviceFunctions->vkDestroyShaderModule(mDevice, vertexModule, nullptr);
-        }
-
-        if (fragmentModule != VK_NULL_HANDLE)
-        {
-            mDeviceFunctions->vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
-        }
-
-        return;
-    }
-
-    VkPipelineShaderStageCreateInfo stages[2] = {};
-    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = vertexModule;
-    stages[0].pName = "main";
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = fragmentModule;
-    stages[1].pName = "main";
-
-    // Vertex-Layout: Binding 0 ist der Vertex-Buffer, stride der Abstand
-    // zwischen zwei Vertices. "per Vertex" heisst: die GPU rueckt nach jedem
-    // Vertex um stride Bytes weiter.
-    VkVertexInputBindingDescription binding = {};
-    binding.binding = 0;
-    binding.stride = sizeof(Vertex);
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    if (!mPipeline) return;
 
     // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
     // zur Shader-Deklaration und zur Vertex-Struktur passen:
     // location 0 = layout(location = 0), offset = Offset des Feldes in Vertex.
-    // Der stride oben sorgt dafuer, dass die GPU zum naechsten Vertex springt.
+    // Der stride (sizeof(Vertex)) sorgt dafuer, dass die GPU zum naechsten
+    // Vertex springt.
     VkVertexInputAttributeDescription attributes[2] = {};
     attributes[0].location = 0;                                  // entspricht layout(location = 0) im Shader
-    attributes[0].binding = 0;
-    attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[0].offset = offsetof(Vertex, position);
+    attributes[0].binding  = 0;
+    attributes[0].format   = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[0].offset   = offsetof(Vertex, position);
 
     attributes[1].location = 1;                                 // layout(location = 1)
     attributes[1].binding  = 0;
     attributes[1].format   = VK_FORMAT_R32G32B32_SFLOAT;        // 3 × float
     attributes[1].offset   = offsetof(Vertex, color);
 
-    VkPipelineVertexInputStateCreateInfo vertexInput = {};
-    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &binding;          // stride = sizeof(Vertex)
-    vertexInput.vertexAttributeDescriptionCount = 2;
-    vertexInput.pVertexAttributeDescriptions = attributes;
+    Pipeline::VertexInput vertexInput;
+    vertexInput.vertexStride   = sizeof(Vertex);
+    vertexInput.attributes     = attributes;
+    vertexInput.attributeCount = uint32_t(std::size(attributes));
 
-    VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
-    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-
-    VkPipelineViewportStateCreateInfo viewportState = {};
-    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    viewportState.viewportCount = 1;
-    viewportState.scissorCount = 1;
-
-    VkPipelineRasterizationStateCreateInfo rasterizer = {};
-    rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
-    rasterizer.cullMode = VK_CULL_MODE_NONE;
-    rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    rasterizer.lineWidth = 1.0f;
-
-    VkPipelineMultisampleStateCreateInfo multisampling = {};
-    multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisampling.rasterizationSamples = mWindow->sampleCountFlagBits();
-
-    // Der Default-Renderpass von QVulkanWindow hat einen Depth-Stencil-
-    // Anhang. Auch wenn hier noch kein Tiefentest nötig ist, muss der State
-    // deshalb gesetzt werden - sonst schlägt die Validierung an.
-    VkPipelineDepthStencilStateCreateInfo depthStencil = {};
-    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthStencil.depthTestEnable = VK_FALSE;
-    depthStencil.depthWriteEnable = VK_FALSE;
-    depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-
-    VkPipelineColorBlendAttachmentState blendAttachment = {};
-    blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | 
-                                     VK_COLOR_COMPONENT_G_BIT | 
-                                     VK_COLOR_COMPONENT_B_BIT | 
-                                     VK_COLOR_COMPONENT_A_BIT;
-
-    blendAttachment.blendEnable = VK_FALSE;
-
-    VkPipelineColorBlendStateCreateInfo colorBlend = {};
-    colorBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    colorBlend.attachmentCount = 1;
-    colorBlend.pAttachments = &blendAttachment;
-
-    const VkDynamicState dynamicStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-    VkPipelineDynamicStateCreateInfo dynamicState = {};
-    dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dynamicState.dynamicStateCount = 2;
-    dynamicState.pDynamicStates = dynamicStates;
-
-    // Die Shader benutzen keine Descriptors (noch keine Textur) - also auch
-    // kein Descriptor-Set-Layout. Ein VK_NULL_HANDLE in pSetLayouts waere ein
-    // Validierungsfehler.
-    VkPipelineLayoutCreateInfo layoutInfo = {};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-
-    VkResult result = mDeviceFunctions->vkCreatePipelineLayout
+    if (!mPipeline->create
     (
-        mDevice, 
-        &layoutInfo, 
-        nullptr, 
-        &mPipelineLayout
-    );
-
-    if (result != VK_SUCCESS)
+        QStringLiteral(":/shaders/triangle.vert.spv"),
+        QStringLiteral(":/shaders/triangle.frag.spv"),
+        mWindow->defaultRenderPass(),
+        mWindow->sampleCountFlagBits(),
+        vertexInput
+    ))
     {
-        // Ohne Layout keine Pipeline. Die Shader-Module sind zu diesem
-        // Zeitpunkt schon erzeugt und wuerden ohne diesen Zweig bis zum Ende
-        // des Devices im Speicher bleiben.
-        qWarning("vkCreatePipelineLayout failed: %d", int(result));
-
-        mDeviceFunctions->vkDestroyShaderModule(mDevice, vertexModule, nullptr);
-        mDeviceFunctions->vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
-        return;
+        // Die genaue Ursache hat Pipeline::create() bereits gemeldet.
+        qWarning("Could not create the graphics pipeline - nothing will be drawn");
     }
-
-    VkGraphicsPipelineCreateInfo pipelineInfo = {};
-    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    pipelineInfo.stageCount = 2;
-    pipelineInfo.pStages = stages;
-    pipelineInfo.pVertexInputState = &vertexInput;
-    pipelineInfo.pInputAssemblyState = &inputAssembly;
-    pipelineInfo.pViewportState = &viewportState;
-    pipelineInfo.pRasterizationState = &rasterizer;
-    pipelineInfo.pMultisampleState = &multisampling;
-    pipelineInfo.pDepthStencilState = &depthStencil;
-    pipelineInfo.pColorBlendState = &colorBlend;
-    pipelineInfo.pDynamicState = &dynamicState;
-    pipelineInfo.layout = mPipelineLayout;
-    pipelineInfo.renderPass = mWindow->defaultRenderPass();
-    pipelineInfo.subpass = 0;
-
-    result = mDeviceFunctions->vkCreateGraphicsPipelines
-    (
-        mDevice, 
-        VK_NULL_HANDLE, 
-        1, 
-        &pipelineInfo, 
-        nullptr, 
-        &mPipeline
-    );
-
-    if (result != VK_SUCCESS)
-    {
-        qWarning("vkCreateGraphicsPipelines failed: %d", int(result));
-    }
-
-    mDeviceFunctions->vkDestroyShaderModule(mDevice, vertexModule, nullptr);
-    mDeviceFunctions->vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
