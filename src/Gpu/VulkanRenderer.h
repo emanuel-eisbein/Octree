@@ -4,14 +4,15 @@
 
 #include <QVulkanWindow>
 
+#include <memory>
+
 namespace Gpu {
 
 class BufferFactory;
 
-// Minimaler Renderer: links ein Dreieck (nicht indiziert), rechts ein Quad
-// Das Drerieck ist auskommentiert und das quad hat die volle Größe
-// (indiziert, zwei Dreiecke). Beide nutzen dieselbe Pipeline; getrennt werden
-// sie nur durch Viewport/Scissor. Der Default-Renderpass, Command-Buffer,
+// Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
+// Dreiecksdaten stehen weiterhin im Code, werden aber derzeit weder
+// hochgeladen noch gezeichnet. Der Default-Renderpass, Command-Buffer,
 // Swapchain und Synchronisation kommen von QVulkanWindow.
 //
 // Groessenabhaengige Ressourcen (eigenes Depth-Image, Framebuffers, ...)
@@ -57,9 +58,12 @@ class VulkanRenderer : public QVulkanWindowRenderer
         //--------------------------------------------------------------------------------------------------------------
 
         // mVertexBuffer + mIndexBuffer: 4 Vertices + 6 Indizes (vkCmdDrawIndexed).
-        BufferFactory* mBufferFactory{nullptr};
-        Buffer         mVertexBuffer{};
-        Buffer         mIndexBuffer{};
+        // Die Factory wird per unique_ptr gehalten: Sie wird zwar in
+        // releaseResources() zurueckgesetzt, kann aber auch dann nicht leaken,
+        // wenn der Renderer ohne vorheriges initResources() zerstoert wird.
+        std::unique_ptr<BufferFactory> mBufferFactory;
+        Buffer                         mVertexBuffer{};
+        Buffer                         mIndexBuffer{};
         //--------------------------------------------------------------------------------------------------------------
 
         VkPipelineLayout mPipelineLayout = VK_NULL_HANDLE;

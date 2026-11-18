@@ -8,12 +8,9 @@
 #include <QVulkanFunctions>
 #include <QVulkanInstance>
 
-#include <cassert>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 #include <qlogging.h>
-#include <vector>
 
 namespace {
 
@@ -167,14 +164,18 @@ void VulkanRenderer::initResources()
         mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mDevice);
     }
 
-    mBufferFactory = new BufferFactory(mWindow->vulkanInstance()->vkInstance(), mDevice);
+    // Physical Device und Device kommen vom Fenster. Das Physical Device wird
+    // fuer die Speichertypen gebraucht und muss dasselbe sein, auf dem das
+    // Device laeuft - deshalb nicht selbst enumerieren.
+    mBufferFactory = std::make_unique<BufferFactory>(mDevice, mWindow->physicalDevice());
 
-    if( mBufferFactory == nullptr || !mBufferFactory->isValid())
+    if (!mBufferFactory->isValid())
     {
-        // Ohne bufferFactory koennen wir nicht weiter machen!
-        if (mBufferFactory != nullptr) delete mBufferFactory;
-        mBufferFactory = nullptr;
-        qFatal("could not build a valid BufferFactory!)");
+        // Ohne gueltige Factory koennen wir keine Buffer anlegen. make_unique
+        // wirft bei fehlendem Hauptspeicher; hier ist "ungueltig" ein
+        // Vulkan-Problem (z. B. kein Device oder kein Physical Device).
+        mBufferFactory.reset();
+        qFatal("Could not create a valid BufferFactory");
     }
 
     createVertexBuffer();
@@ -185,8 +186,9 @@ void VulkanRenderer::initResources()
 
 void VulkanRenderer::releaseResources()
 {
-    assert(mBufferFactory != nullptr);
-
+    // Bewusst kein assert: Qt darf releaseResources() auch dann aufrufen, wenn
+    // initResources() nie gelaufen ist (Fenster vor dem ersten Frame
+    // geschlossen). Die Pruefungen unten decken diesen Fall ab.
     if (mDeviceFunctions != nullptr && mDevice != VK_NULL_HANDLE)
     {
         if (mPipeline != VK_NULL_HANDLE)
@@ -204,16 +206,15 @@ void VulkanRenderer::releaseResources()
         mDeviceFunctions = nullptr;
     }
 
-    if (mBufferFactory != nullptr) 
+    // Die Factory raeumt die Buffer ab und wird danach freigegeben. destroyBuffer()
+    // setzt die Handles selbst zurueck; ein zusaetzliches mVertexBuffer = {}
+    // waere nur Wiederholung.
+    if (mBufferFactory)
     {
         mBufferFactory->destroyBuffer(&mVertexBuffer);
-        mVertexBuffer = {};
-
         mBufferFactory->destroyBuffer(&mIndexBuffer);
-        mIndexBuffer     = {};
 
-        delete mBufferFactory;
-        mBufferFactory = nullptr;
+        mBufferFactory.reset();
     }
    
     mDevice          = VK_NULL_HANDLE;
@@ -222,11 +223,11 @@ void VulkanRenderer::releaseResources()
 
 void VulkanRenderer::createVertexBuffer()
 {
-    assert(mBufferFactory != nullptr);
+    if (!mBufferFactory) return;
 
     // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
     Buffer staging;
-    mBufferFactory->createBuffer
+    if (!mBufferFactory->createBuffer
     (
         sizeof(kQuad), 
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -234,27 +235,41 @@ void VulkanRenderer::createVertexBuffer()
         &staging, 
         kQuad, 
         sizeof(kQuad)
-    );
+    ))
+    {
+        // Ohne Staging laesst sich nichts hochladen. Ein Abbruch mit klarer
+        // Meldung ist besser als spaeter Null-Handles im Draw-Befehl.
+        qFatal("Could not create the vertex staging buffer");
+    }
 
     // 2. Ziel: schneller Device-Speicher (VRAM).
-    mVertexBuffer = {};
-    mBufferFactory->createBuffer
+    if (!mBufferFactory->createBuffer
     (
         sizeof(kQuad),
         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
         &mVertexBuffer
-    );
+    ))
+    {
+        mBufferFactory->destroyBuffer(&staging);
+        qFatal("Could not create the vertex buffer");
+    }
 
-    // 3. Kopieren und Staging wieder freigeben.
-    mBufferFactory->copyBuffer
+    // 3. Kopieren und Staging wieder freigeben. Der Vertex-Shader liest die
+    //    Daten im Vertex-Fetch, deshalb VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT.
+    if (!mBufferFactory->copyBuffer
     (
         staging.buffer, 
         mVertexBuffer.buffer, 
         sizeof(kQuad),
         mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue()
-    );
+        mWindow->graphicsQueue(),
+        VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
+    ))
+    {
+        mBufferFactory->destroyBuffer(&staging);
+        qFatal("Could not copy the vertex data into device memory");
+    }
 
     mBufferFactory->destroyBuffer(&staging);
 }
@@ -262,11 +277,11 @@ void VulkanRenderer::createVertexBuffer()
 
 void VulkanRenderer::createIndexBuffer()
 {   
-    assert(mBufferFactory != nullptr);
+    if (!mBufferFactory) return;
 
     // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
     Buffer staging;
-    mBufferFactory->createBuffer
+    if (!mBufferFactory->createBuffer
     (
         sizeof(kQuadIndices), 
         // Staging ist die Quelle der Kopie, deshalb TRANSFER_SRC (nicht
@@ -276,27 +291,39 @@ void VulkanRenderer::createIndexBuffer()
         &staging, 
         kQuadIndices, 
         sizeof(kQuadIndices)
-    );
+    ))
+    {
+        qFatal("Could not create the index staging buffer");
+    }
 
     // 2. Ziel: schneller Device-Speicher (VRAM).
-    mIndexBuffer = {};
-    mBufferFactory->createBuffer
+    if (!mBufferFactory->createBuffer
     (
         sizeof(kQuadIndices),
         VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
         &mIndexBuffer
-    );
+    ))
+    {
+        mBufferFactory->destroyBuffer(&staging);
+        qFatal("Could not create the index buffer");
+    }
 
-    // 3. Kopieren und Staging wieder freigeben.
-    mBufferFactory->copyBuffer
+    // 3. Kopieren und Staging wieder freigeben. Der Index-Buffer wird im
+    //    Index-Fetch gelesen - also INDEX_READ, nicht VERTEX_ATTRIBUTE_READ.
+    if (!mBufferFactory->copyBuffer
     (
         staging.buffer, 
         mIndexBuffer.buffer, 
         sizeof(kQuadIndices),
         mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue()
-    );
+        mWindow->graphicsQueue(),
+        VK_ACCESS_INDEX_READ_BIT
+    ))
+    {
+        mBufferFactory->destroyBuffer(&staging);
+        qFatal("Could not copy the index data into device memory");
+    }
 
     mBufferFactory->destroyBuffer(&staging);
 }
@@ -343,6 +370,19 @@ void VulkanRenderer::createPipeline()
     if (vertexModule == VK_NULL_HANDLE || fragmentModule == VK_NULL_HANDLE)
     {
         qWarning("Could not create the shader modules - nothing will be drawn");
+
+        // Das Modul, das schon existiert, muss hier weg: Der fruehe Return
+        // wuerde es sonst bis zum Ende des Devices im Speicher lassen.
+        if (vertexModule != VK_NULL_HANDLE)
+        {
+            mDeviceFunctions->vkDestroyShaderModule(mDevice, vertexModule, nullptr);
+        }
+
+        if (fragmentModule != VK_NULL_HANDLE)
+        {
+            mDeviceFunctions->vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
+        }
+
         return;
     }
 
@@ -439,7 +479,26 @@ void VulkanRenderer::createPipeline()
     // Validierungsfehler.
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    mDeviceFunctions->vkCreatePipelineLayout(mDevice, &layoutInfo, nullptr, &mPipelineLayout);
+
+    VkResult result = mDeviceFunctions->vkCreatePipelineLayout
+    (
+        mDevice, 
+        &layoutInfo, 
+        nullptr, 
+        &mPipelineLayout
+    );
+
+    if (result != VK_SUCCESS)
+    {
+        // Ohne Layout keine Pipeline. Die Shader-Module sind zu diesem
+        // Zeitpunkt schon erzeugt und wuerden ohne diesen Zweig bis zum Ende
+        // des Devices im Speicher bleiben.
+        qWarning("vkCreatePipelineLayout failed: %d", int(result));
+
+        mDeviceFunctions->vkDestroyShaderModule(mDevice, vertexModule, nullptr);
+        mDeviceFunctions->vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
+        return;
+    }
 
     VkGraphicsPipelineCreateInfo pipelineInfo = {};
     pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -457,7 +516,7 @@ void VulkanRenderer::createPipeline()
     pipelineInfo.renderPass = mWindow->defaultRenderPass();
     pipelineInfo.subpass = 0;
 
-    const VkResult result = mDeviceFunctions->vkCreateGraphicsPipelines
+    result = mDeviceFunctions->vkCreateGraphicsPipelines
     (
         mDevice, 
         VK_NULL_HANDLE, 

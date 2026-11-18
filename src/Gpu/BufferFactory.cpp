@@ -1,11 +1,9 @@
 #include "BufferFactory.h"
 
-#include <cassert>
 #include <cstdio>
 #include <vulkan/vulkan_core.h>
 #include <optional>
 #include <cstring>
-#include <vector>
 
 namespace 
 {
@@ -43,42 +41,14 @@ std::optional<uint32_t> findMemoryType
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool queryMemoryProperties(VkInstance instance, VkPhysicalDeviceMemoryProperties* memoryProperties)
+bool queryMemoryProperties(VkPhysicalDevice physicalDevice, VkPhysicalDeviceMemoryProperties* memoryProperties)
 {
-    // Zwei Aufrufe: der erste liefert nur die Anzahl, der zweite die Handles.
-    // Das ist das übliche Muster für Vulkan-Enumerationen.
-    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
-    uint32_t deviceCount = 0;
-    if 
-    (
-        vkEnumeratePhysicalDevices
-        (
-            instance, 
-            &deviceCount, 
-            nullptr
-        ) != VK_SUCCESS
-    )
-    {
-        return false;
-    }
-    
-    std::vector<VkPhysicalDevice> devices(deviceCount);
-    if 
-    (
-        vkEnumeratePhysicalDevices
-        (
-            instance, 
-            &deviceCount, 
-            devices.data()
-        ) != VK_SUCCESS
-    )
-    {
-        return false;
-    }
-    
-    physicalDevice = devices.front();
-    vkGetPhysicalDeviceMemoryProperties(physicalDevice, memoryProperties);
+    if (physicalDevice == VK_NULL_HANDLE || memoryProperties == nullptr) return false;
 
+    // Das Physical Device kommt vom Fenster (QVulkanWindow::physicalDevice()).
+    // Eine eigene Enumeration waere hier nicht nur unnoetig, sondern falsch:
+    // Sie liefert nur Geraete der Instance, nicht das tatsaechlich benutzte.
+    vkGetPhysicalDeviceMemoryProperties(physicalDevice, memoryProperties);
     return true;
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -87,16 +57,17 @@ bool queryMemoryProperties(VkInstance instance, VkPhysicalDeviceMemoryProperties
 
 using namespace Gpu;
 
-BufferFactory::BufferFactory(VkInstance instance, VkDevice device) noexcept: mInstance(instance), mDevice(device)
+BufferFactory::BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice) noexcept: mDevice(device)
 {
-    mIsValid = queryMemoryProperties(mInstance, &mMemoryProperties);
+    mIsValid = mDevice != VK_NULL_HANDLE && queryMemoryProperties(physicalDevice, &mMemoryProperties);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 BufferFactory::~BufferFactory()
 {
+    // Kein Aufraeumen noetig: Die Factory besitzt keine Vulkan-Objekte. Die
+    // Buffer gehoeren dem Aufrufer (destroyBuffer()).
     mDevice   = VK_NULL_HANDLE;
-    mInstance = VK_NULL_HANDLE;
     mIsValid  = false;
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -110,7 +81,35 @@ bool BufferFactory::createBuffer
     const void* data, 
     VkDeviceSize dataSize
 ){
-    if (!isValid()) return false;
+    if (!isValid() || out == nullptr) return false;
+
+    // Immer mit leeren Handles beginnen. Sonst wuerde ein bereits belegter
+    // Buffer ueberschrieben und seine Ressourcen waeren nicht mehr erreichbar.
+    *out = {};
+
+    // Ein Buffer der Groesse 0 ist laut Spezifikation unzulaessig.
+    if (size == 0)
+    {
+        fprintf(stderr, "createBuffer: size must not be 0\n");
+        return false;
+    }
+
+    // Gibt alle Teile frei, die bis zu einem Fehler entstanden sind, und
+    // leert out. Wird an jeder Fehlerstelle unten benutzt.
+    auto release = [this](Buffer* buffer)
+    {
+        if (buffer->buffer != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(mDevice, buffer->buffer, nullptr);
+        }
+
+        if (buffer->memory != VK_NULL_HANDLE)
+        {
+            vkFreeMemory(mDevice, buffer->memory, nullptr);
+        }
+
+        *buffer = {};
+    };
 
     VkBufferCreateInfo bufferInfo = {};
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -118,7 +117,13 @@ bool BufferFactory::createBuffer
     bufferInfo.usage = usage;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    vkCreateBuffer(mDevice, &bufferInfo, nullptr, &out->buffer);
+    VkResult result = vkCreateBuffer(mDevice, &bufferInfo, nullptr, &out->buffer);
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "vkCreateBuffer failed: %d\n", int(result));
+        release(out);
+        return false;
+    }
 
     VkMemoryRequirements requirements = {};
     vkGetBufferMemoryRequirements(mDevice, out->buffer, &requirements);
@@ -142,10 +147,12 @@ bool BufferFactory::createBuffer
         fprintf
         (
             stderr, 
-            "No matching memory type (typeBits=0x%x, required=0x%x)", 
+            "No matching memory type (typeBits=0x%x, required=0x%x)\n", 
             requirements.memoryTypeBits, unsigned(memoryProperties)
         );
-        
+
+        // Der VkBuffer existiert bereits - ohne Speicher waere er ein Leck.
+        release(out);
         return false;
     }
 
@@ -153,17 +160,51 @@ bool BufferFactory::createBuffer
     allocateInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocateInfo.allocationSize = requirements.size;
     allocateInfo.memoryTypeIndex = *memoryIndex;
-    vkAllocateMemory(mDevice, &allocateInfo, nullptr, &out->memory);
-    vkBindBufferMemory(mDevice, out->buffer, out->memory, 0);
+
+    result = vkAllocateMemory(mDevice, &allocateInfo, nullptr, &out->memory);
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "vkAllocateMemory failed: %d\n", int(result));
+        release(out);
+        return false;
+    }
+
+    result = vkBindBufferMemory(mDevice, out->buffer, out->memory, 0);
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "vkBindBufferMemory failed: %d\n", int(result));
+        release(out);
+        return false;
+    }
 
     // Nur host-sichtbarer Speicher laesst sich mappen. Fuer DEVICE_LOCAL
     // (VRAM) bleibt data deshalb nullptr - die Daten kommen dort per
     // copyBuffer() aus einem Staging-Buffer.
     if (data != nullptr)
     {
-        void* mapped = nullptr;
+        // dataSize muss zur angeforderten Buffergroesse passen; mehr Bytes
+        // liessen sich gar nicht in den Buffer schreiben.
+        if (dataSize == 0 || dataSize > size)
+        {
+            fprintf
+            (
+                stderr, 
+                "createBuffer: invalid dataSize %llu for buffer size %llu\n",
+                (unsigned long long)dataSize, (unsigned long long)size
+            );
+            release(out);
+            return false;
+        }
 
-        vkMapMemory(mDevice, out->memory, 0, dataSize, 0, &mapped);
+        void* mapped = nullptr;
+        result = vkMapMemory(mDevice, out->memory, 0, dataSize, 0, &mapped);
+        if (result != VK_SUCCESS || mapped == nullptr)
+        {
+            fprintf(stderr, "vkMapMemory failed: %d\n", int(result));
+            release(out);
+            return false;
+        }
+
         std::memcpy(mapped, data, size_t(dataSize));
         vkUnmapMemory(mDevice, out->memory);
     }
@@ -178,10 +219,22 @@ bool BufferFactory::copyBuffer
     VkBuffer destination, 
     VkDeviceSize size, 
     VkCommandPool commandPool,
-    VkQueue queue
+    VkQueue queue,
+    VkAccessFlags dstAccessMask
 )
 {
-    if (!isValid() || commandPool == VK_NULL_HANDLE) return false;
+    if
+    (
+        !isValid()
+        || source == VK_NULL_HANDLE
+        || destination == VK_NULL_HANDLE
+        || size == 0
+        || commandPool == VK_NULL_HANDLE
+        || queue == VK_NULL_HANDLE
+    )
+    {
+        return false;
+    }
 
     VkCommandBufferAllocateInfo allocInfo = {};
     allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -212,11 +265,16 @@ bool BufferFactory::copyBuffer
     region.size = size;
     vkCmdCopyBuffer(commandBuffer, source, destination, 1, &region);
 
-    // Kopie -> Vertex-Fetch: Verfügbarkeit + Sichtbarkeit sicherstellen.
+    // Kopie -> spaetere Verwendung sichtbar machen. Das Ziel-Stage ist immer
+    // VERTEX_INPUT, denn dort werden sowohl Vertex- als auch Index-Daten
+    // gelesen. Welcher Zugriff genau folgt, sagt der Aufrufer ueber
+    // dstAccessMask: VERTEX_ATTRIBUTE_READ fuer Vertex-Buffer, INDEX_READ fuer
+    // Index-Buffer. Mit dem falschen Mask fehlt die Freigabe fuer den
+    // jeweiligen Lesezugriff.
     VkBufferMemoryBarrier barrier = {};
     barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+    barrier.dstAccessMask = dstAccessMask;
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.buffer = destination;
@@ -259,7 +317,7 @@ bool BufferFactory::copyBuffer
 
 void BufferFactory::destroyBuffer(Buffer* buffer)
 {
-    if (buffer != nullptr) return;
+    if (buffer == nullptr) return;
 
     if (buffer->buffer != VK_NULL_HANDLE)
     {
