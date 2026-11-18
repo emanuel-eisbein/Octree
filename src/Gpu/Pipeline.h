@@ -1,18 +1,16 @@
 #pragma once
 
 #include <vulkan/vulkan_core.h>
-
-#include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace Gpu {
 
 // Fasst Grafik-Pipeline und Pipeline-Layout zusammen.
 //
 // Die Klasse benutzt ausschliesslich Vulkan und den C++-Standard, keine
-// Qt-Klassen oder -Funktionen. Shader-Code und Fehlermeldungen kommen von
-// aussen: Der Aufrufer uebergibt bereits geladenen SPIR-V-Code und bekommt
-// Fehler ueber den Rueckgabewert von create().
+// Qt-Klassen oder -Funktionen. Die Shader werden als SPIR-V-Dateien von der
+// Platte gelesen (std::ifstream), Fehler gehen ueber fprintf nach stderr.
 //
 // Anders als BufferFactory besitzt die Klasse ihre Vulkan-Handles selbst:
 // destroy() gibt Pipeline und Layout wieder frei und wird auch vom Destruktor
@@ -38,17 +36,6 @@ class Pipeline
         };
         //--------------------------------------------------------------------------------------------------------------
 
-        // SPIR-V-Code eines Shaders. Die Pipeline kopiert den Code beim
-        // Erzeugen; der Speicher muss also nur bis zum Ende von create()
-        // gueltig bleiben (die Shader-Module werden dort direkt wieder
-        // zerstoert).
-        struct ShaderCode
-        {
-            const uint32_t* code     = nullptr;  // SPIR-V ist ein Strom aus 32-Bit-Woertern
-            size_t          byteSize = 0;        // Groesse in Bytes, Vielfaches von 4
-        };
-        //--------------------------------------------------------------------------------------------------------------
-
         Pipeline(VkDevice device) noexcept;
         ~Pipeline();
         //--------------------------------------------------------------------------------------------------------------
@@ -61,13 +48,16 @@ class Pipeline
 
         // Baut Layout und Pipeline. Eine bereits vorhandene Pipeline wird
         // vorher freigegeben, damit create() z. B. nach einem Renderpass-
-        // Neuaufbau erneut aufgerufen werden kann. Schlaegt ein Schritt fehl,
-        // werden Shader-Module bzw. Layout wieder freigegeben; es bleiben
-        // keine Teilressourcen zurueck und die Funktion liefert false.
+        // Neuaufbau erneut aufgerufen werden kann. Die Shader-Pfade zeigen auf
+        // SPIR-V-Dateien (triangle.vert.spv/triangle.frag.spv); gelesen wird
+        // mit std::ifstream, relative Pfade gelten ab dem Arbeitsverzeichnis.
+        // Schlaegt ein Schritt fehl, werden Shader-Module bzw. Layout wieder
+        // freigegeben; es bleiben keine Teilressourcen zurueck und die
+        // Funktion liefert false.
         bool create
         (
-            const ShaderCode& vertexShader,
-            const ShaderCode& fragmentShader,
+            const std::string& vertexShaderPath,
+            const std::string& fragmentShaderPath,
             VkRenderPass renderPass,
             VkSampleCountFlagBits samples,
             const VertexInput& vertexInput
@@ -84,11 +74,12 @@ class Pipeline
 
     private:
 
-        // Erzeugt aus dem SPIR-V-Code ein Shader-Modul. which ("vertex" oder
-        // "fragment") landet nur in der Fehlermeldung.
+        // Liest den SPIR-V-Code aus der Datei und erzeugt daraus ein
+        // Shader-Modul. which ("vertex" oder "fragment") landet nur in der
+        // Fehlermeldung.
         bool createShaderModule
         (
-            const ShaderCode& shader, 
+            const std::string& path, 
             const char* which, 
             VkShaderModule* out
         );

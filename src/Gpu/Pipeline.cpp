@@ -1,6 +1,8 @@
 #include "Pipeline.h"
 
 #include <cstdio>
+#include <fstream>
+#include <vector>
 
 using namespace Gpu;
 
@@ -21,12 +23,13 @@ Pipeline::~Pipeline()
 
 bool Pipeline::create
 (
-    const ShaderCode& vertexShader,
-    const ShaderCode& fragmentShader,
+    const std::string& vertexShaderPath,
+    const std::string& fragmentShaderPath,
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
     const VertexInput& vertexInput
-){
+)
+{
     if (!isValid())
     {
         fprintf(stderr, "Pipeline: no device - nothing will be drawn\n");
@@ -74,7 +77,7 @@ bool Pipeline::create
         }
     };
 
-    if (!createShaderModule(vertexShader, "vertex", &vertexModule))
+    if (!createShaderModule(vertexShaderPath, "vertex", &vertexModule))
     {
         // Ohne beide Module laesst sich keine Pipeline bauen. Wuerden wir
         // trotzdem weiterlaufen, bekaeme vkCreateGraphicsPipelines einen
@@ -83,7 +86,7 @@ bool Pipeline::create
         return false;
     }
 
-    if (!createShaderModule(fragmentShader, "fragment", &fragmentModule))
+    if (!createShaderModule(fragmentShaderPath, "fragment", &fragmentModule))
     {
         destroyModules();
         return false;
@@ -261,10 +264,11 @@ void Pipeline::destroy()
 
 bool Pipeline::createShaderModule
 (
-    const ShaderCode& shader, 
+    const std::string& path, 
     const char* which, 
     VkShaderModule* out
-){
+)
+{
     if (out == nullptr)
     {
         return false;
@@ -272,18 +276,46 @@ bool Pipeline::createShaderModule
 
     *out = VK_NULL_HANDLE;
 
-    // SPIR-V besteht aus 32-Bit-Woertern; eine Byte-Groesse, die nicht durch
-    // 4 teilbar ist, kann kein gueltiger Shader sein.
-    if (shader.code == nullptr || shader.byteSize == 0 || (shader.byteSize % 4) != 0)
+    // Binaer lesen (SPIR-V ist kein Text). ate setzt den Lesezeiger ans Ende,
+    // damit tellg() die Dateigroesse liefert; danach wird zurueckgespult.
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file)
     {
-        fprintf(stderr, "Pipeline: invalid SPIR-V data for the %s shader\n", which);
+        fprintf(stderr, "Could not open the %s shader: %s\n", which, path.c_str());
+        return false;
+    }
+
+    const std::streamsize byteSize = file.tellg();
+    if (byteSize <= 0)
+    {
+        fprintf(stderr, "The %s shader is empty: %s\n", which, path.c_str());
+        return false;
+    }
+
+    // std::vector<char> ist das Standard-Aequivalent zu QByteArray: Er haelt
+    // die Bytes und gibt sie beim Verlassen des Blocks automatisch frei.
+    std::vector<char> blob(static_cast<size_t>(byteSize));
+    file.seekg(0);
+    file.read(blob.data(), byteSize);
+
+    if (!file)
+    {
+        fprintf(stderr, "Could not read the %s shader: %s\n", which, path.c_str());
+        return false;
+    }
+
+    // SPIR-V besteht aus 32-Bit-Woertern; eine andere Groesse kann kein
+    // gueltiger Shader sein.
+    if ((blob.size() % 4) != 0)
+    {
+        fprintf(stderr, "The %s shader has an invalid size: %s\n", which, path.c_str());
         return false;
     }
 
     VkShaderModuleCreateInfo shaderInfo = {};
     shaderInfo.sType    = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    shaderInfo.codeSize = shader.byteSize;
-    shaderInfo.pCode    = shader.code;
+    shaderInfo.codeSize = size_t(blob.size());
+    shaderInfo.pCode    = reinterpret_cast<const uint32_t*>(blob.data());
 
     // Das Modul ist nur ein Container fuer den SPIR-V-Code. Ob der Code
     // gueltig ist, prueft der Treiber erst beim Erzeugen der Pipeline.
@@ -291,7 +323,12 @@ bool Pipeline::createShaderModule
 
     if (result != VK_SUCCESS)
     {
-        fprintf(stderr, "vkCreateShaderModule failed for the %s shader: %d\n", which, int(result));
+        fprintf
+        (
+            stderr, 
+            "vkCreateShaderModule failed for the %s shader (%s): %d\n", 
+            which, path.c_str(), int(result)
+        );
         *out = VK_NULL_HANDLE;
         return false;
     }

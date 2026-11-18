@@ -3,8 +3,7 @@
 #include "Gpu/BufferFactory.h"
 #include "Gpu/Pipeline.h"
 
-#include <QByteArray>
-#include <QFile>
+#include <QCoreApplication>
 #include <QSize>
 #include <QString>
 #include <QVulkanDeviceFunctions>
@@ -15,6 +14,7 @@
 #include <cstdint>
 #include <iterator>
 #include <qlogging.h>
+#include <string>
 
 namespace {
 
@@ -60,29 +60,6 @@ constexpr uint16_t kQuadIndices[] =
     0, 1, 2, 
     2, 3, 0 
 };
-//----------------------------------------------------------------------------------------------------------------------
-
-// Laedt SPIR-V aus einem Qt-Ressourcenpfad (:/shaders/...). qt_add_resources
-// hat die Dateien in die Binary eingebettet, QFile liest sie wie eine normale
-// Datei - zur Laufzeit muss also keine .spv-Datei auf der Platte liegen.
-//
-// Das Laden bleibt bewusst hier im Renderer: QFile ist eine Qt-Klasse, und
-// Gpu::Pipeline soll ohne Qt auskommen. Sie bekommt nur den fertigen
-// Byte-Strom.
-bool loadShaderFile(const QString& path, QByteArray* out)
-{
-    if (out == nullptr) return false;
-
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-    {
-        qWarning("Could not load shader %s", qPrintable(path));
-        return false;
-    }
-
-    *out = file.readAll();
-    return !out->isEmpty();
-}
 //----------------------------------------------------------------------------------------------------------------------
 
 } // namespace
@@ -360,29 +337,12 @@ void VulkanRenderer::createPipeline()
 {
     if (!mPipeline) return;
 
-    // SPIR-V laden, bevor die Pipeline gebaut wird. Die QByteArrays muessen
-    // bis zum Ende von create() leben, weil Pipeline::ShaderCode nur auf die
-    // Daten zeigt (und vkCreateShaderModule sie dort kopiert).
-    QByteArray vertexBlob;
-    QByteArray fragmentBlob;
-
-    if
-    (
-        !loadShaderFile(QStringLiteral(":/shaders/triangle.vert.spv"), &vertexBlob)
-        || !loadShaderFile(QStringLiteral(":/shaders/triangle.frag.spv"), &fragmentBlob)
-    )
-    {
-        qWarning("Could not load the shader files - nothing will be drawn");
-        return;
-    }
-
-    Pipeline::ShaderCode vertexShader;
-    vertexShader.code     = reinterpret_cast<const uint32_t*>(vertexBlob.constData());
-    vertexShader.byteSize = size_t(vertexBlob.size());
-
-    Pipeline::ShaderCode fragmentShader;
-    fragmentShader.code     = reinterpret_cast<const uint32_t*>(fragmentBlob.constData());
-    fragmentShader.byteSize = size_t(fragmentBlob.size());
+    // Die SPIR-V-Dateien liegen neben der Binary in <build>/shaders (das
+    // erledigt CMake). Der Pfad wird hier absolut gebaut, damit er nicht vom
+    // aktuellen Arbeitsverzeichnis abhaengt; gelesen wird in Gpu::Pipeline.
+    const std::string shaderDir = QCoreApplication::applicationDirPath().toStdString() + "/shaders/";
+    const std::string vertexShaderPath   = shaderDir + "triangle.vert.spv";
+    const std::string fragmentShaderPath = shaderDir + "triangle.frag.spv";
 
     // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
     // zur Shader-Deklaration und zur Vertex-Struktur passen:
@@ -407,8 +367,8 @@ void VulkanRenderer::createPipeline()
 
     if (!mPipeline->create
     (
-        vertexShader,
-        fragmentShader,
+        vertexShaderPath,
+        fragmentShaderPath,
         mWindow->defaultRenderPass(),
         mWindow->sampleCountFlagBits(),
         vertexInput

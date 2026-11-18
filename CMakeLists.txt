@@ -102,12 +102,10 @@ add_executable(${PROJECT_NAME}
     ${SPIRV_FILES}
 )
 
-# SPIR-V in die Binary einbetten: erreichbar als ":/shaders/triangle.vert.spv"
-qt_add_resources(${PROJECT_NAME} "shaders"
-    PREFIX "/shaders"
-    BASE "${SHADER_OUT_DIR}"
-    FILES ${SPIRV_FILES}
-)
+# Die SPIR-V-Dateien liegen bereits in ${SHADER_OUT_DIR}, also neben der
+# Binary. Gpu::Pipeline liest sie zur Laufzeit von dort (std::ifstream); eine
+# Einbettung in die Binary per qt_add_resources gibt es deshalb nicht mehr.
+# Wer das Programm woanders startet, muss den shaders/-Ordner mitnehmen.
 
 # includes
 target_include_directories(${PROJECT_NAME} PRIVATE
