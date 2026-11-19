@@ -1,10 +1,13 @@
 #version 450
 
 layout(location = 0) in vec3 aPosition;
-layout(location = 1) in vec3 aColor;     // muss zur Pipeline passen
+layout(location = 1) in vec3 aNrmal;   // muss zur Pipeline passen
+layout(location = 2) in vec2 aTexture;
+layout(location = 3) in vec3 aColor;
 
-// Ausgabe an den Fragment-Shader; wird über das Dreieck interpoliert.
-layout(location = 0) out vec3 vColor;
+// Ausgaben an den Fragment-Shader; werden ueber das Dreieck interpoliert.
+layout(location = 0) out vec2 vTexture;
+layout(location = 1) out vec3 vColor;
 
 vec3 srgbToLinear(vec3 c)
 {
@@ -12,9 +15,11 @@ vec3 srgbToLinear(vec3 c)
 }
 // ---------------------------------------------------------------------------------------------------------------------
 
-void main()
+void main(/*wie temporäre uniforms z.B. matritzen const mat4x4&*/)
 {
+     
     gl_Position = vec4(aPosition, 1.0);
+    vTexture    = aTexture;
     vColor      = srgbToLinear(aColor);
 }
 // ---------------------------------------------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 #include "PipelineFactory.h"
+#include "Gpu/Vertices.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -63,7 +64,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
         return nullptr;
     }
 
-    VkVertexInputAttributeDescription attributes[3] = {};
+    VkVertexInputAttributeDescription attributes[4] = {};
     VertexInput vertexInput;
 
     // Je Format passende Shader und Attribut-Beschreibung waehlen. Die
@@ -84,8 +85,8 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 
             return create
             (
-                shaderDir + "triangle.vert.spv",
-                shaderDir + "triangle.frag.spv",
+                shaderDir + "renderPC.vert.spv",
+                shaderDir + "renderPC.frag.spv",
                 renderPass,
                 samples,
                 vertexInput,
@@ -108,8 +109,33 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 
             return create
             (
-                shaderDir + "textured.vert.spv",
-                shaderDir + "textured.frag.spv",
+                shaderDir + "renderPTC.vert.spv",
+                shaderDir + "renderPTC.frag.spv",
+                renderPass,
+                samples,
+                vertexInput,
+                format,
+                true
+            );
+        }
+
+        case Gpu::VertexFormat::RenderPNTCVertex:
+        {
+            using Vertex = RenderPNTCVertex;
+
+            attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
+            attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal));
+            attributes[2] = makeAttribute(2, VK_FORMAT_R32G32_SFLOAT,    offsetof(Vertex, texture));
+            attributes[3] = makeAttribute(3, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, color));
+
+            vertexInput.vertexStride   = sizeof(Vertex);
+            vertexInput.attributes     = attributes;
+            vertexInput.attributeCount = 4;
+
+            return create
+            (
+                shaderDir + "renderPNTC.vert.spv",
+                shaderDir + "renderPNTC.frag.spv",
                 renderPass,
                 samples,
                 vertexInput,

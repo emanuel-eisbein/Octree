@@ -25,6 +25,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gpu/Texture.cpp"
     "${SOURCE_DIR}/Gpu/Mesh.cpp"
     "${SOURCE_DIR}/Gpu/QuadMesh.cpp"
+    "${SOURCE_DIR}/Gpu/CubeMesh.cpp"
 )
 
 # header
@@ -41,6 +42,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Mesh.h"
     "${SOURCE_DIR}/Gpu/QuadMesh.h"
     "${SOURCE_DIR}/Gpu/Vertices.h"
+    "${SOURCE_DIR}/Gpu/CubeMesh.h"
 )
 
 # libraies
@@ -85,10 +87,12 @@ set(SHADER_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${SHADER_OUT_DIR}")
 
 set(SHADER_NAMES
-    triangle.vert
-    triangle.frag
-    textured.vert
-    textured.frag
+    renderPC.vert
+    renderPC.frag
+    renderPTC.frag
+    renderPTC.vert
+    renderPNTC.frag
+    renderPNTC.vert
 )
 
 set(SPIRV_FILES "")
