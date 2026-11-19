@@ -1,14 +1,25 @@
-
 #include "RenderPipeline.h"
+
 #include "Gpu/PipelineFactory.h"
 
 using namespace Gpu;
 
+RenderPipeline::RenderPipeline(PipelineFactory* parent, Type type)
+    : mFactory(parent), mType(type)
+{
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 RenderPipeline::~RenderPipeline()
 {
-    if(mFactory != nullptr)
+    // Die Factory besitzt die Vulkan-Handles; sie muessen dort freigegeben
+    // werden, solange das Device noch lebt. Ist die Factory schon weg (z. B.
+    // bei falscher Lebensdauer), darf hier nichts mehr freigegeben werden -
+    // ein destroy() waere dann ein Zugriff auf ein zerstoertes Objekt.
+    if (mFactory != nullptr)
     {
         mFactory->destroy(this);
+        mFactory = nullptr;
     }
 }
-//-------------------------------------------------------------------------------------------------------------------------------
+//----------------------------------------------------------------------------------------------------------------------

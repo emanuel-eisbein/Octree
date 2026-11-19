@@ -2,6 +2,7 @@
 
 #include "Gpu/Buffer.h"
 #include "Gpu/BufferFactory.h"
+#include "Gpu/Vertices.h"
 
 #include <memory>
 #include <vulkan/vulkan_core.h>
@@ -15,6 +16,10 @@ namespace Gpu {
 // Konstruktor merkt sich nur Device, Command-Pool und Queue; die Daten laedt
 // die abgeleitete Klasse in init(). init() wird bewusst nicht vom Konstruktor
 // aufgerufen, weil dort der vtable der Ableitung noch nicht steht.
+//
+// mVertexFormat sagt, wie die Vertex-Daten im Buffer liegen. Renderer und
+// PipelineFactory benutzen denselben Wert, damit Layout und Daten zusammen
+// passen.
 class Mesh
 {
     using BufferFactoryPtr  = std::unique_ptr<BufferFactory>;
@@ -34,7 +39,8 @@ class Mesh
             VkDevice device, 
             VkPhysicalDevice physicalDevice,
             VkCommandPool commandPool,
-            VkQueue queue
+            VkQueue queue,
+            VertexFormat vertexFormat
         );
         //--------------------------------------------------------------------------------------------------------------
 
@@ -69,6 +75,9 @@ class Mesh
 
         MeshTyp typ()                   const {return mMeshTyp;}
         //--------------------------------------------------------------------------------------------------------------
+
+        VertexFormat vertexFormat()     const {return mVertexFormat;}
+        //--------------------------------------------------------------------------------------------------------------
     
     protected:
 
@@ -76,6 +85,7 @@ class Mesh
         VkCommandPool    mCommandPool{VK_NULL_HANDLE};
         VkQueue          mQueue{VK_NULL_HANDLE};
         MeshTyp          mMeshTyp{MeshTyp::NoType};
+        VertexFormat     mVertexFormat{VertexFormat::NoVertex};
         Gpu::Buffer      mVertices{};
         Gpu::Buffer      mIndices{};
         uint32_t         mIndexCount{0};

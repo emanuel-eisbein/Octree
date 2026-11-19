@@ -1,14 +1,17 @@
 #pragma once
 
 #include "Gpu/RenderPipeline.h"
+#include "Gpu/Vertices.h"
+
 #include <QVulkanWindow>
 
 #include <memory>
 
 namespace Gpu {
 
-class RenderPipeline;
+class PipelineFactory;
 class QuadMesh;
+class Texture;
 
 // Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
 // Geometrie kommt aus Gpu::QuadMesh; der Renderer kennt nur noch die Handles
@@ -23,9 +26,21 @@ class VulkanRenderer : public QVulkanWindowRenderer
 {
     private:
 
+        using FactoryPtr  = std::unique_ptr<PipelineFactory>;
         using PipelinePtr = std::unique_ptr<RenderPipeline>;
         using MeshPtr     = std::unique_ptr<QuadMesh>;
-        //-------------------------------------------------------------------------------------------------------------- 
+        using TexturePtr  = std::unique_ptr<Texture>;
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Umschalter zwischen den beiden Quad-Varianten:
+        //
+        //   RenderPCVertx   -> triangle.vert/frag, Farbe pro Vertex, keine Textur
+        //   RenderPTCVertex -> textured.vert/frag, Textur + Farbe pro Vertex
+        //
+        // Mesh, Pipeline und (bei der texturierten Variante) Textur benutzen
+        // denselben Wert, damit Vertex-Layout und Shader zusammenpassen.
+        static constexpr VertexFormat kVertexFormat = VertexFormat::RenderPCVertex;
+        //--------------------------------------------------------------------------------------------------------------
     
     public:
 
@@ -44,6 +59,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
     private:
 
         void createPipeline();
+        void createTexture();
         //--------------------------------------------------------------------------------------------------------------
 
         /// @brief a reference pointer to the calling VulkanWindow
@@ -58,16 +74,27 @@ class VulkanRenderer : public QVulkanWindowRenderer
         VkDevice                mDevice          = VK_NULL_HANDLE;
         //--------------------------------------------------------------------------------------------------------------
 
+        // Die Factory erzeugt die Pipeline und besitzt deren Vulkan-Handles.
+        // Sie muss deshalb laenger leben als mPipeline; releaseResources()
+        // gibt in umgekehrter Reihenfolge frei.
+        FactoryPtr mFactory{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
         // Die Geometrie steckt komplett in QuadMesh. Die Klasse besitzt ihre
         // Buffer selbst und gibt sie im Destruktor frei; releaseResources()
         // setzt sie zurueck, solange das Device noch existiert.
         MeshPtr mMesh{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
-        // Pipeline und Layout stecken in Gpu::Pipeline. Die Klasse raeumt beides
-        // selbst auf; releaseResources() gibt sie frei, solange das Device noch
-        // existiert.
+        // Pipeline und Layout. RenderPipeline::~RenderPipeline() raeumt beides
+        // ueber die Factory auf; releaseResources() gibt das Objekt frei,
+        // solange das Device noch existiert.
         PipelinePtr mPipeline{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Nur bei VertexFormat::RenderPTCVertex vorhanden. Die Textur haelt
+        // Image, Sampler und Descriptor-Set selbst.
+        TexturePtr mTexture{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -1,21 +1,22 @@
 #include "VulkanRenderer.h"
 
 #include "Gpu/PipelineFactory.h"
-#include "Gpu/RenderPipeline.h"
-
 #include "Gpu/QuadMesh.h"
+#include "Gpu/RenderPipeline.h"
+#include "Gpu/Texture.h"
 #include "Gpu/Vertices.h"
 
 #include <QCoreApplication>
+#include <QImage>
 #include <QSize>
 #include <QString>
+#include <QtGlobal>
 #include <QVulkanDeviceFunctions>
 #include <QVulkanFunctions>
 #include <QVulkanInstance>
 
-#include <cassert>
 #include <cstdint>
-#include <qlogging.h>
+#include <exception>
 #include <string>
 
 namespace {
@@ -26,20 +27,7 @@ namespace {
 constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 //----------------------------------------------------------------------------------------------------------------------
 
-/*
-struct Vertex
-{
-    // Offset  0
-    float position[3];
-
-    // Offset 12
-    float color[3];   
-    
-    // Offset 24
-    //float texCoord[2];
-};
-*/
-using Vertex = Gpu::RenderPCVertx;
+using Vertex = Gpu::RenderPCVertex;
 //----------------------------------------------------------------------------------------------------------------------
 
 // Bleibt als Referenz im Code, wird aber derzeit nicht hochgeladen oder
@@ -63,8 +51,10 @@ VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : mWindow(window)
 
 void VulkanRenderer::startNextFrame()
 {
-    assert(mWindow          != nullptr);
-    assert(mDeviceFunctions != nullptr);
+    if (mWindow == nullptr || mDeviceFunctions == nullptr)
+    {
+        return;
+    }
 
     const QSize size = mWindow->swapChainImageSize();
 
@@ -74,7 +64,7 @@ void VulkanRenderer::startNextFrame()
 
     // Der Default-Renderpass hat zwei Attachments (Farbe + Depth/Stencil),
     // bei Multisampling drei.
-    VkClearValue clearValues[2] = {};
+    VkClearValue clearValues[3] = {};
     clearValues[0].color = {{ kClearColor[0], kClearColor[1], kClearColor[2], kClearColor[3] }};
     clearValues[1].depthStencil = { 1.0f, 0 };
 
@@ -112,22 +102,47 @@ void VulkanRenderer::startNextFrame()
     // direkt in diesem Command-Buffer stehen (keine Secondary-Buffer).
     mDeviceFunctions->vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
+    // Eine texturierte Pipeline ohne gebundene Textur wuerde die Validierung
+    // anschlagen lassen. In dem Fall bleibt es beim Clear.
+    const bool textured   = mPipeline && mPipeline->type() == VertexFormat::RenderPTCVertex;
+    const bool hasTexture = !textured || (mTexture && mTexture->descriptorSet() != VK_NULL_HANDLE);
+
     // Ohne gueltige Pipeline (z. B. Shader fehlt) nur clearen. vkCmdBindPipeline
     // mit VK_NULL_HANDLE laesst manche Treiber abstuerzen. Ohne Mesh gibt es
     // nichts zu zeichnen.
-    if (mPipeline && mPipeline->pipeline() != VK_NULL_HANDLE && mMesh)
+    if (mPipeline && mPipeline->pipeline() != VK_NULL_HANDLE && mMesh && hasTexture)
     {
         mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeline->pipeline());
 
         VkDeviceSize offset = 0;
 
-        // indiziert. Der Index-Buffer bestimmt, welche Vertices die
-        // beiden Dreiecke des Quads bilden. Er wird vor dem Draw gebunden.
+        // Viewport und Scissor sind dynamisch, deshalb werden sie pro Frame
+        // gesetzt (Fenstergroesse kann sich aendern).
         VkViewport viewport = { 0, 0, float(size.width()), float(size.height()), 0.0f, 1.0f };
         VkRect2D   scissor  = { { 0, 0 }, { uint32_t(size.width()), uint32_t(size.height()) } };
         mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
         mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
+        // Bei der texturierten Variante gehoert der Sampler zu Set 0,
+        // Binding 0 - genau so, wie ihn PipelineFactory angelegt hat.
+        if (textured)
+        {
+            VkDescriptorSet descriptorSet = mTexture->descriptorSet();
+            mDeviceFunctions->vkCmdBindDescriptorSets
+            (
+                commandBuffer,
+                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                mPipeline->layout(),
+                0,
+                1,
+                &descriptorSet,
+                0,
+                nullptr
+            );
+        }
+
+        // Indiziert: Der Index-Buffer bestimmt, welche Vertices die beiden
+        // Dreiecke des Quads bilden. Er wird vor dem Draw gebunden.
         mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, mMesh->vertexBuffer(), &offset);
         mDeviceFunctions->vkCmdBindIndexBuffer(commandBuffer, mMesh->indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
 
@@ -156,20 +171,38 @@ void VulkanRenderer::initResources()
 
     mDevice = mWindow->device();
 
-    if (mDevice != VK_NULL_HANDLE)
+    if (mDevice == VK_NULL_HANDLE)
     {
-        mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mDevice);
+        qFatal("VulkanRenderer: no logical device");
+    }
+
+    mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mDevice);
+
+    if (mDeviceFunctions == nullptr)
+    {
+        qFatal("VulkanRenderer: no device functions");
+    }
+
+    // Die Factory besitzt die Vulkan-Handles der Pipeline und muss deshalb
+    // vor mPipeline angelegt werden.
+    mFactory = std::make_unique<PipelineFactory>(mDevice);
+
+    if (!mFactory->isValid())
+    {
+        mFactory.reset();
+        qFatal("Could not create a valid PipelineFactory");
     }
 
     // Die Geometrie steckt in QuadMesh. Sie bringt ihre eigene BufferFactory
     // mit und bekommt zusaetzlich Command-Pool und Queue fuer den Upload ueber
-    // einen Staging-Buffer.
+    // einen Staging-Buffer. Das VertexFormat muss zum Pipeline-Format passen.
     mMesh = std::make_unique<QuadMesh>
     (
         mDevice,
         mWindow->physicalDevice(),
         mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue()
+        mWindow->graphicsQueue(),
+        kVertexFormat
     );
 
     // init() laedt Vertex- und Index-Buffer. Fehler meldet QuadMesh als
@@ -184,18 +217,13 @@ void VulkanRenderer::initResources()
         qFatal("Could not initialize the mesh: %s", error.what());
     }
 
-    // Pipeline und Layout stecken in dieser Klasse. Sie merkt sich das Device,
-    // damit sie beides in releaseResources() wieder freigeben kann, solange
-    // das Device noch existiert.
-    //mPipeline = std::make_unique<Pipeline>(mDevice);
-
-    //if (!mPipeline->isValid())
-    //{
-    //    mPipeline.reset();
-    //    qFatal("Could not create a valid Pipeline");
-    //}
-
     createPipeline();
+
+    // Nur die texturierte Variante braucht Bilddaten und Descriptor-Set.
+    if (kVertexFormat == VertexFormat::RenderPTCVertex)
+    {
+        createTexture();
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -203,14 +231,15 @@ void VulkanRenderer::releaseResources()
 {
     // Bewusst kein assert: Qt darf releaseResources() auch dann aufrufen, wenn
     // initResources() nie gelaufen ist (Fenster vor dem ersten Frame
-    // geschlossen). Die Pruefungen unten decken diesen Fall ab.
+    // geschlossen). Die Pruefungen in createPipeline()/createTexture() decken
+    // diesen Fall ab.
     //
-    // Die Pipeline muss hier weg, nicht erst im Destruktor des Renderers: Qt
-    // zerstoert das Device direkt nach diesem Aufruf.
+    // Reihenfolge: Textur, Pipeline, Factory, Mesh. Die Factory muss die
+    // Pipeline ueberleben, weil RenderPipeline::~RenderPipeline() dort ihre
+    // Handles freigibt. Alles muss vor dem Device-Teardown passieren.
+    mTexture.reset();
     mPipeline.reset();
-
-    // Das Mesh besitzt seine Buffer selbst und gibt sie im Destruktor frei.
-    // Auch das muss vor dem Device-Teardown passieren.
+    mFactory.reset();
     mMesh.reset();
 
     mDeviceFunctions = nullptr;
@@ -220,39 +249,73 @@ void VulkanRenderer::releaseResources()
 
 void VulkanRenderer::createPipeline()
 {
-    //if (!mPipeline) return;
+    if (mFactory == nullptr)
+    {
+        return;
+    }
 
     // Die SPIR-V-Dateien liegen neben der Binary in <build>/shaders (das
     // erledigt CMake). Der Pfad wird hier absolut gebaut, damit er nicht vom
-    // aktuellen Arbeitsverzeichnis abhaengt; gelesen wird in Gpu::Pipeline.
+    // aktuellen Arbeitsverzeichnis abhaengt; gelesen wird in PipelineFactory.
     const std::string shaderDir = QCoreApplication::applicationDirPath().toStdString() + "/shaders/";
-    const std::string vertexShaderPath   = shaderDir + "triangle.vert.spv";
-    const std::string fragmentShaderPath = shaderDir + "triangle.frag.spv";
 
-    PipelineFactory factory(mDevice);
-    mPipeline = factory.createRenderPCpipeline(shaderDir, mWindow->defaultRenderPass(), mWindow->sampleCountFlagBits());
+    mPipeline = mFactory->createRenderPipeline
+    (
+        shaderDir,
+        mWindow->defaultRenderPass(),
+        mWindow->sampleCountFlagBits(),
+        kVertexFormat
+    );
 
-    /*
-    // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
-    // zur Shader-Deklaration und zur Vertex-Struktur passen:
-    // location 0 = layout(location = 0), offset = Offset des Feldes in Vertex.
-    // Der stride (sizeof(Vertex)) sorgt dafuer, dass die GPU zum naechsten
-    // Vertex springt.
-    VkVertexInputAttributeDescription attributes[2] = {};
-    attributes[0].location = 0;                                  // entspricht layout(location = 0) im Shader
-    attributes[0].binding  = 0;
-    attributes[0].format   = VK_FORMAT_R32G32B32_SFLOAT;
-    attributes[0].offset   = offsetof(Vertex, position);
+    if (!mPipeline)
+    {
+        qFatal("Could not create the render pipeline for vertex format %d", int(kVertexFormat));
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
 
-    attributes[1].location = 1;                                 // layout(location = 1)
-    attributes[1].binding  = 0;
-    attributes[1].format   = VK_FORMAT_R32G32B32_SFLOAT;        // 3 × float
-    attributes[1].offset   = offsetof(Vertex, color);
+void VulkanRenderer::createTexture()
+{
+    if (mPipeline == nullptr || mPipeline->descriptorSetLayout() == VK_NULL_HANDLE)
+    {
+        qFatal("The textured pipeline has no descriptor set layout");
+    }
 
-    Pipeline::VertexInput vertexInput;
-    vertexInput.vertexStride   = sizeof(Vertex);
-    vertexInput.attributes     = attributes;
-    vertexInput.attributeCount = uint32_t(std::size(attributes));
-    */
+    // Bilddatei laden und in das Format bringen, das Gpu::Texture erwartet:
+    // RGBA8, Zeile fuer Zeile ohne Luecken. Bei Format_RGBA8888 ist
+    // bytesPerLine bereits width * 4, die Pixel liegen also zusammenhaengend.
+    const QString path = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
+
+    QImage image(path);
+    if (image.isNull())
+    {
+        qFatal("Could not load the texture: %s", qPrintable(path));
+    }
+
+    image = image.convertToFormat(QImage::Format_RGBA8888);
+    if (image.isNull())
+    {
+        qFatal("Could not convert the texture to RGBA8: %s", qPrintable(path));
+    }
+
+    mTexture = std::make_unique<Texture>
+    (
+        mDevice,
+        mWindow->physicalDevice(),
+        mWindow->graphicsCommandPool(),
+        mWindow->graphicsQueue()
+    );
+
+    if (!mTexture->create
+    (
+        image.constBits(),
+        uint32_t(image.width()),
+        uint32_t(image.height()),
+        mPipeline->descriptorSetLayout()
+    ))
+    {
+        mTexture.reset();
+        qFatal("Could not create the texture: %s", qPrintable(path));
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------

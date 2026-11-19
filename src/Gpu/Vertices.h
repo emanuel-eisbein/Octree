@@ -8,23 +8,23 @@ namespace Gpu {
 enum class VertexFormat 
 {
     NoVertex         = 0,
-    RenderPVertx     = 1,
-    RenderPNVertx    = 2,
-    RenderPCVertx    = 3,
+    RenderPVertex    = 1,
+    RenderPNVertex   = 2,
+    RenderPCVertex   = 3,
     RenderPNTVertex  = 4,
     RenderPTCVertex  = 5,
     RenderPNTCVertex = 6
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-struct RenderPVertx
+struct RenderPVertex
 {
     // Offset  0
     float position[3];
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-struct RenderPNVertx
+struct RenderPNVertex
 {
     // Offset  0
     float position[3];
@@ -34,7 +34,7 @@ struct RenderPNVertx
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-struct RenderPCVertx
+struct RenderPCVertex
 {
     // Offset  0
     float position[3];

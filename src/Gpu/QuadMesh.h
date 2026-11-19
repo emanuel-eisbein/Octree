@@ -1,9 +1,16 @@
 #pragma once
 
 #include "Gpu/Mesh.h"
+#include "Gpu/Vertices.h"
 
 namespace Gpu {
 
+// Quad aus zwei Dreiecken. Welche Vertex-Daten hochgeladen werden, entscheidet
+// das VertexFormat:
+//
+//   RenderPCVertx   -> Position + Farbe, passt zu triangle.vert/frag
+//   RenderPTCVertex -> Position + Texturkoordinate + Farbe, passt zu
+//                      textured.vert/frag
 class QuadMesh: public Mesh
 {
     public:
@@ -13,9 +20,10 @@ class QuadMesh: public Mesh
             VkDevice device, 
             VkPhysicalDevice physicalDevice,
             VkCommandPool pool,
-            VkQueue queue
+            VkQueue queue,
+            VertexFormat format
         )
-        : Mesh(device, physicalDevice, pool, queue)
+        : Mesh(device, physicalDevice, pool, queue, format)
         {
             mMeshTyp = MeshTyp::QuadMesh;
         }

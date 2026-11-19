@@ -22,6 +22,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
     "${SOURCE_DIR}/Gpu/RenderPipeline.cpp"
     "${SOURCE_DIR}/Gpu/PipelineFactory.cpp"
+    "${SOURCE_DIR}/Gpu/Texture.cpp"
     "${SOURCE_DIR}/Gpu/Mesh.cpp"
     "${SOURCE_DIR}/Gpu/QuadMesh.cpp"
 )
@@ -34,8 +35,9 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"
     "${SOURCE_DIR}/Gpu/BufferFactory.h"
-    "${SOURCE_DIR}/Gpu/RenderPipeline.cpp"
+    "${SOURCE_DIR}/Gpu/RenderPipeline.h"
     "${SOURCE_DIR}/Gpu/PipelineFactory.h"
+    "${SOURCE_DIR}/Gpu/Texture.h"
     "${SOURCE_DIR}/Gpu/Mesh.h"
     "${SOURCE_DIR}/Gpu/QuadMesh.h"
     "${SOURCE_DIR}/Gpu/Vertices.h"
@@ -85,6 +87,8 @@ file(MAKE_DIRECTORY "${SHADER_OUT_DIR}")
 set(SHADER_NAMES
     triangle.vert
     triangle.frag
+    textured.vert
+    textured.frag
 )
 
 set(SPIRV_FILES "")
@@ -111,9 +115,39 @@ add_executable(${PROJECT_NAME}
 )
 
 # Die SPIR-V-Dateien liegen bereits in ${SHADER_OUT_DIR}, also neben der
-# Binary. Gpu::Pipeline liest sie zur Laufzeit von dort (std::ifstream); eine
+# Binary. PipelineFactory liest sie zur Laufzeit von dort (std::ifstream); eine
 # Einbettung in die Binary per qt_add_resources gibt es deshalb nicht mehr.
 # Wer das Programm woanders startet, muss den shaders/-Ordner mitnehmen.
+
+# --- Texturen ---------------------------------------------------------------
+# Die Beispieltexturen liegen unter src/resources und werden neben die Binary
+# kopiert. Der Renderer laedt sie zur Laufzeit ueber applicationDirPath().
+# copy_if_different haengt an der Quelldatei: Aendert sich das Bild, wird es
+# beim naechsten Build erneut kopiert.
+set(RESOURCE_SRC_DIR "${SOURCE_DIR}/resources")
+set(RESOURCE_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/resources")
+file(MAKE_DIRECTORY "${RESOURCE_OUT_DIR}")
+
+file(GLOB RESOURCE_FILES CONFIGURE_DEPENDS "${RESOURCE_SRC_DIR}/*")
+
+set(RESOURCE_OUTPUTS "")
+foreach(resource IN LISTS RESOURCE_FILES)
+    get_filename_component(name "${resource}" NAME)
+    set(out "${RESOURCE_OUT_DIR}/${name}")
+
+    add_custom_command(
+        OUTPUT "${out}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${resource}" "${out}"
+        DEPENDS "${resource}"
+        COMMENT "Copying ${name}"
+        VERBATIM
+    )
+
+    list(APPEND RESOURCE_OUTPUTS "${out}")
+endforeach()
+
+add_custom_target(copy_resources ALL DEPENDS ${RESOURCE_OUTPUTS})
+add_dependencies(${PROJECT_NAME} copy_resources)
 
 ########################################################################################################################
 

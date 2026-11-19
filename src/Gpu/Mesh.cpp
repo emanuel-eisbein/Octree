@@ -8,11 +8,13 @@ Mesh::Mesh
     VkDevice device, 
     VkPhysicalDevice physicalDevice,
     VkCommandPool pool,
-    VkQueue queue
+    VkQueue queue,
+    VertexFormat vertexFormat
 )
 : mBufferFactory(std::make_unique<BufferFactory>(device, physicalDevice))
 , mCommandPool(pool)
 , mQueue(queue)
+, mVertexFormat(vertexFormat)
 {}
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -26,6 +28,7 @@ Mesh::~Mesh()
         mBufferFactory.reset(nullptr);
     }
 
-    mMeshTyp = MeshTyp::NoType;
+    mMeshTyp     = MeshTyp::NoType;
+    mVertexFormat = VertexFormat::NoVertex;
 }
 //----------------------------------------------------------------------------------------------------------------------
