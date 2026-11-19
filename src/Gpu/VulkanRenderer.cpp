@@ -1,7 +1,7 @@
 #include "VulkanRenderer.h"
 
-#include "Gpu/BufferFactory.h"
 #include "Gpu/Pipeline.h"
+#include "Gpu/QuadMesh.h"
 
 #include <QCoreApplication>
 #include <QSize>
@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <iterator>
 #include <qlogging.h>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -38,28 +39,13 @@ struct Vertex
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-constexpr Vertex kTriangle[] = 
+// Bleibt als Referenz im Code, wird aber derzeit nicht hochgeladen oder
+// gezeichnet. [[maybe_unused]] verhindert nur die Compiler-Warnung.
+[[maybe_unused]] constexpr Vertex kTriangle[] = 
 {
     { {  0.0f, -0.5f, 0.0f }, { 1.0f, 0.0f, 0.0f } },
     { {  0.5f,  0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
     { { -0.5f,  0.5f, 0.0f }, { 0.0f, 0.0f, 1.0f } }
-};
-//----------------------------------------------------------------------------------------------------------------------
-
-constexpr Vertex kQuad[] = 
-{
-    { { -0.9f, -0.9f, 0.0f }, {1.0f, 0.0f, 0.0f } },
-    { { -0.9f,  0.9f, 0.0f }, {0.0f, 1.0f, 0.0f } },
-    { {  0.9f,  0.9f, 0.0f }, {1.0f, 0.0f, 0.0f } },
-    { {  0.9f, -0.9f, 0.0f }, {0.0f, 0.0f, 1.0f } }
-};
-//----------------------------------------------------------------------------------------------------------------------
-
-// Ein Quad aus zwei Dreiecken: 0-1-2 und 0-2-3.
-constexpr uint16_t kQuadIndices[] = 
-{
-    0, 1, 2, 
-    2, 3, 0 
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -124,8 +110,9 @@ void VulkanRenderer::startNextFrame()
     mDeviceFunctions->vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
     // Ohne gueltige Pipeline (z. B. Shader fehlt) nur clearen. vkCmdBindPipeline
-    // mit VK_NULL_HANDLE laesst manche Treiber abstuerzen.
-    if (mPipeline && mPipeline->pipeline() != VK_NULL_HANDLE)
+    // mit VK_NULL_HANDLE laesst manche Treiber abstuerzen. Ohne Mesh gibt es
+    // nichts zu zeichnen.
+    if (mPipeline && mPipeline->pipeline() != VK_NULL_HANDLE && mMesh)
     {
         mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeline->pipeline());
 
@@ -138,16 +125,15 @@ void VulkanRenderer::startNextFrame()
         mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
         mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-        const VkBuffer quadBuffer = mVertexBuffer.buffer;
-        mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, &quadBuffer, &offset);
-        mDeviceFunctions->vkCmdBindIndexBuffer(commandBuffer, mIndexBuffer.buffer, 0, VK_INDEX_TYPE_UINT16);
+        mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, mMesh->vertexBuffer(), &offset);
+        mDeviceFunctions->vkCmdBindIndexBuffer(commandBuffer, mMesh->indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
 
-        // 6 Indizes (zwei Dreiecke), 1 Instanz, erster Index 0,
-        // Vertex-Offset 0, erste Instanz 0.
+        // Index-Anzahl und Topologie kommen ebenfalls vom Mesh, 1 Instanz,
+        // erster Index 0, Vertex-Offset 0, erste Instanz 0.
         mDeviceFunctions->vkCmdDrawIndexed
         (
             commandBuffer,
-            uint32_t(std::size(kQuadIndices)),
+            mMesh->indexCount(),
             1,
             0,
             0,
@@ -172,23 +158,32 @@ void VulkanRenderer::initResources()
         mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mDevice);
     }
 
-    // Physical Device und Device kommen vom Fenster. Das Physical Device wird
-    // fuer die Speichertypen gebraucht und muss dasselbe sein, auf dem das
-    // Device laeuft - deshalb nicht selbst enumerieren.
-    mBufferFactory = std::make_unique<BufferFactory>(mDevice, mWindow->physicalDevice());
+    // Die Geometrie steckt in QuadMesh. Sie bringt ihre eigene BufferFactory
+    // mit und bekommt zusaetzlich Command-Pool und Queue fuer den Upload ueber
+    // einen Staging-Buffer.
+    mMesh = std::make_unique<QuadMesh>
+    (
+        mDevice,
+        mWindow->physicalDevice(),
+        mWindow->graphicsCommandPool(),
+        mWindow->graphicsQueue()
+    );
 
-    if (!mBufferFactory->isValid())
+    // init() laedt Vertex- und Index-Buffer. Fehler meldet QuadMesh als
+    // std::runtime_error; ohne Geometrie ergibt das Zeichnen keinen Sinn,
+    // deshalb ist qFatal hier richtig.
+    try
     {
-        // Ohne gueltige Factory koennen wir keine Buffer anlegen. make_unique
-        // wirft bei fehlendem Hauptspeicher; hier ist "ungueltig" ein
-        // Vulkan-Problem (z. B. kein Device oder kein Physical Device).
-        mBufferFactory.reset();
-        qFatal("Could not create a valid BufferFactory");
+        mMesh->init();
+    }
+    catch (const std::exception& error)
+    {
+        qFatal("Could not initialize the mesh: %s", error.what());
     }
 
-    // Pipeline und Layout stecken in dieser Klasse. Sie merkt sich Device und
-    // DeviceFunctions, damit sie beides in releaseResources() wieder freigeben
-    // kann, solange das Device noch existiert.
+    // Pipeline und Layout stecken in dieser Klasse. Sie merkt sich das Device,
+    // damit sie beides in releaseResources() wieder freigeben kann, solange
+    // das Device noch existiert.
     mPipeline = std::make_unique<Pipeline>(mDevice);
 
     if (!mPipeline->isValid())
@@ -197,8 +192,6 @@ void VulkanRenderer::initResources()
         qFatal("Could not create a valid Pipeline");
     }
 
-    createVertexBuffer();
-    createIndexBuffer();
     createPipeline();
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -213,127 +206,12 @@ void VulkanRenderer::releaseResources()
     // zerstoert das Device direkt nach diesem Aufruf.
     mPipeline.reset();
 
-    // Die Factory raeumt die Buffer ab und wird danach freigegeben. destroyBuffer()
-    // setzt die Handles selbst zurueck; ein zusaetzliches mVertexBuffer = {}
-    // waere nur Wiederholung.
-    if (mBufferFactory)
-    {
-        mBufferFactory->destroyBuffer(&mVertexBuffer);
-        mBufferFactory->destroyBuffer(&mIndexBuffer);
+    // Das Mesh besitzt seine Buffer selbst und gibt sie im Destruktor frei.
+    // Auch das muss vor dem Device-Teardown passieren.
+    mMesh.reset();
 
-        mBufferFactory.reset();
-    }
-   
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void VulkanRenderer::createVertexBuffer()
-{
-    if (!mBufferFactory) return;
-
-    // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
-    Buffer staging;
-    if (!mBufferFactory->createBuffer
-    (
-        sizeof(kQuad), 
-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        &staging, 
-        kQuad, 
-        sizeof(kQuad)
-    ))
-    {
-        // Ohne Staging laesst sich nichts hochladen. Ein Abbruch mit klarer
-        // Meldung ist besser als spaeter Null-Handles im Draw-Befehl.
-        qFatal("Could not create the vertex staging buffer");
-    }
-
-    // 2. Ziel: schneller Device-Speicher (VRAM).
-    if (!mBufferFactory->createBuffer
-    (
-        sizeof(kQuad),
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
-        &mVertexBuffer
-    ))
-    {
-        mBufferFactory->destroyBuffer(&staging);
-        qFatal("Could not create the vertex buffer");
-    }
-
-    // 3. Kopieren und Staging wieder freigeben. Der Vertex-Shader liest die
-    //    Daten im Vertex-Fetch, deshalb VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT.
-    if (!mBufferFactory->copyBuffer
-    (
-        staging.buffer, 
-        mVertexBuffer.buffer, 
-        sizeof(kQuad),
-        mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue(),
-        VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
-    ))
-    {
-        mBufferFactory->destroyBuffer(&staging);
-        qFatal("Could not copy the vertex data into device memory");
-    }
-
-    mBufferFactory->destroyBuffer(&staging);
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void VulkanRenderer::createIndexBuffer()
-{   
-    if (!mBufferFactory) return;
-
-    // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
-    Buffer staging;
-    if (!mBufferFactory->createBuffer
-    (
-        sizeof(kQuadIndices), 
-        // Staging ist die Quelle der Kopie, deshalb TRANSFER_SRC (nicht
-        // INDEX_BUFFER: das Flag gehoert an den Ziel-Buffer).
-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        &staging, 
-        kQuadIndices, 
-        sizeof(kQuadIndices)
-    ))
-    {
-        qFatal("Could not create the index staging buffer");
-    }
-
-    // 2. Ziel: schneller Device-Speicher (VRAM).
-    if (!mBufferFactory->createBuffer
-    (
-        sizeof(kQuadIndices),
-        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
-        &mIndexBuffer
-    ))
-    {
-        mBufferFactory->destroyBuffer(&staging);
-        qFatal("Could not create the index buffer");
-    }
-
-    // 3. Kopieren und Staging wieder freigeben. Der Index-Buffer wird im
-    //    Index-Fetch gelesen - also INDEX_READ, nicht VERTEX_ATTRIBUTE_READ.
-    if (!mBufferFactory->copyBuffer
-    (
-        staging.buffer, 
-        mIndexBuffer.buffer, 
-        sizeof(kQuadIndices),
-        mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue(),
-        VK_ACCESS_INDEX_READ_BIT
-    ))
-    {
-        mBufferFactory->destroyBuffer(&staging);
-        qFatal("Could not copy the index data into device memory");
-    }
-
-    mBufferFactory->destroyBuffer(&staging);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

@@ -17,21 +17,25 @@ set(APP_SOURCES
     "${SOURCE_DIR}/main.cpp"
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
     "${SOURCE_DIR}/Gui/GpuView.cpp"
-    "${SOURCE_DIR}/Gpu/VulkanWindow.cpp"
+    "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
     "${SOURCE_DIR}/Gpu/VulkanRenderer.cpp"
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
     "${SOURCE_DIR}/Gpu/Pipeline.cpp"
+    "${SOURCE_DIR}/Gpu/Mesh.cpp"
+    "${SOURCE_DIR}/Gpu/QuadMesh.cpp"
 )
 
 # header
 set(APP_HEADERS
     "${SOURCE_DIR}/Gui/MainWindow.h"
     "${SOURCE_DIR}/Gui/GpuView.h"
-    "${SOURCE_DIR}/Gpu/VulkanWindow.h"
+    "${SOURCE_DIR}/Gui/VulkanWindow.h"
     "${SOURCE_DIR}/Gpu/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"
     "${SOURCE_DIR}/Gpu/BufferFactory.h"
     "${SOURCE_DIR}/Gpu/Pipeline.h"
+    "${SOURCE_DIR}/Gpu/Mesh.h"
+    "${SOURCE_DIR}/Gpu/QuadMesh.h"
 )
 
 # libraies
