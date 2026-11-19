@@ -23,8 +23,11 @@ class VulkanRenderer : public QVulkanWindowRenderer
 {
     private:
 
-        using Buffer = Gpu::Buffer;
-
+        using Buffer            = Gpu::Buffer;
+        using BufferFactoryPtr  = std::unique_ptr<BufferFactory>;
+        using PiplinePtr        = std::unique_ptr<Pipeline>;
+        //-------------------------------------------------------------------------------------------------------------- 
+    
     public:
 
         explicit VulkanRenderer(QVulkanWindow* window);
@@ -50,24 +53,31 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void createPipeline();
         //--------------------------------------------------------------------------------------------------------------
 
+        /// @brief a reference pointer to the calling VulkanWindow
         QVulkanWindow*          mWindow          = nullptr;
-        VkDevice                mDevice          = VK_NULL_HANDLE;
+        //--------------------------------------------------------------------------------------------------------------
+        
+        /// @brief a Qt wrapper for the vulkan_core functions, the VulkanWindow is the owner 
         QVulkanDeviceFunctions* mDeviceFunctions = nullptr;
+        //--------------------------------------------------------------------------------------------------------------
+
+        /// @brief the logical device
+        VkDevice                mDevice          = VK_NULL_HANDLE;
         //--------------------------------------------------------------------------------------------------------------
 
         // mVertexBuffer + mIndexBuffer: 4 Vertices + 6 Indizes (vkCmdDrawIndexed).
         // Die Factory wird per unique_ptr gehalten: Sie wird zwar in
         // releaseResources() zurueckgesetzt, kann aber auch dann nicht leaken,
         // wenn der Renderer ohne vorheriges initResources() zerstoert wird.
-        std::unique_ptr<BufferFactory> mBufferFactory;
-        Buffer                         mVertexBuffer{};
-        Buffer                         mIndexBuffer{};
+        BufferFactoryPtr mBufferFactory;
+        Buffer           mVertexBuffer{};
+        Buffer           mIndexBuffer{};
         //--------------------------------------------------------------------------------------------------------------
 
         // Pipeline und Layout stecken in Gpu::Pipeline. Die Klasse raeumt beides
         // selbst auf; releaseResources() gibt sie frei, solange das Device noch
         // existiert.
-        std::unique_ptr<Pipeline> mPipeline;
+        PiplinePtr mPipeline;
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

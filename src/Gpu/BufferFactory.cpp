@@ -15,7 +15,8 @@ std::optional<uint32_t> findMemoryType
     VkMemoryPropertyFlags required,
     VkMemoryPropertyFlags forbidden,
     VkPhysicalDeviceMemoryProperties memoryProperties
-){
+)
+{
     // typeBits sagt, welche Speichertypen für diese Ressource überhaupt in
     // Frage kommen. Daraus nehmen wir den ersten, der alle gewünschten
     // Property-Flags hat und keines der unerwünschten.
@@ -59,7 +60,7 @@ using namespace Gpu;
 
 BufferFactory::BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice) noexcept: mDevice(device)
 {
-    mIsValid = mDevice != VK_NULL_HANDLE && queryMemoryProperties(physicalDevice, &mMemoryProperties);
+    mIsValid = (mDevice != VK_NULL_HANDLE) && queryMemoryProperties(physicalDevice, &mMemoryProperties);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

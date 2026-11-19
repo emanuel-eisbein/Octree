@@ -13,6 +13,11 @@ class MainWindow : public QMainWindow
     public:
 
         explicit MainWindow(QVulkanInstance* instance, QWidget* parent = nullptr);
+        ~MainWindow() = default;
+        MainWindow(const MainWindow&) = delete;
+        MainWindow(MainWindow&&) = delete;
+        MainWindow& operator = (const MainWindow&) = delete;
+        MainWindow& operator = (MainWindow&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

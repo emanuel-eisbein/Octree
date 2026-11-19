@@ -20,6 +20,10 @@ class BufferFactory
         // Speichertypen des einen Geraets gelten nicht fuer das andere.
         BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice) noexcept;
         ~BufferFactory();
+        BufferFactory(const BufferFactory&) = delete;
+        BufferFactory(BufferFactory&&) = delete;
+        BufferFactory& operator =(const BufferFactory&) = delete;
+        BufferFactory& operator =(BufferFactory&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
         bool isValid() const {return mIsValid;}

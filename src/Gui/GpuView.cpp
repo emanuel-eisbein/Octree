@@ -36,3 +36,13 @@ GpuView::GpuView(QVulkanInstance* instance, QWidget* parent) : QWidget(parent)
     layout->addWidget(container);
 }
 //----------------------------------------------------------------------------------------------------------------------
+
+GpuView::~GpuView()
+{
+    if (mVulkanWindow) 
+    {
+        delete mVulkanWindow;
+        mVulkanWindow = nullptr;
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------

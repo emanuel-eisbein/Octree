@@ -38,6 +38,10 @@ class Pipeline
 
         Pipeline(VkDevice device) noexcept;
         ~Pipeline();
+        Pipeline(const Pipeline&) = delete;
+        Pipeline(Pipeline&&) = delete;
+        Pipeline& operator =(const Pipeline&) = delete;
+        Pipeline& operator =(Pipeline&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
         // true, wenn ein Device vorhanden ist. Das sagt noch nichts darueber

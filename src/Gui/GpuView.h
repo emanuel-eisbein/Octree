@@ -20,6 +20,11 @@ class GpuView : public QWidget
     public:
 
         explicit GpuView(QVulkanInstance* instance, QWidget* parent = nullptr);
+        ~GpuView();
+        GpuView(const GpuView&) = delete;
+        GpuView(GpuView&&) = delete;
+        GpuView& operator = (const GpuView&) = delete;
+        GpuView& operator = (GpuView&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
         Gpu::VulkanWindow* vulkanWindow() const { return mVulkanWindow; }

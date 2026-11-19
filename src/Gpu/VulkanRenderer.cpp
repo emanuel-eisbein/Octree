@@ -10,6 +10,7 @@
 #include <QVulkanFunctions>
 #include <QVulkanInstance>
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -39,18 +40,18 @@ struct Vertex
 
 constexpr Vertex kTriangle[] = 
 {
-    { {  0.0f, -0.5f, 0.0f }, {1.0f, 0.0f, 0.0f} },
-    { {  0.5f,  0.5f, 0.0f }, {0.0f, 1.0f, 0.0f} },
-    { { -0.5f,  0.5f, 0.0f }, {0.0f, 0.0f, 1.0f} }
+    { {  0.0f, -0.5f, 0.0f }, { 1.0f, 0.0f, 0.0f } },
+    { {  0.5f,  0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f } },
+    { { -0.5f,  0.5f, 0.0f }, { 0.0f, 0.0f, 1.0f } }
 };
 //----------------------------------------------------------------------------------------------------------------------
 
 constexpr Vertex kQuad[] = 
 {
-    { { -0.9f, -0.9f, 0.0f }, {1.0f, 0.0f, 0.0f} },
-    { { -0.9f, 0.9f,  0.0f }, {0.0f, 1.0f, 0.0f} },
-    { { 0.9f,  0.9f,  0.0f }, {1.0f, 0.0f, 0.0f} },
-    { { 0.9f,  -0.9f, 0.0f }, {0.0f, 0.0f, 1.0f} }
+    { { -0.9f, -0.9f, 0.0f }, {1.0f, 0.0f, 0.0f } },
+    { { -0.9f,  0.9f, 0.0f }, {0.0f, 1.0f, 0.0f } },
+    { {  0.9f,  0.9f, 0.0f }, {1.0f, 0.0f, 0.0f } },
+    { {  0.9f, -0.9f, 0.0f }, {0.0f, 0.0f, 1.0f } }
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -73,6 +74,9 @@ VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : mWindow(window)
 
 void VulkanRenderer::startNextFrame()
 {
+    assert(mWindow          != nullptr);
+    assert(mDeviceFunctions != nullptr);
+
     const QSize size = mWindow->swapChainImageSize();
 
     // Qt hat den Command Buffer bereits im Recording-Zustand; submitted und
