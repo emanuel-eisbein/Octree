@@ -1,8 +1,8 @@
 #include "VulkanRenderer.h"
 
-#include "Gpu/PipelineFactory.h"
-#include "Gpu/QuadMesh.h"
-#include "Gpu/RenderPipeline.h"
+#include "Gpu/Pipeline/PipelineFactory.h"
+#include "Gpu/Pipeline/RenderPipeline.h"
+#include "Gpu/Meshes/QuadMesh.h"
 #include "Gpu/Texture.h"
 #include "Gpu/Vertices.h"
 

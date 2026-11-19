@@ -1,9 +1,9 @@
 #pragma once
 
-#include "Gpu/Mesh.h"
+#include "Gpu/Meshes/Mesh.h"
 #include "Gpu/Vertices.h"
 
-namespace Gpu {
+namespace Gpu::Meshes {
 
 // Quad aus zwei Dreiecken. Welche Vertex-Daten hochgeladen werden, entscheidet
 // das VertexFormat:

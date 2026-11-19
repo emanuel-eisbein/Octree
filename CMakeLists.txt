@@ -20,12 +20,12 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
     "${SOURCE_DIR}/Gpu/VulkanRenderer.cpp"
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
-    "${SOURCE_DIR}/Gpu/RenderPipeline.cpp"
-    "${SOURCE_DIR}/Gpu/PipelineFactory.cpp"
+    "${SOURCE_DIR}/Gpu/Pipeline/RenderPipeline.cpp"
+    "${SOURCE_DIR}/Gpu/Pipeline/PipelineFactory.cpp"
     "${SOURCE_DIR}/Gpu/Texture.cpp"
-    "${SOURCE_DIR}/Gpu/Mesh.cpp"
-    "${SOURCE_DIR}/Gpu/QuadMesh.cpp"
-    "${SOURCE_DIR}/Gpu/CubeMesh.cpp"
+    "${SOURCE_DIR}/Gpu/Meshes/Mesh.cpp"
+    "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.cpp"
+    "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.cpp"
 )
 
 # header
@@ -36,13 +36,13 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"
     "${SOURCE_DIR}/Gpu/BufferFactory.h"
-    "${SOURCE_DIR}/Gpu/RenderPipeline.h"
-    "${SOURCE_DIR}/Gpu/PipelineFactory.h"
+    "${SOURCE_DIR}/Gpu/Pipeline/RenderPipeline.h"
+    "${SOURCE_DIR}/Gpu/Pipeline/PipelineFactory.h"
     "${SOURCE_DIR}/Gpu/Texture.h"
-    "${SOURCE_DIR}/Gpu/Mesh.h"
-    "${SOURCE_DIR}/Gpu/QuadMesh.h"
+    "${SOURCE_DIR}/Gpu/Meshes/Mesh.h"
+    "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.h"
+    "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.h"
     "${SOURCE_DIR}/Gpu/Vertices.h"
-    "${SOURCE_DIR}/Gpu/CubeMesh.h"
 )
 
 # libraies

@@ -1,6 +1,6 @@
 
-#include "QuadMesh.h"
-#include "Gpu/Mesh.h"
+#include "CubeMesh.h"
+#include "Gpu/Meshes/Mesh.h"
 #include "Gpu/Vertices.h"
 
 #include <cstdint>
@@ -47,9 +47,9 @@ constexpr uint16_t kQuadIndices[] =
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-using namespace Gpu;
+using namespace Gpu::Meshes;
 
-void QuadMesh::createVertexBuffer()
+void CubeMesh::createVertexBuffer()
 {
     if (!mBufferFactory) return;
 
@@ -71,7 +71,7 @@ void QuadMesh::createVertexBuffer()
             break;
 
         default:
-            throw std::runtime_error("QuadMesh: unsupported vertex format for the vertex buffer!\n");
+            throw std::runtime_error("CubeMesh: unsupported vertex format for the vertex buffer!\n");
     }
 
     // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
@@ -124,7 +124,7 @@ void QuadMesh::createVertexBuffer()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void QuadMesh::createIndexBuffer()
+void CubeMesh::createIndexBuffer()
 {   
     if (!mBufferFactory) return;
 
@@ -182,10 +182,10 @@ void QuadMesh::createIndexBuffer()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void QuadMesh::init()
+void CubeMesh::init()
 {
     createVertexBuffer();
     createIndexBuffer();
-    mMeshTyp = MeshTyp::QuadMesh;
+    mMeshTyp = MeshTyp::CubeMesh;
 }
 //----------------------------------------------------------------------------------------------------------------------

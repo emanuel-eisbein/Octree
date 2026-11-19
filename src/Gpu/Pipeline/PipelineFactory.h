@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Gpu/RenderPipeline.h"
+#include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
@@ -9,7 +9,7 @@
 #include <memory>
 #include <string>
 
-namespace Gpu {
+namespace Gpu::Pipeline {
 
 // Baut Grafik-Pipelines (Pipeline-Layout, Shader-Module, optional das
 // Descriptor-Set-Layout fuer eine Textur).
@@ -25,7 +25,7 @@ class PipelineFactory
 {
     public:
 
-        using Pipeline    = Gpu::RenderPipeline;
+        using Pipeline    = Gpu::Pipeline::RenderPipeline;
         using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
 

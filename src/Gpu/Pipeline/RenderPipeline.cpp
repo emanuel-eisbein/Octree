@@ -1,8 +1,8 @@
 #include "RenderPipeline.h"
 
-#include "Gpu/PipelineFactory.h"
+#include "Gpu/Pipeline/PipelineFactory.h"
 
-using namespace Gpu;
+using namespace Gpu::Pipeline;
 
 RenderPipeline::RenderPipeline(PipelineFactory* parent, Type type)
     : mFactory(parent), mType(type)

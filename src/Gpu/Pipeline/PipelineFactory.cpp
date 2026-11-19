@@ -6,7 +6,7 @@
 #include <fstream>
 #include <vector>
 
-using namespace Gpu;
+using namespace Gpu::Pipeline;
 
 namespace {
 

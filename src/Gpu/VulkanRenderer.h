@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Gpu/RenderPipeline.h"
+#include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Vertices.h"
 
 #include <QVulkanWindow>
@@ -9,8 +9,16 @@
 
 namespace Gpu {
 
-class PipelineFactory;
-class QuadMesh;
+namespace Pipeline
+{
+    class PipelineFactory;
+}
+
+namespace Meshes 
+{
+    class QuadMesh;
+}
+
 class Texture;
 
 // Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
@@ -26,10 +34,13 @@ class VulkanRenderer : public QVulkanWindowRenderer
 {
     private:
 
-        using FactoryPtr  = std::unique_ptr<PipelineFactory>;
-        using PipelinePtr = std::unique_ptr<RenderPipeline>;
-        using MeshPtr     = std::unique_ptr<QuadMesh>;
-        using TexturePtr  = std::unique_ptr<Texture>;
+        using PipelineFactory = Pipeline::PipelineFactory;
+        using RenderPipeline  = Pipeline::RenderPipeline;
+        using QuadMesh        = Meshes::QuadMesh;
+        using FactoryPtr      = std::unique_ptr<PipelineFactory>;
+        using PipelinePtr     = std::unique_ptr<RenderPipeline>;
+        using MeshPtr         = std::unique_ptr<QuadMesh>;
+        using TexturePtr      = std::unique_ptr<Texture>;
         //--------------------------------------------------------------------------------------------------------------
 
         // Umschalter zwischen den beiden Quad-Varianten:
