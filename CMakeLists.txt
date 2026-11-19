@@ -20,7 +20,8 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
     "${SOURCE_DIR}/Gpu/VulkanRenderer.cpp"
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
-    "${SOURCE_DIR}/Gpu/Pipeline.cpp"
+    "${SOURCE_DIR}/Gpu/RenderPipeline.cpp"
+    "${SOURCE_DIR}/Gpu/PipelineFactory.cpp"
     "${SOURCE_DIR}/Gpu/Mesh.cpp"
     "${SOURCE_DIR}/Gpu/QuadMesh.cpp"
 )
@@ -33,9 +34,11 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"
     "${SOURCE_DIR}/Gpu/BufferFactory.h"
-    "${SOURCE_DIR}/Gpu/Pipeline.h"
+    "${SOURCE_DIR}/Gpu/RenderPipeline.cpp"
+    "${SOURCE_DIR}/Gpu/PipelineFactory.h"
     "${SOURCE_DIR}/Gpu/Mesh.h"
     "${SOURCE_DIR}/Gpu/QuadMesh.h"
+    "${SOURCE_DIR}/Gpu/Vertices.h"
 )
 
 # libraies
@@ -43,6 +46,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Widgets
     Gui
 )
+########################################################################################################################
 
 # --- Vulkan-Backend ---------------------------------------------------------
 # Qt bringt keinen eigenen Vulkan-Loader mit. Der System-Loader (libvulkan.so
@@ -110,6 +114,13 @@ add_executable(${PROJECT_NAME}
 # Binary. Gpu::Pipeline liest sie zur Laufzeit von dort (std::ifstream); eine
 # Einbettung in die Binary per qt_add_resources gibt es deshalb nicht mehr.
 # Wer das Programm woanders startet, muss den shaders/-Ordner mitnehmen.
+
+########################################################################################################################
+
+# Metal backen #########################################################################################################
+# Not implemted yet!
+########################################################################################################################
+
 
 # includes
 target_include_directories(${PROJECT_NAME} PRIVATE

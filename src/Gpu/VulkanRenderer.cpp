@@ -1,7 +1,10 @@
 #include "VulkanRenderer.h"
 
-#include "Gpu/Pipeline.h"
+#include "Gpu/PipelineFactory.h"
+#include "Gpu/RenderPipeline.h"
+
 #include "Gpu/QuadMesh.h"
+#include "Gpu/Vertices.h"
 
 #include <QCoreApplication>
 #include <QSize>
@@ -11,11 +14,8 @@
 #include <QVulkanInstance>
 
 #include <cassert>
-#include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <qlogging.h>
-#include <stdexcept>
 #include <string>
 
 namespace {
@@ -26,6 +26,7 @@ namespace {
 constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 //----------------------------------------------------------------------------------------------------------------------
 
+/*
 struct Vertex
 {
     // Offset  0
@@ -37,6 +38,8 @@ struct Vertex
     // Offset 24
     //float texCoord[2];
 };
+*/
+using Vertex = Gpu::RenderPCVertx;
 //----------------------------------------------------------------------------------------------------------------------
 
 // Bleibt als Referenz im Code, wird aber derzeit nicht hochgeladen oder
@@ -184,13 +187,13 @@ void VulkanRenderer::initResources()
     // Pipeline und Layout stecken in dieser Klasse. Sie merkt sich das Device,
     // damit sie beides in releaseResources() wieder freigeben kann, solange
     // das Device noch existiert.
-    mPipeline = std::make_unique<Pipeline>(mDevice);
+    //mPipeline = std::make_unique<Pipeline>(mDevice);
 
-    if (!mPipeline->isValid())
-    {
-        mPipeline.reset();
-        qFatal("Could not create a valid Pipeline");
-    }
+    //if (!mPipeline->isValid())
+    //{
+    //    mPipeline.reset();
+    //    qFatal("Could not create a valid Pipeline");
+    //}
 
     createPipeline();
 }
@@ -217,7 +220,7 @@ void VulkanRenderer::releaseResources()
 
 void VulkanRenderer::createPipeline()
 {
-    if (!mPipeline) return;
+    //if (!mPipeline) return;
 
     // Die SPIR-V-Dateien liegen neben der Binary in <build>/shaders (das
     // erledigt CMake). Der Pfad wird hier absolut gebaut, damit er nicht vom
@@ -226,6 +229,10 @@ void VulkanRenderer::createPipeline()
     const std::string vertexShaderPath   = shaderDir + "triangle.vert.spv";
     const std::string fragmentShaderPath = shaderDir + "triangle.frag.spv";
 
+    PipelineFactory factory(mDevice);
+    mPipeline = factory.createRenderPCpipeline(shaderDir, mWindow->defaultRenderPass(), mWindow->sampleCountFlagBits());
+
+    /*
     // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
     // zur Shader-Deklaration und zur Vertex-Struktur passen:
     // location 0 = layout(location = 0), offset = Offset des Feldes in Vertex.
@@ -246,18 +253,6 @@ void VulkanRenderer::createPipeline()
     vertexInput.vertexStride   = sizeof(Vertex);
     vertexInput.attributes     = attributes;
     vertexInput.attributeCount = uint32_t(std::size(attributes));
-
-    if (!mPipeline->create
-    (
-        vertexShaderPath,
-        fragmentShaderPath,
-        mWindow->defaultRenderPass(),
-        mWindow->sampleCountFlagBits(),
-        vertexInput
-    ))
-    {
-        // Die genaue Ursache hat Pipeline::create() bereits gemeldet.
-        qWarning("Could not create the graphics pipeline - nothing will be drawn");
-    }
+    */
 }
 //----------------------------------------------------------------------------------------------------------------------

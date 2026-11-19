@@ -1,4 +1,6 @@
-#include "Pipeline.h"
+#include "PipelineFactory.h"
+#include "Gpu/RenderPipeline.h"
+#include "Gpu/Vertices.h"
 
 #include <cstdio>
 #include <fstream>
@@ -6,34 +8,52 @@
 
 using namespace Gpu;
 
-Pipeline::Pipeline(VkDevice device) noexcept: mDevice(device)
+namespace {
+
+PipelineFactory::PipelinePtr selcetPipeline(PipelineFactory* parent, PipelineFactory::Pipeline::Type type)
+{
+    switch (type) 
+    {
+        case Gpu::VertexFormat::RenderPCVertx: return std::make_unique<RenderPipeline>(parent, type);
+        default: return std::make_unique<RenderPipeline>();
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+
+} // namespace ---------------------------------------------------------------------------------------------------------
+
+
+PipelineFactory::PipelineFactory(VkDevice device) noexcept: mDevice(device)
 {
     mIsValid = mDevice != VK_NULL_HANDLE;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-Pipeline::~Pipeline()
+PipelineFactory::~PipelineFactory()
 {
-    destroy();
-
+    //destroy();
     mDevice  = VK_NULL_HANDLE;
     mIsValid = false;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool Pipeline::create
+PipelineFactory::PipelinePtr PipelineFactory::create
 (
     const std::string& vertexShaderPath,
     const std::string& fragmentShaderPath,
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
-    const VertexInput& vertexInput
+    const VertexInput& vertexInput,
+    Pipeline::Type type
 )
 {
+
+    PipelinePtr pipeline = selcetPipeline(this, type);
     if (!isValid())
     {
         fprintf(stderr, "Pipeline: no device - nothing will be drawn\n");
-        return false;
+        return PipelinePtr{nullptr};
     }
 
     // Renderpass, Sample-Anzahl und Vertex-Layout muessen vorhanden sein.
@@ -49,12 +69,12 @@ bool Pipeline::create
     )
     {
         fprintf(stderr, "Pipeline: invalid create parameters - nothing will be drawn\n");
-        return false;
+        return PipelinePtr{nullptr};;
     }
 
     // Neuaufbau: Eine alte Pipeline wuerde sonst samt Layout bis zum Ende des
     // Devices im Speicher bleiben.
-    destroy();
+    //destroy();
 
     VkShaderModule vertexModule   = VK_NULL_HANDLE;
     VkShaderModule fragmentModule = VK_NULL_HANDLE;
@@ -83,13 +103,13 @@ bool Pipeline::create
         // trotzdem weiterlaufen, bekaeme vkCreateGraphicsPipelines einen
         // Null-Handle und der Treiber stuerzt womoeglich ab.
         destroyModules();
-        return false;
+        return PipelinePtr{nullptr};;
     }
 
     if (!createShaderModule(fragmentShaderPath, "fragment", &fragmentModule))
     {
         destroyModules();
-        return false;
+        return PipelinePtr{nullptr};
     }
 
     VkPipelineShaderStageCreateInfo stages[2] = {};
@@ -176,16 +196,16 @@ bool Pipeline::create
         mDevice, 
         &layoutInfo, 
         nullptr, 
-        &mPipelineLayout
+        &pipeline->mLayout
     );
 
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkCreatePipelineLayout failed: %d\n", int(result));
 
-        mPipelineLayout = VK_NULL_HANDLE;
+        pipeline->mLayout = VK_NULL_HANDLE;
         destroyModules();
-        return false;
+        return PipelinePtr{nullptr};
     }
 
     VkGraphicsPipelineCreateInfo pipelineInfo = {};
@@ -200,7 +220,7 @@ bool Pipeline::create
     pipelineInfo.pDepthStencilState  = &depthStencil;
     pipelineInfo.pColorBlendState    = &colorBlend;
     pipelineInfo.pDynamicState       = &dynamicState;
-    pipelineInfo.layout              = mPipelineLayout;
+    pipelineInfo.layout              = pipeline->layout();
     pipelineInfo.renderPass          = renderPass;
     pipelineInfo.subpass             = 0;
 
@@ -211,7 +231,7 @@ bool Pipeline::create
         1, 
         &pipelineInfo, 
         nullptr, 
-        &mPipeline
+        &pipeline->mPipeline
     );
 
     // Shader-Module sind ab hier nicht mehr noetig, egal wie der Aufruf
@@ -224,45 +244,43 @@ bool Pipeline::create
 
         // Pipeline-Handle ist bei einem Fehler undefiniert - auf keinen Fall
         // spaeter zerstoeren. Das Layout gehoert aber uns und muss weg.
-        mPipeline = VK_NULL_HANDLE;
-        destroy();
-
-        return false;
+        pipeline->mPipeline = VK_NULL_HANDLE;
+        pipeline.reset(nullptr);
     }
 
-    return true;
+    return pipeline;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void Pipeline::destroy()
+void PipelineFactory::destroy(RenderPipeline* pipeline)
 {
     // Ohne Device koennen die Handles nicht freigegeben werden. Das passiert
     // nur, wenn das Device schon weg ist; dann hat der Aufrufer die Objekte
     // ohnehin entsorgt.
-    if (!isValid())
+    if (!isValid() || pipeline == nullptr)
     {
-        mPipeline       = VK_NULL_HANDLE;
-        mPipelineLayout = VK_NULL_HANDLE;
+        //mPipeline       = VK_NULL_HANDLE;
+        //mPipelineLayout = VK_NULL_HANDLE;
         return;
     }
 
     // Reihenfolge: Die Pipeline referenziert das Layout, deshalb zuerst die
     // Pipeline zerstoeren.
-    if (mPipeline != VK_NULL_HANDLE)
+    if (pipeline->mPipeline != VK_NULL_HANDLE)
     {
-        vkDestroyPipeline(mDevice, mPipeline, nullptr);
-        mPipeline = VK_NULL_HANDLE;
+        vkDestroyPipeline(mDevice, pipeline->mPipeline, nullptr);
+        pipeline->mPipeline = VK_NULL_HANDLE;
     }
 
-    if (mPipelineLayout != VK_NULL_HANDLE)
+    if (pipeline->mLayout != VK_NULL_HANDLE)
     {
-        vkDestroyPipelineLayout(mDevice, mPipelineLayout, nullptr);
-        mPipelineLayout = VK_NULL_HANDLE;
+        vkDestroyPipelineLayout(mDevice, pipeline->mLayout, nullptr);
+        pipeline->mLayout = VK_NULL_HANDLE;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool Pipeline::createShaderModule
+bool PipelineFactory::createShaderModule
 (
     const std::string& path, 
     const char* which, 
@@ -336,3 +354,56 @@ bool Pipeline::createShaderModule
     return true;
 }
 //----------------------------------------------------------------------------------------------------------------------
+
+PipelineFactory::PipelinePtr PipelineFactory::createRenderPCpipeline
+(
+    const std::string &shaderDir, 
+    VkRenderPass renderPass, 
+    VkSampleCountFlagBits samples 
+    //const VertexInput &vertexInput
+)
+{
+    if (!isValid()) return PipelinePtr(nullptr);
+
+    using Vertex = RenderPCVertx;
+
+    // Die SPIR-V-Dateien liegen neben der Binary in <build>/shaders (das
+    // erledigt CMake). Der Pfad wird hier absolut gebaut, damit er nicht vom
+    // aktuellen Arbeitsverzeichnis abhaengt; gelesen wird in Gpu::Pipeline.
+    //const std::string shaderDir = QCoreApplication::applicationDirPath().toStdString() + "/shaders/";
+    const std::string vertexShaderPath   = shaderDir + "triangle.vert.spv";
+    const std::string fragmentShaderPath = shaderDir + "triangle.frag.spv";
+
+    // Zwei Attribute: Position und Farbe. Location, Binding und Offset muessen
+    // zur Shader-Deklaration und zur Vertex-Struktur passen:
+    // location 0 = layout(location = 0), offset = Offset des Feldes in Vertex.
+    // Der stride (sizeof(Vertex)) sorgt dafuer, dass die GPU zum naechsten
+    // Vertex springt.
+    VkVertexInputAttributeDescription attributes[2] = {};
+    attributes[0].location = 0;                                  // entspricht layout(location = 0) im Shader
+    attributes[0].binding  = 0;
+    attributes[0].format   = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[0].offset   = offsetof(Vertex, position);
+
+    attributes[1].location = 1;                                 // layout(location = 1)
+    attributes[1].binding  = 0;
+    attributes[1].format   = VK_FORMAT_R32G32B32_SFLOAT;        // 3 × float
+    attributes[1].offset   = offsetof(Vertex, color);
+
+    VertexInput vertexInput;
+    vertexInput.vertexStride   = sizeof(Vertex);
+    vertexInput.attributes     = attributes;
+    vertexInput.attributeCount = uint32_t(std::size(attributes));
+
+    return create
+    (
+        vertexShaderPath, 
+        fragmentShaderPath, 
+        renderPass, 
+        samples, 
+        vertexInput, 
+        VertexFormat::RenderPCVertx
+    );
+}
+//----------------------------------------------------------------------------------------------------------------------
+
