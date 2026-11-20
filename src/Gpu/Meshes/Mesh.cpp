@@ -2,7 +2,7 @@
 #include "Mesh.h"
 #include "Gpu/VulkanEngine.h"
 
-using namespace Gpu;
+using namespace Gpu::Meshes;
 
 Mesh::Mesh(VulkanEngine* engine, VertexFormat vertexFormat)
 : mEngine(engine)

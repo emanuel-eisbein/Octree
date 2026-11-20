@@ -15,7 +15,7 @@ RenderObject::RenderObject(VulkanEngine* engine) : mEngine(engine)
         mEngine = nullptr;
     }
 
-    mMesh.reset(std::make_unique<Meshes::QuadMesh>(mEngine, VertexFormat::RenderPCVertex));
+    mMesh = (std::make_unique<Meshes::QuadMesh>(mEngine, VertexFormat::RenderPCVertex));
 }
 //----------------------------------------------------------------------------------------------------------------------
 

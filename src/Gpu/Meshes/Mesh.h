@@ -8,9 +8,12 @@
 #include <memory>
 #include <vulkan/vulkan_core.h>
 
-namespace Gpu {
+namespace Gpu 
+{
+    class VulkanEngine;
+}
 
-class VulkanEngine;
+namespace Gpu::Meshes {
 
 // Basisklasse fuer hochgeladene Geometrie (Vertex- und Index-Buffer).
 //
@@ -88,4 +91,4 @@ class Mesh
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-} // namespace Gpu -----------------------------------------------------------------------------------------------------
+} // namespace Gpu::Meshes ---------------------------------------------------------------------------------------------
