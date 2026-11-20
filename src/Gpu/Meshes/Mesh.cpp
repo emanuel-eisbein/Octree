@@ -1,34 +1,26 @@
 
 #include "Mesh.h"
+#include "Gpu/VulkanEngine.h"
 
 using namespace Gpu;
 
-Mesh::Mesh
-(
-    VkDevice device, 
-    VkPhysicalDevice physicalDevice,
-    VkCommandPool pool,
-    VkQueue queue,
-    VertexFormat vertexFormat
-)
-: mBufferFactory(std::make_unique<BufferFactory>(device, physicalDevice))
-, mCommandPool(pool)
-, mQueue(queue)
+Mesh::Mesh(VulkanEngine* engine, VertexFormat vertexFormat)
+: mEngine(engine)
 , mVertexFormat(vertexFormat)
 {}
 //----------------------------------------------------------------------------------------------------------------------
 
 Mesh::~Mesh()
 {
-    if (mBufferFactory)
+    if(mEngine != nullptr && mEngine->isValid())
     {
-        mBufferFactory->destroyBuffer(&mVertices);
-        mBufferFactory->destroyBuffer(&mIndices);
+        auto* factory = mEngine->bufferFactory();
 
-        mBufferFactory.reset(nullptr);
+        factory->destroyBuffer(&mVertices);
+        factory->destroyBuffer(&mIndices);
     }
 
-    mMeshTyp     = MeshTyp::NoType;
+    mMeshTyp      = MeshTyp::NoType;
     mVertexFormat = VertexFormat::NoVertex;
 }
 //----------------------------------------------------------------------------------------------------------------------

@@ -6,6 +6,8 @@ class QVulkanInstance;
 
 namespace Gui {
 
+class GpuView;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -13,11 +15,23 @@ class MainWindow : public QMainWindow
     public:
 
         explicit MainWindow(QVulkanInstance* instance, QWidget* parent = nullptr);
-        ~MainWindow() = default;
+        //--------------------------------------------------------------------------------------------------------------
+
+        ~MainWindow();
+        //--------------------------------------------------------------------------------------------------------------
+
         MainWindow(const MainWindow&) = delete;
         MainWindow(MainWindow&&) = delete;
         MainWindow& operator = (const MainWindow&) = delete;
         MainWindow& operator = (MainWindow&&) = delete;
+        //--------------------------------------------------------------------------------------------------------------
+
+        GpuView* gpuView() const {return mGpuView;}
+        //--------------------------------------------------------------------------------------------------------------
+
+    private:
+
+        GpuView* mGpuView{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

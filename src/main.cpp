@@ -2,7 +2,7 @@
 
 #include <QApplication>
 #include <QVulkanInstance>
-#include <QtGui/qtguiglobal.h>
+//#include <QtGui/qtguiglobal.h>
 
 // Qt kann ohne Vulkan-Unterstuetzung gebaut sein. Dann fehlen QVulkanInstance
 // und QVulkanWindow komplett (QT_CONFIG(vulkan) ist 0). Lieber hier mit einer
@@ -42,6 +42,7 @@ int main(int argc, char* argv[])
     }
 
     Gui::MainWindow window(&instance);
+
     window.show();
 
     return app.exec();

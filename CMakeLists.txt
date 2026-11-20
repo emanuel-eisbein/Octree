@@ -26,6 +26,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gpu/Meshes/Mesh.cpp"
     "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.cpp"
     "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.cpp"
+    "${SOURCE_DIR}/Gpu/VulkanEngine.cpp"
 )
 
 # header
@@ -43,6 +44,8 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.h"
     "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.h"
     "${SOURCE_DIR}/Gpu/Vertices.h"
+    "${SOURCE_DIR}/Gpu/VulkanEngine.h"
+    "${SOURCE_DIR}/Gpu/RenderObject.h"
 )
 
 # libraies

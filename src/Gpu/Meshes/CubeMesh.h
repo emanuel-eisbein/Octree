@@ -15,18 +15,7 @@ class CubeMesh: public Mesh
 {
     public:
 
-        CubeMesh
-        (
-            VkDevice device, 
-            VkPhysicalDevice physicalDevice,
-            VkCommandPool pool,
-            VkQueue queue,
-            VertexFormat format
-        )
-        : Mesh(device, physicalDevice, pool, queue, format)
-        {
-            mMeshTyp = MeshTyp::CubeMesh;
-        }
+        CubeMesh(VulkanEngine* engine, VertexFormat vertexFormat): Mesh(engine, vertexFormat) {}
         //--------------------------------------------------------------------------------------------------------------
 
         void init() override;

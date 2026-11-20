@@ -18,17 +18,27 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     layout->setSpacing(0);
 
     // GpuView ist ein normales QWidget; das native QVulkanWindow steckt darin.
-    auto *gpuView = new GpuView(instance, central);
-    gpuView->setMinimumSize(800, 600);
-    gpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    mGpuView = new GpuView(instance, central);
+    mGpuView->setMinimumSize(800, 600);
+    mGpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     auto *sidePanel = new QWidget(central);
     sidePanel->setFixedWidth(300);
     sidePanel->setStyleSheet("background-color: #0000ff");
 
-    layout->addWidget(gpuView);
+    layout->addWidget(mGpuView);
     layout->addWidget(sidePanel);
 
     setCentralWidget(central);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+MainWindow::~MainWindow()
+{
+    if(mGpuView != nullptr)
+    {
+        delete mGpuView;
+        mGpuView = nullptr;
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------

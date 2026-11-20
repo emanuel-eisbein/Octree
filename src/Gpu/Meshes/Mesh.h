@@ -3,11 +3,14 @@
 #include "Gpu/Buffer.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/Vertices.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <memory>
 #include <vulkan/vulkan_core.h>
 
 namespace Gpu {
+
+class VulkanEngine;
 
 // Basisklasse fuer hochgeladene Geometrie (Vertex- und Index-Buffer).
 //
@@ -29,20 +32,13 @@ class Mesh
         enum class MeshTyp
         {
             NoType       = 0,
-            TriangleMesh = 1,
+            //TriangleMesh = 1,
             QuadMesh     = 2,
             CubeMesh     = 3
         };
         //--------------------------------------------------------------------------------------------------------------
 
-        explicit Mesh
-        (
-            VkDevice device, 
-            VkPhysicalDevice physicalDevice,
-            VkCommandPool commandPool,
-            VkQueue queue,
-            VertexFormat vertexFormat
-        );
+        explicit Mesh(VulkanEngine* engine, VertexFormat vertexFormat);
         //--------------------------------------------------------------------------------------------------------------
 
         // Virtuell, weil ueber die Basisklasse geloescht werden darf (Mesh ist
@@ -60,6 +56,7 @@ class Mesh
         // Konstruieren genau einmal aufgerufen werden. Schlaegt das fehl,
         // wirft die Ableitung std::runtime_error.
         virtual void init() = 0;
+  
         //--------------------------------------------------------------------------------------------------------------
 
         // Zeiger auf das Handle, weil vkCmdBindVertexBuffers ein Array von
@@ -82,9 +79,10 @@ class Mesh
     
     protected:
 
-        BufferFactoryPtr mBufferFactory{nullptr};
-        VkCommandPool    mCommandPool{VK_NULL_HANDLE};
-        VkQueue          mQueue{VK_NULL_HANDLE};
+        VulkanEngine*    mEngine{nullptr};
+//        BufferFactoryPtr mBufferFactory{nullptr};
+//        VkCommandPool    mCommandPool{VK_NULL_HANDLE};
+//        VkQueue          mQueue{VK_NULL_HANDLE};
         MeshTyp          mMeshTyp{MeshTyp::NoType};
         VertexFormat     mVertexFormat{VertexFormat::NoVertex};
         Gpu::Buffer      mVertices{};

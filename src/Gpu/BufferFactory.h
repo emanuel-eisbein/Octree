@@ -1,8 +1,11 @@
 #pragma once
 
 #include "Gpu/Buffer.h"
+#include "Gpu/VulkanEngine.h"
 
 namespace Gpu {
+
+class VulkanEngine;
 
 // Erzeugt Buffer samt Speicher und gibt beides wieder frei.
 //
@@ -18,7 +21,7 @@ class BufferFactory
         // wurde hier das erste Geraet der Instance genommen. Das ist falsch,
         // sobald setPhysicalDeviceIndex() ein anderes Geraet waehlt: Die
         // Speichertypen des einen Geraets gelten nicht fuer das andere.
-        BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice) noexcept;
+        BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice, VulkanEngine* engine) noexcept;
         ~BufferFactory();
         BufferFactory(const BufferFactory&) = delete;
         BufferFactory(BufferFactory&&) = delete;
@@ -56,8 +59,6 @@ class BufferFactory
             VkBuffer source, 
             VkBuffer destination, 
             VkDeviceSize size,
-            VkCommandPool commandPool,
-            VkQueue queue,
             VkAccessFlags dstAccessMask
         );
         //--------------------------------------------------------------------------------------------------------------
@@ -67,6 +68,7 @@ class BufferFactory
 
     private:
 
+        VulkanEngine*                    mEngine{nullptr};
         VkDevice                         mDevice{VK_NULL_HANDLE};
         VkPhysicalDeviceMemoryProperties mMemoryProperties{};
         bool                             mIsValid{false};

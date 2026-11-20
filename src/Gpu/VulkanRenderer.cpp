@@ -5,6 +5,7 @@
 #include "Gpu/Meshes/QuadMesh.h"
 #include "Gpu/Texture.h"
 #include "Gpu/Vertices.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <QCoreApplication>
 #include <QImage>
@@ -17,6 +18,8 @@
 
 #include <cstdint>
 #include <exception>
+#include <memory>
+#include <qlogging.h>
 #include <string>
 
 namespace {
@@ -104,7 +107,7 @@ void VulkanRenderer::startNextFrame()
 
     // Eine texturierte Pipeline ohne gebundene Textur wuerde die Validierung
     // anschlagen lassen. In dem Fall bleibt es beim Clear.
-    const bool textured   = mPipeline && ((mPipeline->type() == VertexFormat::RenderPTCVertex) || (mPipeline->type() == VertexFormat::RenderPNTCVertex));
+    const bool textured   = mPipeline && (unsigned(mPipeline->type()) & unsigned(VertexFormat::TextureBit));
     const bool hasTexture = !textured || (mTexture && mTexture->descriptorSet() != VK_NULL_HANDLE);
 
     // Ohne gueltige Pipeline (z. B. Shader fehlt) nur clearen. vkCmdBindPipeline
@@ -183,13 +186,29 @@ void VulkanRenderer::initResources()
         qFatal("VulkanRenderer: no device functions");
     }
 
+    // Die Engine besitzt die Factories und muss deshalb
+    // vor Factory angelegt werden.
+    mEngine = std::make_unique<VulkanEngine>
+    (
+        mWindow->device(),
+        mWindow->physicalDevice(),
+        mWindow->graphicsCommandPool(),
+        mWindow->graphicsQueue()
+    );
+
+    if (!mEngine->isValid()) 
+    {
+        mEngine.reset(nullptr);
+        qFatal("Could not create a valid vulkanEngine!");
+    }
+
     // Die Factory besitzt die Vulkan-Handles der Pipeline und muss deshalb
     // vor mPipeline angelegt werden.
     mFactory = std::make_unique<PipelineFactory>(mDevice);
 
     if (!mFactory->isValid())
     {
-        mFactory.reset();
+        mFactory.reset(nullptr);
         qFatal("Could not create a valid PipelineFactory");
     }
 
@@ -198,10 +217,11 @@ void VulkanRenderer::initResources()
     // einen Staging-Buffer. Das VertexFormat muss zum Pipeline-Format passen.
     mMesh = std::make_unique<QuadMesh>
     (
-        mDevice,
-        mWindow->physicalDevice(),
-        mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue(),
+        //mDevice,
+        //mWindow->physicalDevice(),
+        //mWindow->graphicsCommandPool(),
+        //mWindow->graphicsQueue(),
+        mEngine.get(),
         kVertexFormat
     );
 
@@ -220,7 +240,7 @@ void VulkanRenderer::initResources()
     createPipeline();
 
     // Nur die texturierte Variante braucht Bilddaten und Descriptor-Set.
-    if ((kVertexFormat == VertexFormat::RenderPTCVertex) || (kVertexFormat == VertexFormat::RenderPNTCVertex))
+    if (unsigned(mPipeline->type()) & unsigned(VertexFormat::TextureBit))
     {
         createTexture();
     }
@@ -237,10 +257,12 @@ void VulkanRenderer::releaseResources()
     // Reihenfolge: Textur, Pipeline, Factory, Mesh. Die Factory muss die
     // Pipeline ueberleben, weil RenderPipeline::~RenderPipeline() dort ihre
     // Handles freigibt. Alles muss vor dem Device-Teardown passieren.
-    mTexture.reset();
-    mPipeline.reset();
-    mFactory.reset();
-    mMesh.reset();
+    mTexture.reset(nullptr);
+    mPipeline.reset(nullptr);
+    mFactory.reset(nullptr);
+    mMesh.reset(nullptr);
+
+    mEngine.reset(nullptr);
 
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;
@@ -276,7 +298,8 @@ void VulkanRenderer::createPipeline()
 
 void VulkanRenderer::createTexture()
 {
-    if (mPipeline == nullptr || mPipeline->descriptorSetLayout() == VK_NULL_HANDLE)
+    //if (mPipeline == nullptr || mPipeline->descriptorSetLayout() == VK_NULL_HANDLE)
+    if (mEngine == nullptr || !mEngine->isValid()) 
     {
         qFatal("The textured pipeline has no descriptor set layout");
     }
@@ -300,10 +323,11 @@ void VulkanRenderer::createTexture()
 
     mTexture = std::make_unique<Texture>
     (
-        mDevice,
-        mWindow->physicalDevice(),
-        mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue()
+        //mDevice,
+        //mWindow->physicalDevice(),
+        //mWindow->graphicsCommandPool(),
+        //mWindow->graphicsQueue()
+        mEngine.get()
     );
 
     if (!mTexture->create

@@ -2,6 +2,7 @@
 
 #include "Gpu/Meshes/Mesh.h"
 #include "Gpu/Vertices.h"
+#include "Gpu/VulkanEngine.h"
 
 namespace Gpu::Meshes {
 
@@ -15,20 +16,9 @@ class QuadMesh: public Mesh
 {
     public:
 
-        QuadMesh
-        (
-            VkDevice device, 
-            VkPhysicalDevice physicalDevice,
-            VkCommandPool pool,
-            VkQueue queue,
-            VertexFormat format
-        )
-        : Mesh(device, physicalDevice, pool, queue, format)
-        {
-            mMeshTyp = MeshTyp::QuadMesh;
-        }
+        QuadMesh(VulkanEngine* engin, VertexFormat format): Mesh(engin, format){}
         //--------------------------------------------------------------------------------------------------------------
-
+        
         void init() override;
         //--------------------------------------------------------------------------------------------------------------
 

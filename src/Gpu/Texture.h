@@ -6,6 +6,8 @@
 
 namespace Gpu {
 
+class VulkanEngine;
+
 // Besitzt eine 2D-Textur: Image, Speicher, Image-View, Sampler und den
 // Descriptor-Set, ueber den der Fragment-Shader sie liest.
 //
@@ -18,10 +20,11 @@ class Texture
 
         Texture
         (
-            VkDevice device,
-            VkPhysicalDevice physicalDevice,
-            VkCommandPool commandPool,
-            VkQueue queue
+            //VkDevice device,
+            //VkPhysicalDevice physicalDevice,
+            //VkCommandPool commandPool,
+            //VkQueue queue
+            VulkanEngine* engine
         ) noexcept;
         //--------------------------------------------------------------------------------------------------------------
 
@@ -69,10 +72,11 @@ class Texture
         bool uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t height);
         //--------------------------------------------------------------------------------------------------------------
 
-        VkDevice         mDevice{VK_NULL_HANDLE};
-        VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
-        VkCommandPool    mCommandPool{VK_NULL_HANDLE};
-        VkQueue          mQueue{VK_NULL_HANDLE};
+        //VkDevice         mDevice{VK_NULL_HANDLE};
+        //VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
+        //VkCommandPool    mCommandPool{VK_NULL_HANDLE};
+        //VkQueue          mQueue{VK_NULL_HANDLE};
+        VulkanEngine*     mEngine{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         VkImage           mImage{VK_NULL_HANDLE};

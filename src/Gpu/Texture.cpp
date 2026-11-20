@@ -1,7 +1,9 @@
 #include "Texture.h"
 
+#include "Gpu/VulkanEngine.h"
 #include "Gpu/BufferFactory.h"
 
+#include <cassert>
 #include <cstdio>
 #include <optional>
 
@@ -91,20 +93,19 @@ void transitionImageLayout
 
 Texture::Texture
 (
-    VkDevice device,
-    VkPhysicalDevice physicalDevice,
-    VkCommandPool commandPool,
-    VkQueue queue
+//    VkDevice device,
+//    VkPhysicalDevice physicalDevice,
+//    VkCommandPool commandPool,
+//    VkQueue queue
+    VulkanEngine* engine
 ) noexcept
-: mDevice(device)
-, mPhysicalDevice(physicalDevice)
-, mCommandPool(commandPool)
-, mQueue(queue)
+//: mDevice(device)
+//, mPhysicalDevice(physicalDevice)
+//, mCommandPool(commandPool)
+//, mQueue(queue)
+: mEngine(engine)
 {
-    mIsValid = mDevice         != VK_NULL_HANDLE
-            && mPhysicalDevice != VK_NULL_HANDLE
-            && mCommandPool    != VK_NULL_HANDLE
-            && mQueue          != VK_NULL_HANDLE;
+    mIsValid = (mEngine != nullptr && mEngine->isValid());
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -112,11 +113,8 @@ Texture::~Texture()
 {
     destroy();
 
-    mDevice         = VK_NULL_HANDLE;
-    mPhysicalDevice = VK_NULL_HANDLE;
-    mCommandPool    = VK_NULL_HANDLE;
-    mQueue          = VK_NULL_HANDLE;
-    mIsValid        = false;
+    mEngine  = nullptr;
+    mIsValid = false;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -156,7 +154,7 @@ bool Texture::create
     imageInfo.sharingMode   = VK_SHARING_MODE_EXCLUSIVE;
     imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
-    VkResult result = vkCreateImage(mDevice, &imageInfo, nullptr, &mImage);
+    VkResult result = vkCreateImage(mEngine->device(), &imageInfo, nullptr, &mImage);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkCreateImage failed: %d\n", int(result));
@@ -168,10 +166,10 @@ bool Texture::create
     }
 
     VkMemoryRequirements requirements = {};
-    vkGetImageMemoryRequirements(mDevice, mImage, &requirements);
+    vkGetImageMemoryRequirements(mEngine->device(), mImage, &requirements);
 
     VkPhysicalDeviceMemoryProperties memoryProperties = {};
-    vkGetPhysicalDeviceMemoryProperties(mPhysicalDevice, &memoryProperties);
+    vkGetPhysicalDeviceMemoryProperties(mEngine->physicalDevice(), &memoryProperties);
 
     const std::optional<uint32_t> memoryIndex = findMemoryType
     (
@@ -192,7 +190,7 @@ bool Texture::create
     allocateInfo.allocationSize  = requirements.size;
     allocateInfo.memoryTypeIndex = *memoryIndex;
 
-    result = vkAllocateMemory(mDevice, &allocateInfo, nullptr, &mImageMemory);
+    result = vkAllocateMemory(mEngine->device(), &allocateInfo, nullptr, &mImageMemory);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkAllocateMemory failed for the texture: %d\n", int(result));
@@ -200,7 +198,7 @@ bool Texture::create
         return false;
     }
 
-    result = vkBindImageMemory(mDevice, mImage, mImageMemory, 0);
+    result = vkBindImageMemory(mEngine->device(), mImage, mImageMemory, 0);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkBindImageMemory failed: %d\n", int(result));
@@ -221,7 +219,7 @@ bool Texture::create
     viewInfo.format                          = VK_FORMAT_R8G8B8A8_SRGB;
     viewInfo.subresourceRange                = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 
-    result = vkCreateImageView(mDevice, &viewInfo, nullptr, &mImageView);
+    result = vkCreateImageView(mEngine->device(), &viewInfo, nullptr, &mImageView);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkCreateImageView failed: %d\n", int(result));
@@ -240,7 +238,7 @@ bool Texture::create
     samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     samplerInfo.maxLod       = 1.0f;
 
-    result = vkCreateSampler(mDevice, &samplerInfo, nullptr, &mSampler);
+    result = vkCreateSampler(mEngine->device(), &samplerInfo, nullptr, &mSampler);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkCreateSampler failed: %d\n", int(result));
@@ -260,7 +258,7 @@ bool Texture::create
     poolInfo.poolSizeCount = 1;
     poolInfo.pPoolSizes    = &poolSize;
 
-    result = vkCreateDescriptorPool(mDevice, &poolInfo, nullptr, &mDescriptorPool);
+    result = vkCreateDescriptorPool(mEngine->device(), &poolInfo, nullptr, &mDescriptorPool);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkCreateDescriptorPool failed: %d\n", int(result));
@@ -274,7 +272,7 @@ bool Texture::create
     setInfo.descriptorSetCount = 1;
     setInfo.pSetLayouts        = &setLayout;
 
-    result = vkAllocateDescriptorSets(mDevice, &setInfo, &mDescriptorSet);
+    result = vkAllocateDescriptorSets(mEngine->device(), &setInfo, &mDescriptorSet);
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "vkAllocateDescriptorSets failed: %d\n", int(result));
@@ -296,7 +294,7 @@ bool Texture::create
     write.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     write.pImageInfo      = &imageDescriptor;
 
-    vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
+    vkUpdateDescriptorSets(mEngine->device(), 1, &write, 0, nullptr);
 
     return true;
 }
@@ -321,32 +319,32 @@ void Texture::destroy()
     // Der Pool gibt die Descriptor-Sets automatisch frei.
     if (mDescriptorPool != VK_NULL_HANDLE)
     {
-        vkDestroyDescriptorPool(mDevice, mDescriptorPool, nullptr);
+        vkDestroyDescriptorPool(mEngine->device(), mDescriptorPool, nullptr);
         mDescriptorPool = VK_NULL_HANDLE;
         mDescriptorSet  = VK_NULL_HANDLE;
     }
 
     if (mSampler != VK_NULL_HANDLE)
     {
-        vkDestroySampler(mDevice, mSampler, nullptr);
+        vkDestroySampler(mEngine->device(), mSampler, nullptr);
         mSampler = VK_NULL_HANDLE;
     }
 
     if (mImageView != VK_NULL_HANDLE)
     {
-        vkDestroyImageView(mDevice, mImageView, nullptr);
+        vkDestroyImageView(mEngine->device(), mImageView, nullptr);
         mImageView = VK_NULL_HANDLE;
     }
 
     if (mImage != VK_NULL_HANDLE)
     {
-        vkDestroyImage(mDevice, mImage, nullptr);
+        vkDestroyImage(mEngine->device(), mImage, nullptr);
         mImage = VK_NULL_HANDLE;
     }
 
     if (mImageMemory != VK_NULL_HANDLE)
     {
-        vkFreeMemory(mDevice, mImageMemory, nullptr);
+        vkFreeMemory(mEngine->device(), mImageMemory, nullptr);
         mImageMemory = VK_NULL_HANDLE;
     }
 }
@@ -354,10 +352,11 @@ void Texture::destroy()
 
 bool Texture::uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t height)
 {
+    assert(mEngine != nullptr);
     // Staging-Buffer ueber die BufferFactory: host-sichtbar, mit den Pixeln
     // gefuellt, als Quelle der Kopie.
-    BufferFactory factory(mDevice, mPhysicalDevice);
-    if (!factory.isValid())
+    auto* factory = mEngine->bufferFactory();// (mDevice, mPhysicalDevice);
+    if (factory == nullptr || !factory->isValid())
     {
         fprintf(stderr, "Texture: could not create a staging BufferFactory\n");
         return false;
@@ -366,7 +365,7 @@ bool Texture::uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t h
     const VkDeviceSize byteSize = VkDeviceSize(width) * VkDeviceSize(height) * 4u;
 
     Buffer staging;
-    if (!factory.createBuffer
+    if (!factory->createBuffer
     (
         byteSize,
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -382,17 +381,17 @@ bool Texture::uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t h
 
     VkCommandBufferAllocateInfo allocateInfo = {};
     allocateInfo.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocateInfo.commandPool        = mCommandPool;
+    allocateInfo.commandPool        = mEngine->commandPool();
     allocateInfo.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocateInfo.commandBufferCount = 1;
 
     VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-    VkResult result = vkAllocateCommandBuffers(mDevice, &allocateInfo, &commandBuffer);
+    VkResult result = vkAllocateCommandBuffers(mEngine->device(), &allocateInfo, &commandBuffer);
 
     if (result != VK_SUCCESS)
     {
         fprintf(stderr, "Texture: vkAllocateCommandBuffers failed: %d\n", int(result));
-        factory.destroyBuffer(&staging);
+        factory->destroyBuffer(&staging);
         return false;
     }
 
@@ -446,12 +445,12 @@ bool Texture::uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t h
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers    = &commandBuffer;
 
-        uploaded = vkQueueSubmit(mQueue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS
-                && vkQueueWaitIdle(mQueue) == VK_SUCCESS;
+        uploaded = vkQueueSubmit(mEngine->queue(), 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS
+                && vkQueueWaitIdle(mEngine->queue()) == VK_SUCCESS;
     }
 
-    vkFreeCommandBuffers(mDevice, mCommandPool, 1, &commandBuffer);
-    factory.destroyBuffer(&staging);
+    vkFreeCommandBuffers(mEngine->device(), mEngine->commandPool(), 1, &commandBuffer);
+    factory->destroyBuffer(&staging);
 
     if (!uploaded)
     {

@@ -68,7 +68,9 @@ using namespace Gpu::Meshes;
 
 void QuadMesh::createVertexBuffer()
 {
-    if (!mBufferFactory) return;
+//    if (!mBufferFactory) return;
+    if (mEngine == nullptr || !mEngine->isValid()) return;
+    auto factory = mEngine->bufferFactory();
 
     // Je nach VertexFormat zeigen die Zeiger auf die passenden Daten. Beide
     // Arrays sind constexpr und haben dieselbe Eckreihenfolge.
@@ -98,7 +100,7 @@ void QuadMesh::createVertexBuffer()
 
     // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
     Buffer staging;
-    if (!mBufferFactory->createBuffer
+    if (!factory->createBuffer
     (
         vertexSize, 
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -114,7 +116,7 @@ void QuadMesh::createVertexBuffer()
     }
 
     // 2. Ziel: schneller Device-Speicher (VRAM).
-    if (!mBufferFactory->createBuffer
+    if (!factory->createBuffer
     (
         vertexSize,
         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -122,37 +124,36 @@ void QuadMesh::createVertexBuffer()
         &mVertices
     ))
     {
-        mBufferFactory->destroyBuffer(&staging);
+        factory->destroyBuffer(&staging);
         throw std::runtime_error("Could not create the vertex buffer!\n");
     }
 
     // 3. Kopieren und Staging wieder freigeben. Der Vertex-Shader liest die
     //    Daten im Vertex-Fetch, deshalb VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT.
-    if (!mBufferFactory->copyBuffer
+    if (!factory->copyBuffer
     (
         staging.buffer, 
         mVertices.buffer, 
         vertexSize,
-        mCommandPool,
-        mQueue,
         VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
     ))
     {
-        mBufferFactory->destroyBuffer(&staging);
+        factory->destroyBuffer(&staging);
         throw std::runtime_error("Could not copy the vertex data into device memory!\n");
     }
 
-    mBufferFactory->destroyBuffer(&staging);
+    factory->destroyBuffer(&staging);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void QuadMesh::createIndexBuffer()
 {   
-    if (!mBufferFactory) return;
+    if (mEngine == nullptr || !mEngine->isValid()) return;
+    auto factory = mEngine->bufferFactory();
 
     // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
     Buffer staging;
-    if (!mBufferFactory->createBuffer
+    if (!factory->createBuffer
     (
         sizeof(kQuadIndices), 
         // Staging ist die Quelle der Kopie, deshalb TRANSFER_SRC (nicht
@@ -168,7 +169,7 @@ void QuadMesh::createIndexBuffer()
     }
 
     // 2. Ziel: schneller Device-Speicher (VRAM).
-    if (!mBufferFactory->createBuffer
+    if (!factory->createBuffer
     (
         sizeof(kQuadIndices),
         VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -176,23 +177,21 @@ void QuadMesh::createIndexBuffer()
         &mIndices
     ))
     {
-        mBufferFactory->destroyBuffer(&staging);
+        factory->destroyBuffer(&staging);
         throw std::runtime_error("Could not create the index buffer!\n");
     }
 
     // 3. Kopieren und Staging wieder freigeben. Der Index-Buffer wird im
     //    Index-Fetch gelesen - also INDEX_READ, nicht VERTEX_ATTRIBUTE_READ.
-    if (!mBufferFactory->copyBuffer
+    if (!factory->copyBuffer
     (
         staging.buffer, 
         mIndices.buffer, 
         sizeof(kQuadIndices),
-        mCommandPool,
-        mQueue,
         VK_ACCESS_INDEX_READ_BIT
     ))
     {
-        mBufferFactory->destroyBuffer(&staging);
+        factory->destroyBuffer(&staging);
         throw std::runtime_error("Could not copy the index data into device memory!\n");
     }
 
@@ -200,7 +199,7 @@ void QuadMesh::createIndexBuffer()
     // zum Renderer, damit dort keine Geometrie-Details mehr bekannt sein muessen.
     mIndexCount = uint32_t(std::size(kQuadIndices));
 
-    mBufferFactory->destroyBuffer(&staging);
+    factory->destroyBuffer(&staging);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

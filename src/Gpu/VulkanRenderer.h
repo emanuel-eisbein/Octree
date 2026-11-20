@@ -21,6 +21,8 @@ namespace Meshes
 
 class Texture;
 
+class VulkanEngine;
+
 // Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
 // Geometrie kommt aus Gpu::QuadMesh; der Renderer kennt nur noch die Handles
 // und die Index-Anzahl. Die Dreiecksdaten stehen weiterhin im Code, werden
@@ -41,6 +43,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         using PipelinePtr     = std::unique_ptr<RenderPipeline>;
         using MeshPtr         = std::unique_ptr<QuadMesh>;
         using TexturePtr      = std::unique_ptr<Texture>;
+        using EnginePtr       = std::unique_ptr<VulkanEngine>;
         //--------------------------------------------------------------------------------------------------------------
 
         // Umschalter zwischen den beiden Quad-Varianten:
@@ -83,6 +86,9 @@ class VulkanRenderer : public QVulkanWindowRenderer
 
         /// @brief the logical device
         VkDevice                mDevice          = VK_NULL_HANDLE;
+        //--------------------------------------------------------------------------------------------------------------
+
+        EnginePtr               mEngine{nullptr};        
         //--------------------------------------------------------------------------------------------------------------
 
         // Die Factory erzeugt die Pipeline und besitzt deren Vulkan-Handles.

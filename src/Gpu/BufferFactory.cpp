@@ -1,4 +1,5 @@
 #include "BufferFactory.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <cstdio>
 #include <vulkan/vulkan_core.h>
@@ -58,9 +59,13 @@ bool queryMemoryProperties(VkPhysicalDevice physicalDevice, VkPhysicalDeviceMemo
 
 using namespace Gpu;
 
-BufferFactory::BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice) noexcept: mDevice(device)
+BufferFactory::BufferFactory(VkDevice device, VkPhysicalDevice physicalDevice, VulkanEngine* engine) noexcept
+: mDevice(device)
+, mEngine(engine)
 {
-    mIsValid = (mDevice != VK_NULL_HANDLE) && queryMemoryProperties(physicalDevice, &mMemoryProperties);
+    mIsValid =  (mDevice != VK_NULL_HANDLE) && 
+                queryMemoryProperties(physicalDevice, &mMemoryProperties) &&
+                (mEngine != nullptr && mEngine->isValid());
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -70,6 +75,7 @@ BufferFactory::~BufferFactory()
     // Buffer gehoeren dem Aufrufer (destroyBuffer()).
     mDevice   = VK_NULL_HANDLE;
     mIsValid  = false;
+    mEngine   = nullptr;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -219,8 +225,6 @@ bool BufferFactory::copyBuffer
     VkBuffer source, 
     VkBuffer destination, 
     VkDeviceSize size, 
-    VkCommandPool commandPool,
-    VkQueue queue,
     VkAccessFlags dstAccessMask
 )
 {
@@ -230,8 +234,6 @@ bool BufferFactory::copyBuffer
         || source == VK_NULL_HANDLE
         || destination == VK_NULL_HANDLE
         || size == 0
-        || commandPool == VK_NULL_HANDLE
-        || queue == VK_NULL_HANDLE
     )
     {
         return false;
@@ -239,7 +241,7 @@ bool BufferFactory::copyBuffer
 
     VkCommandBufferAllocateInfo allocInfo = {};
     allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocInfo.commandPool = commandPool;
+    allocInfo.commandPool = mEngine->commandPool();
     allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocInfo.commandBufferCount = 1;
 
@@ -301,13 +303,13 @@ bool BufferFactory::copyBuffer
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBuffer;
-    vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
-    vkQueueWaitIdle(queue);
+    vkQueueSubmit(mEngine->queue(), 1, &submitInfo, VK_NULL_HANDLE);
+    vkQueueWaitIdle(mEngine->queue());
 
     vkFreeCommandBuffers
     (
         mDevice,
-        commandPool,
+        mEngine->commandPool(),
         1,
         &commandBuffer
     );

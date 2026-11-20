@@ -7,13 +7,14 @@ namespace Gpu {
 /// This is the single source of truth for vertex layouts in the engine.
 enum class VertexFormat 
 {
-    NoVertex         = 0,
-    RenderPVertex    = 1,
-    RenderPNVertex   = 2,
-    RenderPCVertex   = 3,
-    RenderPNTVertex  = 4,
-    RenderPTCVertex  = 5,
-    RenderPNTCVertex = 6
+    NoVertex         = 0b0000,
+    RenderPVertex    = 0b0001,
+    RenderPNVertex   = 0b0011,
+    RenderPCVertex   = 0b0101,
+    RenderPNTVertex  = 0b1011,
+    RenderPTCVertex  = 0b1101,
+    RenderPNTCVertex = 0b1111,
+    TextureBit       = 0b1000
 };
 //----------------------------------------------------------------------------------------------------------------------
 
