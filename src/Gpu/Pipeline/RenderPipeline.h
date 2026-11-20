@@ -34,10 +34,10 @@ class RenderPipeline
         RenderPipeline& operator =(RenderPipeline&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
-        VkPipeline            pipeline()           const {return mPipeline;}
-        VkPipelineLayout      layout()             const {return mLayout;}
+        VkPipeline            pipeline()            const {return mPipeline;}
+        VkPipelineLayout      layout()              const {return mLayout;}
         VkDescriptorSetLayout descriptorSetLayout() const {return mDescriptorSetLayout;}
-        Type                  type()               const {return mType;}
+        Type                  type()                const {return mType;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
@@ -51,4 +51,4 @@ class RenderPipeline
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-} // namespace Gpu -----------------------------------------------------------------------------------------------------
+} // namespace Gpu::Pipeline -------------------------------------------------------------------------------------------

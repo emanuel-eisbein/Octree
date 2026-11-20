@@ -82,6 +82,8 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.vertexStride   = sizeof(Vertex);
             vertexInput.attributes     = attributes;
             vertexInput.attributeCount = 2;
+            vertexInput.format         = VertexFormat::RenderPCVertex;
+            vertexInput.withTexture    = false;
 
             return create
             (
@@ -89,9 +91,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
                 shaderDir + "renderPC.frag.spv",
                 renderPass,
                 samples,
-                vertexInput,
-                format,
-                false
+                vertexInput
             );
         }
 
@@ -106,6 +106,8 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.vertexStride   = sizeof(Vertex);
             vertexInput.attributes     = attributes;
             vertexInput.attributeCount = 3;
+            vertexInput.format         = VertexFormat::RenderPTCVertex;
+            vertexInput.withTexture    = true;
 
             return create
             (
@@ -113,9 +115,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
                 shaderDir + "renderPTC.frag.spv",
                 renderPass,
                 samples,
-                vertexInput,
-                format,
-                true
+                vertexInput
             );
         }
 
@@ -131,6 +131,8 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.vertexStride   = sizeof(Vertex);
             vertexInput.attributes     = attributes;
             vertexInput.attributeCount = 4;
+            vertexInput.format         = VertexFormat::RenderPNTCVertex;
+            vertexInput.withTexture    = true;
 
             return create
             (
@@ -138,9 +140,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
                 shaderDir + "renderPNTC.frag.spv",
                 renderPass,
                 samples,
-                vertexInput,
-                format,
-                true
+                vertexInput
             );
         }
 
@@ -159,9 +159,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     const std::string& fragmentShaderPath,
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
-    const VertexInput& vertexInput,
-    VertexFormat format,
-    bool withTexture
+    const VertexInput& vertexInput
 ){
     VkShaderModule vertexModule   = VK_NULL_HANDLE;
     VkShaderModule fragmentModule = VK_NULL_HANDLE;
@@ -198,7 +196,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 
     // Ab hier gehoert die Pipeline der Factory. Schlaegt ein Schritt fehl,
     // raeumt der Destruktor des Objekts die bereits erzeugten Handles ab.
-    PipelinePtr pipeline = std::make_unique<RenderPipeline>(this, format);
+    PipelinePtr pipeline = std::make_unique<RenderPipeline>(this, vertexInput.format);
 
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -275,7 +273,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     // Nur die texturierte Variante braucht einen Sampler im Fragment-Shader.
     // Ein Descriptor-Set-Layout mit einem Combined-Image-Sampler an Binding 0
     // (Set 0) gehoert dann auch ins Pipeline-Layout.
-    if (withTexture)
+    if (vertexInput.withTexture)
     {
         VkDescriptorSetLayoutBinding samplerBinding = {};
         samplerBinding.binding         = 0;
@@ -309,7 +307,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
-    if (withTexture)
+    if (vertexInput.withTexture)
     {
         layoutInfo.setLayoutCount = 1;
         layoutInfo.pSetLayouts    = &pipeline->mDescriptorSetLayout;

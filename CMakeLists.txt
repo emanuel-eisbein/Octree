@@ -91,8 +91,8 @@ set(SHADER_NAMES
     renderPC.frag
     renderPTC.frag
     renderPTC.vert
-    renderPNTC.frag
     renderPNTC.vert
+    renderPNTC.frag
 )
 
 set(SPIRV_FILES "")

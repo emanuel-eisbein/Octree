@@ -50,7 +50,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         //
         // Mesh, Pipeline und (bei der texturierten Variante) Textur benutzen
         // denselben Wert, damit Vertex-Layout und Shader zusammenpassen.
-        static constexpr VertexFormat kVertexFormat = VertexFormat::RenderPCVertex;
+        static constexpr VertexFormat kVertexFormat = VertexFormat::RenderPNTCVertex;
         //--------------------------------------------------------------------------------------------------------------
     
     public:

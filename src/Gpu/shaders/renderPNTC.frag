@@ -4,8 +4,8 @@
 // PipelineFactory::create() fuer die texturierte Variante anlegt.
 layout(set = 0, binding = 0) uniform sampler2D uTexture;
 
-layout(location = 0) in vec2 vTexture;
-layout(location = 1) in vec3 vColor;
+layout(location = 1) in vec2 vTexture;
+layout(location = 2) in vec3 vColor;
 
 layout(location = 0) out vec4 fragColor;
 // ---------------------------------------------------------------------------------------------------------------------

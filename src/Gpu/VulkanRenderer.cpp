@@ -104,7 +104,7 @@ void VulkanRenderer::startNextFrame()
 
     // Eine texturierte Pipeline ohne gebundene Textur wuerde die Validierung
     // anschlagen lassen. In dem Fall bleibt es beim Clear.
-    const bool textured   = mPipeline && mPipeline->type() == VertexFormat::RenderPTCVertex;
+    const bool textured   = mPipeline && ((mPipeline->type() == VertexFormat::RenderPTCVertex) || (mPipeline->type() == VertexFormat::RenderPNTCVertex));
     const bool hasTexture = !textured || (mTexture && mTexture->descriptorSet() != VK_NULL_HANDLE);
 
     // Ohne gueltige Pipeline (z. B. Shader fehlt) nur clearen. vkCmdBindPipeline
@@ -220,7 +220,7 @@ void VulkanRenderer::initResources()
     createPipeline();
 
     // Nur die texturierte Variante braucht Bilddaten und Descriptor-Set.
-    if (kVertexFormat == VertexFormat::RenderPTCVertex)
+    if ((kVertexFormat == VertexFormat::RenderPTCVertex) || (kVertexFormat == VertexFormat::RenderPNTCVertex))
     {
         createTexture();
     }

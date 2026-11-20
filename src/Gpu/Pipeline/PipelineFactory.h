@@ -77,6 +77,8 @@ class PipelineFactory
             VkDeviceSize                             vertexStride = 0;
             const VkVertexInputAttributeDescription* attributes = nullptr;
             uint32_t                                 attributeCount = 0;
+            VertexFormat                             format = VertexFormat::NoVertex;
+            bool                                     withTexture = false;
         };
         //--------------------------------------------------------------------------------------------------------------
 
@@ -88,9 +90,7 @@ class PipelineFactory
             const std::string& fragmentShaderPath,
             VkRenderPass renderPass,
             VkSampleCountFlagBits samples,
-            const VertexInput& vertexInput,
-            VertexFormat format,
-            bool withTexture
+            const VertexInput& vertexInput
         );
         //--------------------------------------------------------------------------------------------------------------
 
