@@ -1,7 +1,7 @@
 #include "VulkanWindow.h"
-#include "Gpu/VulkanRenderer.h"
+#include "Gpu/Rendering/VulkanRenderer.h"
 
-using namespace Gpu;
+using namespace Gui;
 
 VulkanWindow::VulkanWindow()
 {
@@ -10,7 +10,7 @@ VulkanWindow::VulkanWindow()
 
 QVulkanWindowRenderer* VulkanWindow::createRenderer()
 {
-    return new VulkanRenderer(this);
+    return new Gpu::Rendering::VulkanRenderer(this);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

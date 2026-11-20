@@ -1,6 +1,6 @@
 #pragma once
 
-namespace Gpu {
+namespace Gpu::Rendering {
 
 /// @brief Defines how vertex memory is interpreted by the pipeline.
 /// @details
@@ -87,4 +87,4 @@ struct RenderPNTCVertex
 };
 // ---------------------------------------------------------------------------------------------------------------------
 
-} // namespace Gpu -----------------------------------------------------------------------------------------------------
+} // namespace Gpu::Rndering -------------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 
 #include "Mesh.h"
 #include "Gpu/VulkanEngine.h"
+#include "Gpu/BufferFactory.h"
 
 #include <stdexcept>
 

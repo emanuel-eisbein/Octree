@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Gpu/Pipeline/RenderPipeline.h"
+#include "Gpu/Meshes/Mesh.h"
+#include "Gpu/Rendering/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
 #include <glm/glm.hpp>
@@ -9,23 +11,19 @@
 
 namespace Gpu 
 {
-
-namespace Pipeline
-{
-    class RenderPipeline;
+    class VulkanEngine;
 }
 
-namespace Meshes 
-{
-    class Mesh;
-}
+namespace Gpu::Rendering {
 
 class Texture;
-class VulkanEngine;
-
 
 class RenderObject
 {
+    private:
+    
+        //using VertexFormat = Verte::VertexFormat;
+
     public:
 
         using Mesh        = Meshes::Mesh;
@@ -36,7 +34,7 @@ class RenderObject
         using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObject(VulkanEngine* engine, const char* texturePath = nullptr);
+        RenderObject(VulkanEngine* engine, Mesh::MeshTyp meshType, VertexFormat vertexType, const char* texturePath = nullptr);
         //--------------------------------------------------------------------------------------------------------------
 
         RenderObject(const RenderObject&) = delete;
@@ -60,14 +58,14 @@ class RenderObject
         // (Verschiebung, Drehung, Skalierung). Sie wird beim Zeichnen als
         // erste Matrix an den Vertex-Shader gegeben - Position und Normale
         // werden damit aus dem Modell- in den Weltraum gebracht.
-        const glm::mat4& objectMatrix() const {return mObjectMatrix;}
-        void setObjectMatrix(const glm::mat4& matrix) {mObjectMatrix = matrix;}
+        const glm::mat4& objectMatrix()                const {return mObjectMatrix;}
+        void setObjectMatrix(const glm::mat4& matrix)        {mObjectMatrix = matrix;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        void createMesh();
-        void createPipeline();
+        void createMesh(Mesh::MeshTyp meshType, VertexFormat vertexType);
+        void createPipeline(VertexFormat vertexType);
         void createTexture(const char* path);
         //--------------------------------------------------------------------------------------------------------------
 
@@ -92,7 +90,6 @@ class RenderObject
         VkDescriptorSetLayout mTextureSetLayout{VK_NULL_HANDLE};
         PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
-
 };
 //----------------------------------------------------------------------------------------------------------------------
 

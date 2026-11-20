@@ -1,10 +1,10 @@
 #include "VulkanRenderer.h"
 
 #include "Gpu/Meshes/Mesh.h"
-#include "Gpu/PushConstants.h"
-#include "Gpu/Texture.h"
+#include "Gui/PushConstants.h"
+#include "Gpu/Rendering/Texture.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/RenderObject.h"
+#include "Gpu/Rendering/RenderObject.h"
 
 #include <QCoreApplication>
 #include <QVulkanDeviceFunctions>
@@ -21,7 +21,7 @@ constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 
 } // namespace
 
-using namespace Gpu;
+using namespace Gpu::Rendering;
 
 VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : mWindow(window)
 {
@@ -120,7 +120,7 @@ void VulkanRenderer::startNextFrame()
         // Objekt- und View-Matrix gehen als Push-Constants an den Shader.
         // Die Objektmatrix gehoert in RenderObject; der Renderer haelt sein
         // Mesh noch selbst und benutzt deshalb die Einheitsmatrix.
-        PushConstants pushConstants{};
+        Gui::PushConstants pushConstants{};
         pushConstants.model          = glm::mat4(1.0f);
         pushConstants.viewProjection = projection * mViewMatrix;
 
@@ -238,7 +238,12 @@ void VulkanRenderer::initResources()
     mViewMatrix = glm::lookAt(eye, center, up);
 
     const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
-    mRenderObject = mEngine->createRenderObject(texturePath.toStdString().c_str());
+    mRenderObject = mEngine->createRenderObject
+    (
+        Meshes::Mesh::MeshTyp::CubeMesh, 
+        VertexFormat::RenderPNTCVertex, 
+        texturePath.toStdString().c_str()
+    );
 }
 //----------------------------------------------------------------------------------------------------------------------
 

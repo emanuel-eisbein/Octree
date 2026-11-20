@@ -2,8 +2,8 @@
 
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/BufferFactory.h"
-#include "Gpu/VulkanRenderer.h"
-#include "Gpu/RenderObject.h"
+#include "Gpu/Rendering/VulkanRenderer.h"
+#include "Gpu/Rendering/RenderObject.h"
 
 #include <cstdio>
 #include <memory>
@@ -79,11 +79,16 @@ VulkanEngine::~VulkanEngine()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject(const char* texturePath)
+VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject
+(
+    Mesh::MeshTyp meshType, 
+    VertexFormat vertexType, 
+    const char* texturePath
+)
 {
     if(!isValid()) return nullptr;
 
-    return std::make_unique<RenderObject>(this, texturePath);
+    return std::make_unique<RenderObject>(this, meshType, vertexType, texturePath);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

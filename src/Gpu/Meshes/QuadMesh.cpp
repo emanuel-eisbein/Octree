@@ -1,7 +1,6 @@
 
 #include "QuadMesh.h"
 #include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Vertices.h"
 
 #include <cstdint>
 #include <iterator>
@@ -10,7 +9,7 @@
 namespace {
 
 // --- Variante 1: Position + Farbe (triangle.vert/frag) -----------------------
-constexpr Gpu::RenderPCVertex kQuadPC[] = 
+constexpr Gpu::Rendering::RenderPCVertex kQuadPC[] = 
 {
     { { -0.9f, -0.9f, 0.0f }, {0.0f, 1.0f, 0.0f } },
     { { -0.9f,  0.9f, 0.0f }, {1.0f, 0.0f, 0.0f } },
@@ -27,7 +26,7 @@ constexpr Gpu::RenderPCVertex kQuadPC[] =
 //
 // Die Farbe ist weiss, damit die Textur unveraendert durchkommt; der
 // Fragment-Shader multipliziert Textur und Vertex-Farbe.
-constexpr Gpu::RenderPTCVertex kQuadPTC[] = 
+constexpr Gpu::Rendering::RenderPTCVertex kQuadPTC[] = 
 {
     { { -0.9f, -0.9f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
     { { -0.9f,  0.9f, 0.0f }, { 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f } },
@@ -44,7 +43,7 @@ constexpr Gpu::RenderPTCVertex kQuadPTC[] =
 //
 // Die Farbe ist weiss, damit die Textur unveraendert durchkommt; der
 // Fragment-Shader multipliziert Textur und Vertex-Farbe.
-constexpr Gpu::RenderPNTCVertex kQuadPNTC[] = 
+constexpr Gpu::Rendering::RenderPNTCVertex kQuadPNTC[] = 
 {
     { { -0.9f, -0.9f, 0.0f }, {0.f, 0.f, 1.f}, { 0.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
     { { -0.9f,  0.9f, 0.0f }, {0.f, 0.f, 1.f}, { 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f } },

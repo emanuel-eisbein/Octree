@@ -4,9 +4,12 @@
 
 #include <cstdint>
 
-namespace Gpu {
+namespace Gpu 
+{
+    class VulkanEngine;
+}
 
-class VulkanEngine;
+namespace Gpu::Rendering {
 
 // Besitzt eine 2D-Textur: Image, Speicher, Image-View, Sampler und den
 // Descriptor-Set, ueber den der Fragment-Shader sie liest.

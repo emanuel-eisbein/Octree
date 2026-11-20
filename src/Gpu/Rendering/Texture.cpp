@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <optional>
 
-using namespace Gpu;
+using namespace Gpu::Rendering;
 
 namespace {
 

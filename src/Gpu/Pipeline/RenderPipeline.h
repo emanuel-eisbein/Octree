@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Gpu/Vertices.h"
+#include "Gpu/Rendering/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
 
@@ -21,7 +21,7 @@ class RenderPipeline
 
     public:
 
-        using Type = Gpu::VertexFormat;
+        using Type = Rendering::VertexFormat;
         //--------------------------------------------------------------------------------------------------------------
 
         explicit RenderPipeline(PipelineFactory* parent = nullptr, Type type = Type::NoVertex);

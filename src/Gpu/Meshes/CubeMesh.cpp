@@ -1,7 +1,6 @@
 
 #include "CubeMesh.h"
 #include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Vertices.h"
 
 #include <cstdint>
 #include <iterator>
@@ -18,7 +17,7 @@ namespace {
 // Ecke 3 unten links - gesehen von aussen auf die Flaeche.
 //
 // Die Farbe ist weiss, damit die Textur unveraendert durchkommt.
-constexpr Gpu::RenderPNTCVertex kCubePNTC[] =
+constexpr Gpu::Rendering::RenderPNTCVertex kCubePNTC[] =
 {
     // +X (rechts)
     { {  1.0f,  1.0f, -1.0f }, { 1.0f,  0.0f,  0.0f }, { 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f } },

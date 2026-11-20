@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Gpu/Meshes/Mesh.h"
+#include "Gpu/Rendering/Vertices.h"
+
 #include <string>
 #include <vulkan/vulkan_core.h>
 #include <memory>
@@ -12,14 +15,24 @@ namespace Pipeline
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-class RenderObject;
-class BufferFactory;
+namespace Rendering
+{
+    class RenderObject;    
+}
 //----------------------------------------------------------------------------------------------------------------------
+
+class BufferFactory;
 
 class VulkanEngine
 {
+    private:
+
+        using VertexFormat = Rendering::VertexFormat;
+        using RenderObject = Rendering::RenderObject;
+
     public:
 
+        using Mesh               = Gpu::Meshes::Mesh;
         using PipelineFactory    = Pipeline::PipelineFactory;
         using PipelineFactoryPtr = std::unique_ptr<PipelineFactory>;
         using BufferFactoryPtr   = std::unique_ptr<BufferFactory>;
@@ -54,7 +67,12 @@ class VulkanEngine
         PipelineFactory* pipelineFactory() const {return mPipelineFactory.get();}
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObjectPtr createRenderObject(const char* texturePath);
+        RenderObjectPtr createRenderObject
+        ( 
+            Mesh::MeshTyp meshType, 
+            VertexFormat vertexType, 
+            const char* texturePath = nullptr
+        );
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         device()         const {return mDevice;}

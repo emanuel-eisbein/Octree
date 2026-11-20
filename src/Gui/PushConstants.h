@@ -2,7 +2,7 @@
 
 #include <glm/glm.hpp>
 
-namespace Gpu {
+namespace Gui {
 
 // Daten, die pro Draw als Push-Constants an den Vertex-Shader gehen.
 //

@@ -2,7 +2,7 @@
 
 #include <QVulkanWindow>
 
-namespace Gpu {
+namespace Gui {
 
 // QVulkanWindow-Subklasse: liefert den Renderer und stoesst beim Resize nur den
 // naechsten Frame an. Swapchain, Present und das Neubauen der Swapchain bei

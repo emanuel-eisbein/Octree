@@ -11,7 +11,7 @@ GpuView::GpuView(QVulkanInstance* instance, QWidget* parent) : QWidget(parent)
 {
     Q_ASSERT(instance);
 
-    auto* vulkanWindow = new Gpu::VulkanWindow;
+    auto* vulkanWindow = new Gui::VulkanWindow;
     vulkanWindow->setVulkanInstance(instance);
     mVulkanWindow = vulkanWindow;
 

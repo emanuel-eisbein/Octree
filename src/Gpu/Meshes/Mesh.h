@@ -1,11 +1,8 @@
 #pragma once
 
 #include "Gpu/Buffer.h"
-#include "Gpu/BufferFactory.h"
-#include "Gpu/Vertices.h"
-#include "Gpu/VulkanEngine.h"
+#include "Gpu/Rendering/Vertices.h"
 
-#include <memory>
 #include <vulkan/vulkan_core.h>
 
 namespace Gpu 
@@ -28,7 +25,10 @@ namespace Gpu::Meshes {
 // passen.
 class Mesh
 {
-    using BufferFactoryPtr  = std::unique_ptr<BufferFactory>;
+    private:
+
+        using VertexFormat = Rendering::VertexFormat;
+        //--------------------------------------------------------------------------------------------------------------
 
     public:
 

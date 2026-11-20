@@ -1,6 +1,5 @@
 #include "PipelineFactory.h"
-#include "Gpu/PushConstants.h"
-#include "Gpu/Vertices.h"
+#include "Gui/PushConstants.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -10,6 +9,9 @@
 using namespace Gpu::Pipeline;
 
 namespace {
+        
+using VertexFormat = Gpu::Rendering::VertexFormat;
+//----------------------------------------------------------------------------------------------------------------------
 
 // Ein Attribut fuer das Vertex-Layout anlegen. Binding ist immer 0; die
 // Attribute unterscheiden sich nur in Location, Format und Offset.
@@ -75,7 +77,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
     {
         case VertexFormat::RenderPCVertex:
         {
-            using Vertex = RenderPCVertex;
+            using Vertex = Rendering::RenderPCVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, color));
@@ -98,7 +100,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 
         case VertexFormat::RenderPTCVertex:
         {
-            using Vertex = RenderPTCVertex;
+            using Vertex = Rendering::RenderPTCVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32_SFLOAT,    offsetof(Vertex, texture));
@@ -120,9 +122,9 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
             );
         }
 
-        case Gpu::VertexFormat::RenderPNTCVertex:
+        case VertexFormat::RenderPNTCVertex:
         {
-            using Vertex = RenderPNTCVertex;
+            using Vertex = Rendering::RenderPNTCVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal));
@@ -317,7 +319,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     VkPushConstantRange pushRange = {};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pushRange.offset     = 0;
-    pushRange.size       = sizeof(Gpu::PushConstants);
+    pushRange.size       = sizeof(Gui::PushConstants);
 
     if (vertexInput.withPushConstants)
     {

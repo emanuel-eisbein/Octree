@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Gpu/Pipeline/RenderPipeline.h"
-#include "Gpu/Vertices.h"
+#include "Gpu/Rendering/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
 
@@ -23,6 +23,10 @@ namespace Gpu::Pipeline {
 // als ihre Pipelines; in Qt ist das bis releaseResources() der Fall.
 class PipelineFactory
 {
+    private:
+    
+        using VertexFormat = Rendering::VertexFormat;
+
     public:
 
         using Pipeline    = Gpu::Pipeline::RenderPipeline;

@@ -1,7 +1,7 @@
 #pragma once
 
 //#include "Gpu/Pipeline/RenderPipeline.h"
-#include "Gpu/Vertices.h"
+#include "Gpu/Rendering/Vertices.h"
 #include "Gpu/VulkanEngine.h"
 
 #include <QVulkanWindow>
@@ -10,20 +10,24 @@
 
 #include <memory>
 
-namespace Gpu {
-
-namespace Pipeline
+namespace Gpu
 {
-    class PipelineFactory;
+    class VulkanEngine;
+    
+    namespace Gpu::Pipeline
+    {
+        class PipelineFactory;
+    }
+
+    namespace Meshes 
+    {
+        class CubeMesh;
+    }
 }
 
-namespace Meshes 
-{
-    class CubeMesh;
-}
+namespace Gpu::Rendering {
 
 class Texture;
-class VulkanEngine;
 class RenderObject;
 
 // Minimaler Renderer: ein Wuerfel mit Textur. Die Geometrie kommt aus
@@ -52,6 +56,9 @@ class VulkanRenderer : public QVulkanWindowRenderer
         //using MeshPtr         = std::unique_ptr<Mesh>;
         //using TexturePtr      = std::unique_ptr<Texture>;
         using EnginePtr       = std::unique_ptr<VulkanEngine>;
+    
+        using VertexFormat = Rendering::VertexFormat;
+
         //--------------------------------------------------------------------------------------------------------------
 
         // Umschalter zwischen den Vertex-Varianten:

@@ -4,9 +4,9 @@
 
 class QVulkanInstance;
 
-namespace Gpu { class VulkanWindow; }
-
 namespace Gui {
+
+class VulkanWindow;
 
 // Widget, das ein QVulkanWindow einbettet.
 //
@@ -27,12 +27,12 @@ class GpuView : public QWidget
         GpuView& operator = (GpuView&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
-        Gpu::VulkanWindow* vulkanWindow() const { return mVulkanWindow; }
+        VulkanWindow* vulkanWindow() const { return mVulkanWindow; }
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        Gpu::VulkanWindow* mVulkanWindow{nullptr};
+        VulkanWindow* mVulkanWindow{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -1,12 +1,14 @@
 
 #include "RenderObject.h"
 
+#include "Gpu/Meshes/Mesh.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/Vertices.h"
+#include "Gpu/Rendering/Vertices.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Meshes/CubeMesh.h"
-#include "Gpu/Texture.h"
+#include "Gpu/Meshes/QuadMesh.h"
+#include "Gpu/Rendering/Texture.h"
 #include <cassert>
 
 // stb_image ist ein reiner C-Header (public domain) und wird hier genau einmal
@@ -23,9 +25,6 @@
 namespace 
 {
 
-const Gpu::VertexFormat kVertexFormat = Gpu::VertexFormat::RenderPNTCVertex;
-//----------------------------------------------------------------------------------------------------------------------
-
 // Besitzt die von stb_image gelieferten Pixel und gibt sie am Ende des Blocks
 // wieder frei - auch wenn danach eine Exception geworfen wird.
 using StbiPixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
@@ -33,9 +32,15 @@ using StbiPixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-using namespace Gpu;
+using namespace Gpu::Rendering;
 
-RenderObject::RenderObject(VulkanEngine* engine, const char* texturePath) : mEngine(engine)
+RenderObject::RenderObject
+(
+    VulkanEngine* engine, 
+    Mesh::MeshTyp meshType, 
+    VertexFormat vertexType, 
+    const char* texturePath
+) : mEngine(engine)
 {
     if (mEngine == nullptr || !mEngine->isValid()) 
     {
@@ -44,12 +49,12 @@ RenderObject::RenderObject(VulkanEngine* engine, const char* texturePath) : mEng
         return;
     }
 
-    createMesh();
-    createPipeline();
+    createMesh(meshType, vertexType);
+    createPipeline(vertexType);
 
     mIsValid = mPipeline->pipeline() != VK_NULL_HANDLE;
 
-    mHasTexture = (unsigned(kVertexFormat) & unsigned(VertexFormat::TextureBit));
+    mHasTexture = (unsigned(vertexType) & unsigned(VertexFormat::TextureBit));
     if(mHasTexture) createTexture(texturePath);
     
     
@@ -78,10 +83,29 @@ RenderObject::~RenderObject()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void RenderObject::createMesh()
+void RenderObject::createMesh(Mesh::MeshTyp meshType, VertexFormat vertexType)
 {
-    mMesh = (std::make_unique<Meshes::CubeMesh>(mEngine, kVertexFormat));
 
+    switch (meshType) 
+    {
+        case Meshes::Mesh::MeshTyp::QuadMesh:
+        {
+            mMesh = (std::make_unique<Meshes::QuadMesh>(mEngine, vertexType));
+            break;
+        }
+
+        case Meshes::Mesh::MeshTyp::CubeMesh:
+        {
+            mMesh = (std::make_unique<Meshes::CubeMesh>(mEngine, vertexType));
+            break;
+        }
+
+        default:
+        {
+            throw std::runtime_error(std::string("The mesh: %d is not implemented!\n", unsigned(meshType)));
+        }
+    }
+    
     try
     {
         mMesh->init();
@@ -94,7 +118,7 @@ void RenderObject::createMesh()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void RenderObject::createPipeline()
+void RenderObject::createPipeline(VertexFormat vertexType)
 {
     auto* factory = mEngine->pipelineFactory();
 
@@ -103,14 +127,14 @@ void RenderObject::createPipeline()
         mEngine->renderShaderDir(),
         mEngine->renderPass(),
         mEngine->sampleCountFlagBits(),
-        kVertexFormat
+        vertexType
     );
 
     if (!mPipeline)
     {
         throw std::runtime_error
         (
-            std::string("Could not create the render pipeline for vertex format %d", int(kVertexFormat))
+            std::string("Could not create the render pipeline for vertex format %d", int(vertexType))
         );
     }
 }
