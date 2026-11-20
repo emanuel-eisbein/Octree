@@ -48,9 +48,7 @@ class VulkanEngine
         BufferFactory* bufferFactory() const {return mBufferFactory.get();}
         //--------------------------------------------------------------------------------------------------------------
 
-        //RenderObjectPtr createRenderObject
-        //(
-        //);
+        RenderObjectPtr createRenderObject(VulkanEngine* engin);
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         device()         const {return mDevice;}

@@ -2,6 +2,7 @@
 
 #include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Vertices.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <QVulkanWindow>
 
@@ -20,8 +21,8 @@ namespace Meshes
 }
 
 class Texture;
-
 class VulkanEngine;
+class RennderObject;
 
 // Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
 // Geometrie kommt aus Gpu::QuadMesh; der Renderer kennt nur noch die Handles
@@ -39,6 +40,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         using PipelineFactory = Pipeline::PipelineFactory;
         using RenderPipeline  = Pipeline::RenderPipeline;
         using QuadMesh        = Meshes::QuadMesh;
+        using RenderObjectPtr = std::unique_ptr<RennderObject>;
         using FactoryPtr      = std::unique_ptr<PipelineFactory>;
         using PipelinePtr     = std::unique_ptr<RenderPipeline>;
         using MeshPtr         = std::unique_ptr<QuadMesh>;
@@ -112,6 +114,9 @@ class VulkanRenderer : public QVulkanWindowRenderer
         // Nur bei VertexFormat::RenderPTCVertex vorhanden. Die Textur haelt
         // Image, Sampler und Descriptor-Set selbst.
         TexturePtr mTexture{nullptr};
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        //RenderObjectPtr mRenderObject{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

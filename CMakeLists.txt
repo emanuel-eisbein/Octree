@@ -27,6 +27,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.cpp"
     "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.cpp"
     "${SOURCE_DIR}/Gpu/VulkanEngine.cpp"
+    "${SOURCE_DIR}/Gpu/RenderObject.cpp"
 )
 
 # header

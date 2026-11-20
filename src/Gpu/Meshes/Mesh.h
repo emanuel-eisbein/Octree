@@ -55,8 +55,7 @@ class Mesh
         // Laedt die Geometrie in den Device-Speicher. Muss nach dem
         // Konstruieren genau einmal aufgerufen werden. Schlaegt das fehl,
         // wirft die Ableitung std::runtime_error.
-        virtual void init() = 0;
-  
+        virtual void init() = 0; 
         //--------------------------------------------------------------------------------------------------------------
 
         // Zeiger auf das Handle, weil vkCmdBindVertexBuffers ein Array von
@@ -80,9 +79,6 @@ class Mesh
     protected:
 
         VulkanEngine*    mEngine{nullptr};
-//        BufferFactoryPtr mBufferFactory{nullptr};
-//        VkCommandPool    mCommandPool{VK_NULL_HANDLE};
-//        VkQueue          mQueue{VK_NULL_HANDLE};
         MeshTyp          mMeshTyp{MeshTyp::NoType};
         VertexFormat     mVertexFormat{VertexFormat::NoVertex};
         Gpu::Buffer      mVertices{};

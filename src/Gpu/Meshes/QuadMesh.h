@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Vertices.h"
-#include "Gpu/VulkanEngine.h"
+//#include "Gpu/Vertices.h"
+//#include "Gpu/VulkanEngine.h"
 
 namespace Gpu::Meshes {
 
@@ -16,7 +16,7 @@ class QuadMesh: public Mesh
 {
     public:
 
-        QuadMesh(VulkanEngine* engin, VertexFormat format): Mesh(engin, format){}
+        QuadMesh(VulkanEngine* engine, VertexFormat format): Mesh(engine, format){}
         //--------------------------------------------------------------------------------------------------------------
         
         void init() override;

@@ -16,6 +16,7 @@ namespace Meshes
 }
 
 class Texture;
+class VulkanEngine;
 
 
 class RenderObject
@@ -27,12 +28,17 @@ class RenderObject
         using PipelinePtr = std::unique_ptr<Pipeline::RenderPipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
+        RenderObject(VulkanEngine* engine);
+        ~RenderObject();
+        //--------------------------------------------------------------------------------------------------------------
 
-    //private:
+    private:
 
-        MeshPtr     mMesh{nullptr};
-        TexturePtr  mTexture{nullptr};
-        PipelinePtr mPipeline{nullptr};
+
+        VulkanEngine* mEngine{nullptr};
+        MeshPtr       mMesh{nullptr};
+        //TexturePtr  mTexture{nullptr};
+        //PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
 };
