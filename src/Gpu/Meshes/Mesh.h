@@ -17,11 +17,11 @@ namespace Gpu::Meshes {
 
 // Basisklasse fuer hochgeladene Geometrie (Vertex- und Index-Buffer).
 //
-// Die Klasse besitzt ihre Buffer selbst: Sie legt sich eine eigene
-// BufferFactory an und gibt die Buffer im Destruktor wieder frei. Der
-// Konstruktor merkt sich nur Device, Command-Pool und Queue; die Daten laedt
-// die abgeleitete Klasse in init(). init() wird bewusst nicht vom Konstruktor
-// aufgerufen, weil dort der vtable der Ableitung noch nicht steht.
+// Die Klasse besitzt ihre Buffer selbst: Sie leiht sich die BufferFactory der
+// Engine und gibt die Buffer im Destruktor wieder frei. Der Konstruktor merkt
+// sich nur Engine und VertexFormat; die Daten laedt die abgeleitete Klasse in
+// init(). init() wird bewusst nicht vom Konstruktor aufgerufen, weil dort der
+// vtable der Ableitung noch nicht steht.
 //
 // mVertexFormat sagt, wie die Vertex-Daten im Buffer liegen. Renderer und
 // PipelineFactory benutzen denselben Wert, damit Layout und Daten zusammen
@@ -80,6 +80,32 @@ class Mesh
         //--------------------------------------------------------------------------------------------------------------
     
     protected:
+
+        // Gemeinsamer Upload-Weg fuer alle Meshes: Staging-Buffer anlegen,
+        // Device-Buffer anlegen, kopieren, Staging freigeben. Genau diese
+        // Schritte waren in QuadMesh und CubeMesh doppelt vorhanden.
+        //
+        // usage und dstAccess kommen vom Aufrufer (Vertex- oder Index-Buffer),
+        // TRANSFER_DST setzt die Funktion selbst dazu. Fehler werden als
+        // std::runtime_error gemeldet.
+        void uploadBuffer
+        (
+            const void*       data,
+            VkDeviceSize      size,
+            VkBufferUsageFlags usage,
+            VkAccessFlags     dstAccess,
+            Buffer*           target
+        );
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Laedt Vertex-Daten hoch. size ist die Groesse in Bytes.
+        void uploadVertices(const void* data, VkDeviceSize size);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Laedt Index-Daten hoch und merkt sich die Index-Anzahl. Die Indizes
+        // sind uint16_t, passend zu VK_INDEX_TYPE_UINT16 im Renderer.
+        void uploadIndices(const void* data, uint32_t count);
+        //--------------------------------------------------------------------------------------------------------------
 
         VulkanEngine*    mEngine{nullptr};
         MeshTyp          mMeshTyp{MeshTyp::NoType};

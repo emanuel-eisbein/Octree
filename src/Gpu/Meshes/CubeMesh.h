@@ -5,12 +5,14 @@
 
 namespace Gpu::Meshes {
 
-// Quad aus zwei Dreiecken. Welche Vertex-Daten hochgeladen werden, entscheidet
-// das VertexFormat:
+// Wuerfel aus sechs Vierecken (12 Dreiecke), zentriert im Ursprung mit
+// Kantenlaenge 1. Die Geometrie liegt als RenderPNTCVertex vor: Position,
+// Flaechennormale, Texturkoordinate und Farbe.
 //
-//   RenderPCVertx   -> Position + Farbe, passt zu triangle.vert/frag
-//   RenderPTCVertex -> Position + Texturkoordinate + Farbe, passt zu
-//                      textured.vert/frag
+// 24 Vertices statt 8: Jede Seite braucht eigene Normalen und eigene
+// Texturkoordinaten. Mit nur 8 geteilten Ecken wuerden sich die Normalen
+// benachbarter Seiten mitteln, und die Textur liesse sich nicht pro Seite
+// aufspannen.
 class CubeMesh: public Mesh
 {
     public:
@@ -29,4 +31,4 @@ class CubeMesh: public Mesh
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-} // namespace Gpu -----------------------------------------------------------------------------------------------------
+} // namespace Gpu::Meshes ---------------------------------------------------------------------------------------------

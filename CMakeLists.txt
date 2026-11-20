@@ -45,6 +45,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.h"
     "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.h"
     "${SOURCE_DIR}/Gpu/Vertices.h"
+    "${SOURCE_DIR}/Gpu/PushConstants.h"
     "${SOURCE_DIR}/Gpu/VulkanEngine.h"
     "${SOURCE_DIR}/Gpu/RenderObject.h"
 )
@@ -62,6 +63,31 @@ find_package(Qt6 REQUIRED COMPONENTS
 # find_package liefert beides.
 find_package(Vulkan REQUIRED)
 set(VULKAN_INCLUDE_DIRS "${Vulkan_INCLUDE_DIRS}")
+
+# --- Bilddekodierung ---------------------------------------------------------
+# stb_image ist ein Header-only-C-Loader (public domain). Er wird nur fuer das
+# Laden der Texturen benutzt, damit Gpu ohne Qt auskommt.
+find_path(STB_INCLUDE_DIR NAMES stb/stb_image.h)
+if(NOT STB_INCLUDE_DIR)
+    message(FATAL_ERROR
+        "stb_image.h not found.\n"
+        "Install the stb headers (e.g. libstb-dev) or put stb_image.h into\n"
+        "an include path."
+    )
+endif()
+
+# --- Matrizen ----------------------------------------------------------------
+# GLM ist Header-only und liefert die Matrix-Mathematik fuer Objekt-, View- und
+# Projektionsmatrix. Bewusst nicht QMatrix4x4: Die Gpu-Schicht soll ohne Qt
+# auskommen.
+find_path(GLM_INCLUDE_DIR NAMES glm/glm.hpp)
+if(NOT GLM_INCLUDE_DIR)
+    message(FATAL_ERROR
+        "glm/glm.hpp not found.\n"
+        "Install the GLM headers (e.g. libglm-dev) or put them into an\n"
+        "include path."
+    )
+endif()
 
 # --- Shader-Kompilierung: GLSL -> SPIR-V ------------------------------------
 # Bevorzugt glslc (Teil von shaderc und des LunarG SDK). Fehlt es, nehmen wir
@@ -168,6 +194,8 @@ add_dependencies(${PROJECT_NAME} copy_resources)
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${VULKAN_INCLUDE_DIRS}
+    ${STB_INCLUDE_DIR}
+    ${GLM_INCLUDE_DIR}
 )
 
 

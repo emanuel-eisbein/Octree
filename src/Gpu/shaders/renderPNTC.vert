@@ -1,5 +1,13 @@
 #version 450
 
+// Push-Constants: zwei Matrizen (128 Byte). Reihenfolge und Groesse muessen
+// zu Gpu::PushConstants in PushConstants.h passen.
+layout(push_constant) uniform PushConstants
+{
+    mat4 model;           // Objektmatrix: Modell -> Welt
+    mat4 viewProjection;  // Projektion * View: Welt -> Clip
+} pc;
+
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;   // muss zur Pipeline passen
 layout(location = 2) in vec2 aTexture;
@@ -16,11 +24,16 @@ vec3 srgbToLinear(vec3 c)
 }
 // ---------------------------------------------------------------------------------------------------------------------
 
-void main(/*wie temporäre uniforms z.B. matritzen const mat4x4&*/)
+void main()
 {
-     
-    gl_Position = vec4(aPosition, 1.0);
-    vNormal     = aNormal;
+    // Erst die Objektmatrix (Modell -> Welt), dann View und Projektion in
+    // einem Schritt (Welt -> Clip). Die Matrizen kommen pro Draw als
+    // Push-Constants, nicht als Uniform-Buffer.
+    gl_Position = pc.viewProjection * pc.model * vec4(aPosition, 1.0);
+
+    // Normale nur drehen/skalieren, nicht verschieben: mat3 nimmt die obere
+    // linke 3x3-Matrix, die Translation bleibt damit aussen vor.
+    vNormal     = mat3(pc.model) * aNormal;
     vTexture    = aTexture;
     vColor      = srgbToLinear(aColor);
 }

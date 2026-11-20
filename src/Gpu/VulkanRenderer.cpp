@@ -2,7 +2,8 @@
 
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/Pipeline/RenderPipeline.h"
-#include "Gpu/Meshes/QuadMesh.h"
+#include "Gpu/Meshes/CubeMesh.h"
+#include "Gpu/PushConstants.h"
 #include "Gpu/Texture.h"
 #include "Gpu/Vertices.h"
 #include "Gpu/VulkanEngine.h"
@@ -18,6 +19,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <glm/gtc/matrix_transform.hpp>
 #include <memory>
 #include <qlogging.h>
 #include <string>
@@ -126,6 +128,36 @@ void VulkanRenderer::startNextFrame()
         mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
         mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
+        // --- Matrizen -------------------------------------------------------
+        // Die Projektion haengt vom Fenster ab und entsteht deshalb pro Frame.
+        // perspectiveRH_ZO liefert die Vulkan-Tiefe in [0,1]; die OpenGL-
+        // Variante waere [-1,1] und wuerde mit dem Depth-Test nicht passen.
+        // Die Y-Spiegelung gleicht aus, dass Vulkan das NDC im Gegensatz zu
+        // OpenGL nach unten zaehlen laesst.
+        const float aspect = (size.height() > 0)
+                           ? float(size.width()) / float(size.height())
+                           : 1.0f;
+
+        glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(60.0f), aspect, 0.1f, 100.0f);
+        projection[1][1] *= -1.0f;
+
+        // Objekt- und View-Matrix gehen als Push-Constants an den Shader.
+        // Die Objektmatrix gehoert in RenderObject; der Renderer haelt sein
+        // Mesh noch selbst und benutzt deshalb die Einheitsmatrix.
+        PushConstants pushConstants{};
+        pushConstants.model          = glm::mat4(1.0f);
+        pushConstants.viewProjection = projection * mViewMatrix;
+
+        mDeviceFunctions->vkCmdPushConstants
+        (
+            commandBuffer,
+            mPipeline->layout(),
+            VK_SHADER_STAGE_VERTEX_BIT,
+            0,
+            sizeof(pushConstants),
+            &pushConstants
+        );
+
         // Bei der texturierten Variante gehoert der Sampler zu Set 0,
         // Binding 0 - genau so, wie ihn PipelineFactory angelegt hat.
         if (textured)
@@ -144,8 +176,8 @@ void VulkanRenderer::startNextFrame()
             );
         }
 
-        // Indiziert: Der Index-Buffer bestimmt, welche Vertices die beiden
-        // Dreiecke des Quads bilden. Er wird vor dem Draw gebunden.
+        // Indiziert: Der Index-Buffer bestimmt, welche Vertices die Dreiecke
+        // des Wuerfels bilden. Er wird vor dem Draw gebunden.
         mDeviceFunctions->vkCmdBindVertexBuffers(commandBuffer, 0, 1, mMesh->vertexBuffer(), &offset);
         mDeviceFunctions->vkCmdBindIndexBuffer(commandBuffer, mMesh->indexBuffer(), 0, VK_INDEX_TYPE_UINT16);
 
@@ -212,16 +244,16 @@ void VulkanRenderer::initResources()
         qFatal("Could not create a valid PipelineFactory");
     }
 
-    // Die Geometrie steckt in QuadMesh. Sie bringt ihre eigene BufferFactory
-    // mit und bekommt zusaetzlich Command-Pool und Queue fuer den Upload ueber
-    // einen Staging-Buffer. Das VertexFormat muss zum Pipeline-Format passen.
-    mMesh = std::make_unique<QuadMesh>
+    // Die Geometrie steckt in CubeMesh. Die Klasse holt sich die BufferFactory
+    // der Engine und laedt die Daten ueber einen Staging-Buffer hoch. Das
+    // VertexFormat muss zum Pipeline-Format passen.
+    mMesh = std::make_unique<Mesh>
     (
         mEngine.get(),
         kVertexFormat
     );
 
-    // init() laedt Vertex- und Index-Buffer. Fehler meldet QuadMesh als
+    // init() laedt Vertex- und Index-Buffer. Fehler meldet CubeMesh als
     // std::runtime_error; ohne Geometrie ergibt das Zeichnen keinen Sinn,
     // deshalb ist qFatal hier richtig.
     try
@@ -232,6 +264,15 @@ void VulkanRenderer::initResources()
     {
         qFatal("Could not initialize the mesh: %s", error.what());
     }
+
+    // View-Matrix: Die Kamera steht schraeg vor dem Wuerfel und blickt auf den
+    // Ursprung. lookAt rechnet die Welt in das Kamerakoordinatensystem um,
+    // ist also genau die inverse Kameratransformation.
+    const glm::vec3 eye   (1.6f, 1.4f, 2.2f);
+    const glm::vec3 center(0.0f, 0.0f, 0.0f);
+    const glm::vec3 up    (0.0f, 1.0f, 0.0f);
+
+    mViewMatrix = glm::lookAt(eye, center, up);
 
     createPipeline();
 

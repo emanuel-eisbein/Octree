@@ -6,6 +6,8 @@
 
 #include <QVulkanWindow>
 
+#include <glm/glm.hpp>
+
 #include <memory>
 
 namespace Gpu {
@@ -17,18 +19,22 @@ namespace Pipeline
 
 namespace Meshes 
 {
-    class QuadMesh;
+    class CubeMesh;
 }
 
 class Texture;
 class VulkanEngine;
 class RennderObject;
 
-// Minimaler Renderer: ein Viereck aus zwei Dreiecken (indiziert). Die
-// Geometrie kommt aus Gpu::QuadMesh; der Renderer kennt nur noch die Handles
-// und die Index-Anzahl. Die Dreiecksdaten stehen weiterhin im Code, werden
-// aber derzeit nicht hochgeladen oder gezeichnet. Der Default-Renderpass,
-// Command-Buffer, Swapchain und Synchronisation kommen von QVulkanWindow.
+// Minimaler Renderer: ein Wuerfel mit Textur. Die Geometrie kommt aus
+// Gpu::CubeMesh; der Renderer kennt nur die Handles, die Index-Anzahl und die
+// View-Matrix. Der Default-Renderpass, Command-Buffer, Swapchain und
+// Synchronisation kommen von QVulkanWindow.
+//
+// Objekt- und View-Matrix gehen pro Draw als Push-Constants an den
+// Vertex-Shader; die Projektion entsteht pro Frame aus dem Seitenverhaeltnis.
+// Die Objektmatrix gehoert eigentlich in RenderObject - solange der Renderer
+// sein Mesh selbst haelt, schiebt er die Einheitsmatrix.
 //
 // Groessenabhaengige Ressourcen (eigenes Depth-Image, Framebuffers, ...)
 // gehoeren spaeter in initSwapChainResources()/releaseSwapChainResources();
@@ -39,19 +45,21 @@ class VulkanRenderer : public QVulkanWindowRenderer
 
         using PipelineFactory = Pipeline::PipelineFactory;
         using RenderPipeline  = Pipeline::RenderPipeline;
-        using QuadMesh        = Meshes::QuadMesh;
+        using Mesh            = Meshes::CubeMesh;
         using RenderObjectPtr = std::unique_ptr<RennderObject>;
         using FactoryPtr      = std::unique_ptr<PipelineFactory>;
         using PipelinePtr     = std::unique_ptr<RenderPipeline>;
-        using MeshPtr         = std::unique_ptr<QuadMesh>;
+        using MeshPtr         = std::unique_ptr<Mesh>;
         using TexturePtr      = std::unique_ptr<Texture>;
         using EnginePtr       = std::unique_ptr<VulkanEngine>;
         //--------------------------------------------------------------------------------------------------------------
 
-        // Umschalter zwischen den beiden Quad-Varianten:
+        // Umschalter zwischen den Vertex-Varianten:
         //
-        //   RenderPCVertx   -> triangle.vert/frag, Farbe pro Vertex, keine Textur
+        //   RenderPCVertex  -> triangle.vert/frag, Farbe pro Vertex, keine Textur
         //   RenderPTCVertex -> textured.vert/frag, Textur + Farbe pro Vertex
+        //   RenderPNTCVertex -> renderPNTC.vert/frag, zusaetzlich Normale und
+        //                       Push-Constants fuer Objekt-/View-Matrix
         //
         // Mesh, Pipeline und (bei der texturierten Variante) Textur benutzen
         // denselben Wert, damit Vertex-Layout und Shader zusammenpassen.
@@ -99,10 +107,16 @@ class VulkanRenderer : public QVulkanWindowRenderer
         FactoryPtr mFactory{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
-        // Die Geometrie steckt komplett in QuadMesh. Die Klasse besitzt ihre
+        // Die Geometrie steckt komplett in CubeMesh. Die Klasse besitzt ihre
         // Buffer selbst und gibt sie im Destruktor frei; releaseResources()
         // setzt sie zurueck, solange das Device noch existiert.
         MeshPtr mMesh{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // View-Matrix: Kamera im Weltraum. Sie ist fest, weil sich die Kamera
+        // in diesem Beispiel nicht bewegt. Die Projektion entsteht pro Frame
+        // in startNextFrame(), weil sie vom Fensterseitenverhaeltnis abhaengt.
+        glm::mat4 mViewMatrix{1.0f};
         //--------------------------------------------------------------------------------------------------------------
 
         // Pipeline und Layout. RenderPipeline::~RenderPipeline() raeumt beides
@@ -111,8 +125,8 @@ class VulkanRenderer : public QVulkanWindowRenderer
         PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
-        // Nur bei VertexFormat::RenderPTCVertex vorhanden. Die Textur haelt
-        // Image, Sampler und Descriptor-Set selbst.
+        // Nur bei den texturierten Formaten (PTC, PNTC) vorhanden. Die Textur
+        // haelt Image, Sampler und Descriptor-Set selbst.
         TexturePtr mTexture{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 

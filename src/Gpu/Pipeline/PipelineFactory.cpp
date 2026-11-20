@@ -1,4 +1,5 @@
 #include "PipelineFactory.h"
+#include "Gpu/PushConstants.h"
 #include "Gpu/Vertices.h"
 
 #include <cstddef>
@@ -133,6 +134,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.attributeCount = 4;
             vertexInput.format         = VertexFormat::RenderPNTCVertex;
             vertexInput.withTexture    = true;
+            vertexInput.withPushConstants = true;
 
             return create
             (
@@ -244,13 +246,14 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     multisampling.rasterizationSamples = samples;
 
     // Der Default-Renderpass von QVulkanWindow hat einen Depth-Stencil-
-    // Anhang. Auch wenn hier noch kein Tiefentest noetig ist, muss der State
-    // deshalb gesetzt werden - sonst schlaegt die Validierung an.
+    // Anhang. Seit der Wuerfel in 3D gezeichnet wird, ist der Tiefentest
+    // aktiv: naehere Fragmente gewinnen, weiter hinten liegende Flaechen
+    // werden verdeckt. Der Clear-Wert im Renderer ist 1.0 (hinten).
     VkPipelineDepthStencilStateCreateInfo depthStencil = {};
     depthStencil.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthStencil.depthTestEnable  = VK_FALSE;
-    depthStencil.depthWriteEnable = VK_FALSE;
-    depthStencil.depthCompareOp   = VK_COMPARE_OP_ALWAYS;
+    depthStencil.depthTestEnable  = VK_TRUE;
+    depthStencil.depthWriteEnable = VK_TRUE;
+    depthStencil.depthCompareOp   = VK_COMPARE_OP_LESS;
 
     VkPipelineColorBlendAttachmentState blendAttachment = {};
     blendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | 
@@ -306,6 +309,21 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+
+    // Der PNTC-Vertex-Shader bekommt Objekt- und View-Projektions-Matrix als
+    // Push-Constants. Der Range muss im Layout stehen, sonst schlaegt
+    // vkCmdPushConstants zur Laufzeit (bzw. die Validierung) an. 128 Byte ist
+    // genau das Minimum, das Vulkan garantiert.
+    VkPushConstantRange pushRange = {};
+    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushRange.offset     = 0;
+    pushRange.size       = sizeof(Gpu::PushConstants);
+
+    if (vertexInput.withPushConstants)
+    {
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges    = &pushRange;
+    }
 
     if (vertexInput.withTexture)
     {

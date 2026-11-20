@@ -49,6 +49,9 @@ class PipelineFactory
         //   RenderPCVertx  -> triangle.vert/frag (Position + Farbe)
         //   RenderPTCVertex -> textured.vert/frag (Position + Textur + Farbe,
         //                      mit Descriptor-Set fuer den Sampler)
+        //   RenderPNTCVertex -> renderPNTC.vert/frag (Position + Normale +
+        //                      Textur + Farbe, Descriptor-Set und
+        //                      Push-Constants fuer Objekt-/View-Matrix)
         //
         // shaderDir ist das Verzeichnis mit den .spv-Dateien und endet mit
         // einem '/'. Bei einem Fehler bleibt nichts zurueck; der Rueckgabewert
@@ -79,6 +82,9 @@ class PipelineFactory
             uint32_t                                 attributeCount = 0;
             VertexFormat                             format = VertexFormat::NoVertex;
             bool                                     withTexture = false;
+            // PNTC nutzt Push-Constants fuer Objekt- und View-Matrix; dann
+            // muss das Pipeline-Layout den passenden Range deklarieren.
+            bool                                     withPushConstants = false;
         };
         //--------------------------------------------------------------------------------------------------------------
 
