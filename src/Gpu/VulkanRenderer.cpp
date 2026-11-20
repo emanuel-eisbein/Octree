@@ -217,10 +217,6 @@ void VulkanRenderer::initResources()
     // einen Staging-Buffer. Das VertexFormat muss zum Pipeline-Format passen.
     mMesh = std::make_unique<QuadMesh>
     (
-        //mDevice,
-        //mWindow->physicalDevice(),
-        //mWindow->graphicsCommandPool(),
-        //mWindow->graphicsQueue(),
         mEngine.get(),
         kVertexFormat
     );

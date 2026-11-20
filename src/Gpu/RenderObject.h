@@ -28,16 +28,26 @@ class RenderObject
         using PipelinePtr = std::unique_ptr<Pipeline::RenderPipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObject(VulkanEngine* engine);
+        RenderObject
+        (
+            VulkanEngine* engine,
+            const char* texturePath = nullptr
+        );
+        
         ~RenderObject();
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
+        void createMesh();
+        //void createPipeline();
+        void createTexture(const char* path);
+        //--------------------------------------------------------------------------------------------------------------
 
         VulkanEngine* mEngine{nullptr};
         MeshPtr       mMesh{nullptr};
-        //TexturePtr  mTexture{nullptr};
+        TexturePtr    mTexture{nullptr};
+        bool          mHasTexture{false};
         //PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
