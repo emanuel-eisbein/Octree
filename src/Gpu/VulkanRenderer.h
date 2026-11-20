@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Gpu/Pipeline/RenderPipeline.h"
+//#include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Vertices.h"
 #include "Gpu/VulkanEngine.h"
 
@@ -24,7 +24,7 @@ namespace Meshes
 
 class Texture;
 class VulkanEngine;
-class RennderObject;
+class RenderObject;
 
 // Minimaler Renderer: ein Wuerfel mit Textur. Die Geometrie kommt aus
 // Gpu::CubeMesh; der Renderer kennt nur die Handles, die Index-Anzahl und die
@@ -43,14 +43,14 @@ class VulkanRenderer : public QVulkanWindowRenderer
 {
     private:
 
-        using PipelineFactory = Pipeline::PipelineFactory;
-        using RenderPipeline  = Pipeline::RenderPipeline;
+        //using PipelineFactory = Pipeline::PipelineFactory;
+        //using RenderPipeline  = Pipeline::RenderPipeline;
         using Mesh            = Meshes::CubeMesh;
-        using RenderObjectPtr = std::unique_ptr<RennderObject>;
-        using FactoryPtr      = std::unique_ptr<PipelineFactory>;
-        using PipelinePtr     = std::unique_ptr<RenderPipeline>;
-        using MeshPtr         = std::unique_ptr<Mesh>;
-        using TexturePtr      = std::unique_ptr<Texture>;
+        using RenderObjectPtr = std::unique_ptr<RenderObject>;
+        //using FactoryPtr      = std::unique_ptr<PipelineFactory>;
+        //using PipelinePtr     = std::unique_ptr<RenderPipeline>;
+        //using MeshPtr         = std::unique_ptr<Mesh>;
+        //using TexturePtr      = std::unique_ptr<Texture>;
         using EnginePtr       = std::unique_ptr<VulkanEngine>;
         //--------------------------------------------------------------------------------------------------------------
 
@@ -82,8 +82,8 @@ class VulkanRenderer : public QVulkanWindowRenderer
 
     private:
 
-        void createPipeline();
-        void createTexture();
+        //void createPipeline();
+        //void createTexture();
         //--------------------------------------------------------------------------------------------------------------
 
         /// @brief a reference pointer to the calling VulkanWindow
@@ -104,13 +104,13 @@ class VulkanRenderer : public QVulkanWindowRenderer
         // Die Factory erzeugt die Pipeline und besitzt deren Vulkan-Handles.
         // Sie muss deshalb laenger leben als mPipeline; releaseResources()
         // gibt in umgekehrter Reihenfolge frei.
-        FactoryPtr mFactory{nullptr};
+        //FactoryPtr mFactory{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // Die Geometrie steckt komplett in CubeMesh. Die Klasse besitzt ihre
         // Buffer selbst und gibt sie im Destruktor frei; releaseResources()
         // setzt sie zurueck, solange das Device noch existiert.
-        MeshPtr mMesh{nullptr};
+        //MeshPtr mMesh{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // View-Matrix: Kamera im Weltraum. Sie ist fest, weil sich die Kamera
@@ -122,15 +122,15 @@ class VulkanRenderer : public QVulkanWindowRenderer
         // Pipeline und Layout. RenderPipeline::~RenderPipeline() raeumt beides
         // ueber die Factory auf; releaseResources() gibt das Objekt frei,
         // solange das Device noch existiert.
-        PipelinePtr mPipeline{nullptr};
+        //PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // Nur bei den texturierten Formaten (PTC, PNTC) vorhanden. Die Textur
         // haelt Image, Sampler und Descriptor-Set selbst.
-        TexturePtr mTexture{nullptr};
+        //TexturePtr mTexture{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 
-        //RenderObjectPtr mRenderObject{nullptr};
+        RenderObjectPtr mRenderObject{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

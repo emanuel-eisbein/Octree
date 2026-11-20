@@ -3,8 +3,11 @@
 
 #include "Gpu/VulkanEngine.h"
 #include "Gpu/Vertices.h"
-#include "Gpu/Meshes/QuadMesh.h"
+#include "Gpu/Pipeline/PipelineFactory.h"
+#include "Gpu/Pipeline/RenderPipeline.h"
+#include "Gpu/Meshes/CubeMesh.h"
 #include "Gpu/Texture.h"
+#include <cassert>
 
 // stb_image ist ein reiner C-Header (public domain) und wird hier genau einmal
 // mit Implementierung eingebunden. Er dekodiert PNG/JPEG/... nach RGBA8 und
@@ -20,7 +23,7 @@
 namespace 
 {
 
-const Gpu::VertexFormat kVertexFormat = Gpu::VertexFormat::RenderPCVertex;
+const Gpu::VertexFormat kVertexFormat = Gpu::VertexFormat::RenderPNTCVertex;
 //----------------------------------------------------------------------------------------------------------------------
 
 // Besitzt die von stb_image gelieferten Pixel und gibt sie am Ende des Blocks
@@ -36,36 +39,48 @@ RenderObject::RenderObject(VulkanEngine* engine, const char* texturePath) : mEng
 {
     if (mEngine == nullptr || !mEngine->isValid()) 
     {
-        mEngine = nullptr;
+        mEngine  = nullptr;
+        mIsValid = false;
         return;
     }
 
     createMesh();
+    createPipeline();
+
+    mIsValid = mPipeline->pipeline() != VK_NULL_HANDLE;
 
     mHasTexture = (unsigned(kVertexFormat) & unsigned(VertexFormat::TextureBit));
-    if(mHasTexture) createTexture(texturePath);   
+    if(mHasTexture) createTexture(texturePath);
+    
+    
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 RenderObject::~RenderObject()
 {
+    assert(mEngine != nullptr && mEngine->isValid());
+
     // Reihenfolge: erst die Descriptor-Sets (stecken in der Textur), dann das
     // Layout, dann das Mesh. Alles muss das Device ueberleben.
     mTexture.reset(nullptr);
 
-    if (mTextureSetLayout != VK_NULL_HANDLE && mEngine != nullptr && mEngine->isValid())
+    if (mTextureSetLayout != VK_NULL_HANDLE)
     {
         vkDestroyDescriptorSetLayout(mEngine->device(), mTextureSetLayout, nullptr);
     }
     mTextureSetLayout = VK_NULL_HANDLE;
 
+    mPipeline.reset(nullptr);
+
     mMesh.reset(nullptr);
+    
+    mEngine = nullptr;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void RenderObject::createMesh()
 {
-    mMesh = (std::make_unique<Meshes::QuadMesh>(mEngine, kVertexFormat));
+    mMesh = (std::make_unique<Meshes::CubeMesh>(mEngine, kVertexFormat));
 
     try
     {
@@ -75,6 +90,28 @@ void RenderObject::createMesh()
     {
         mMesh.reset(nullptr);
         throw std::runtime_error(std::string("Could not initialize the mesh: ") + error.what());
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void RenderObject::createPipeline()
+{
+    auto* factory = mEngine->pipelineFactory();
+
+    mPipeline = factory->createRenderPipeline
+    (
+        mEngine->renderShaderDir(),
+        mEngine->renderPass(),
+        mEngine->sampleCountFlagBits(),
+        kVertexFormat
+    );
+
+    if (!mPipeline)
+    {
+        throw std::runtime_error
+        (
+            std::string("Could not create the render pipeline for vertex format %d", int(kVertexFormat))
+        );
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

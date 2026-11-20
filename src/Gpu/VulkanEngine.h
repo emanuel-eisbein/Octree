@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <vulkan/vulkan_core.h>
 #include <memory>
 
@@ -11,7 +12,7 @@ namespace Pipeline
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-class RennderObject;
+class RenderObject;
 class BufferFactory;
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -19,17 +20,21 @@ class VulkanEngine
 {
     public:
 
-        using PipelineFactoryPtr = std::unique_ptr<Pipeline::PipelineFactory>;
-        using BufferFactoryPtr  = std::unique_ptr<BufferFactory>;
-        using RenderObjectPtr    = std::unique_ptr<RennderObject>;
+        using PipelineFactory    = Pipeline::PipelineFactory;
+        using PipelineFactoryPtr = std::unique_ptr<PipelineFactory>;
+        using BufferFactoryPtr   = std::unique_ptr<BufferFactory>;
+        using RenderObjectPtr    = std::unique_ptr<RenderObject>;
         //--------------------------------------------------------------------------------------------------------------
 
         explicit VulkanEngine
         (
-            VkDevice         device, 
-            VkPhysicalDevice physicalDevice,
-            VkCommandPool    commandPool,
-            VkQueue          queue
+            VkDevice              device, 
+            VkPhysicalDevice      physicalDevice,
+            VkCommandPool         commandPool,
+            VkQueue               queue,
+            VkRenderPass          renderPass,
+            VkSampleCountFlagBits sampleCountFlagBits,
+            const std::string&    renderShaderDir
         );
         //--------------------------------------------------------------------------------------------------------------
 
@@ -45,16 +50,22 @@ class VulkanEngine
         bool isValid() const {return mIsvalid;}
         //--------------------------------------------------------------------------------------------------------------
 
-        BufferFactory* bufferFactory() const {return mBufferFactory.get();}
+        BufferFactory*   bufferFactory()   const {return mBufferFactory.get();}
+        PipelineFactory* pipelineFactory() const {return mPipelineFactory.get();}
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObjectPtr createRenderObject(VulkanEngine* engin);
+        RenderObjectPtr createRenderObject(const char* texturePath);
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         device()         const {return mDevice;}
         VkPhysicalDevice physicalDevice() const {return mPhysicalDevice;}
         VkCommandPool    commandPool()    const {return mCommandPool;}
         VkQueue          queue()          const {return mQueue;}
+        //--------------------------------------------------------------------------------------------------------------
+
+        VkRenderPass          renderPass() const    {return mRenderPass;}
+        VkSampleCountFlagBits sampleCountFlagBits() {return mSampleCountFlagBits;}
+        const std::string&    renderShaderDir()     {return mRenderShaderDir;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
@@ -66,6 +77,13 @@ class VulkanEngine
         VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
         VkCommandPool    mCommandPool{VK_NULL_HANDLE};
         VkQueue          mQueue{VK_NULL_HANDLE};
+        //--------------------------------------------------------------------------------------------------------------
+        
+        VkRenderPass          mRenderPass{VK_NULL_HANDLE};
+        VkSampleCountFlagBits mSampleCountFlagBits{};
+        std::string           mRenderShaderDir{};
+        //--------------------------------------------------------------------------------------------------------------
+        
         bool             mIsvalid{false};
         //--------------------------------------------------------------------------------------------------------------
 

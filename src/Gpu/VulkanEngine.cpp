@@ -3,22 +3,30 @@
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/VulkanRenderer.h"
+#include "Gpu/RenderObject.h"
 
 #include <cstdio>
+#include <memory>
 
 using namespace Gpu;
 
 VulkanEngine::VulkanEngine
 (
-    VkDevice         device, 
-    VkPhysicalDevice physicalDevice,
-    VkCommandPool    commandPool,
-    VkQueue          queue
+    VkDevice              device, 
+    VkPhysicalDevice      physicalDevice,
+    VkCommandPool         commandPool,
+    VkQueue               queue,
+    VkRenderPass          renderPass,
+    VkSampleCountFlagBits sampleCountFlagBits,
+    const std::string&    renderShaderDir
 )
 : mDevice(device)
 , mPhysicalDevice(physicalDevice)
 , mCommandPool(commandPool)
 , mQueue(queue)
+, mRenderPass(renderPass)
+, mSampleCountFlagBits(sampleCountFlagBits)
+, mRenderShaderDir(renderShaderDir)
 {
     mIsvalid =  (mDevice         != VK_NULL_HANDLE) &&
                 (mPhysicalDevice != VK_NULL_HANDLE) &&
@@ -71,11 +79,13 @@ VulkanEngine::~VulkanEngine()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-//VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject()
-//{
-//}
-//----------------------------------------------------------------------------------------------------------------------
+VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject(const char* texturePath)
+{
+    if(!isValid()) return nullptr;
 
+    return std::make_unique<RenderObject>(this, texturePath);
+}
+//----------------------------------------------------------------------------------------------------------------------
 
 void VulkanEngine::reset()
 {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Gpu/Pipeline/RenderPipeline.h"
+
 #include <vulkan/vulkan_core.h>
 #include <glm/glm.hpp>
 
@@ -26,18 +28,32 @@ class RenderObject
 {
     public:
 
+        using Mesh        = Meshes::Mesh;
+        using Pipeline    = Pipeline::RenderPipeline;
+
         using MeshPtr     = std::unique_ptr<Meshes::Mesh>;
         using TexturePtr  = std::unique_ptr<Texture>;
-        using PipelinePtr = std::unique_ptr<Pipeline::RenderPipeline>;
+        using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObject
-        (
-            VulkanEngine* engine,
-            const char* texturePath = nullptr
-        );
-        
+        RenderObject(VulkanEngine* engine, const char* texturePath = nullptr);
+        //--------------------------------------------------------------------------------------------------------------
+
+        RenderObject(const RenderObject&) = delete;
+        RenderObject(RenderObject&&) = delete;
+        RenderObject& operator =(const RenderObject&) = delete;
+        RenderObject& operator =(RenderObject&&) = delete;
+        //--------------------------------------------------------------------------------------------------------------
+ 
         ~RenderObject();
+        //--------------------------------------------------------------------------------------------------------------
+
+        //const VulkanEngine* mEngine{nullptr};
+        bool            isValid()    const {return mIsValid;}
+        const Mesh*     mesh()       const {return mMesh.get();}
+        bool            hasTexture() const {return mHasTexture;}
+        const Texture*  texture()    const {return mTexture.get();}
+        const Pipeline* pipeline()   const {return mPipeline.get();}
         //--------------------------------------------------------------------------------------------------------------
 
         // Objektmatrix: beschreibt, wo und wie das Objekt in der Welt liegt
@@ -51,22 +67,30 @@ class RenderObject
     private:
 
         void createMesh();
-        //void createPipeline();
+        void createPipeline();
         void createTexture(const char* path);
+        //--------------------------------------------------------------------------------------------------------------
 
         // Legt das Set-Layout fuer den Combined-Image-Sampler an. Es passt zum
         // Layout, das PipelineFactory fuer texturierte Pipelines erzeugt.
         void createTextureDescriptorSetLayout();
         //--------------------------------------------------------------------------------------------------------------
 
+        bool mIsValid{false};
+        //--------------------------------------------------------------------------------------------------------------
+
         VulkanEngine*      mEngine{nullptr};
         MeshPtr            mMesh{nullptr};
+        bool               mHasTexture{false};
         TexturePtr         mTexture{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+        
         // Einheitsmatrix: das Objekt steht unveraendert im Ursprung.
         glm::mat4          mObjectMatrix{1.0f};
+        //--------------------------------------------------------------------------------------------------------------
+        
         VkDescriptorSetLayout mTextureSetLayout{VK_NULL_HANDLE};
-        bool               mHasTexture{false};
-        //PipelinePtr mPipeline{nullptr};
+        PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
 };
