@@ -108,6 +108,8 @@ void VulkanRenderer::startNextFrame()
         // Variante waere [-1,1] und wuerde mit dem Depth-Test nicht passen.
         // Die Y-Spiegelung gleicht aus, dass Vulkan das NDC im Gegensatz zu
         // OpenGL nach unten zaehlen laesst.
+
+        // TODO put it in a bether class
         const float aspect = (size.height() > 0)
                            ? float(size.width()) / float(size.height())
                            : 1.0f;
@@ -129,8 +131,9 @@ void VulkanRenderer::startNextFrame()
             pipeline->layout(),
             VK_SHADER_STAGE_VERTEX_BIT,
             0,
-            sizeof(PushConstants),
-            mTransformController.pushConstants()
+            //sizeof(PushConstants),
+            64,
+            &mTransformController.pvmMatrix() /*und weitere*/
         );
 
         // Bei der texturierten Variante gehoert der Sampler zu Set 0,
@@ -184,8 +187,10 @@ void VulkanRenderer::startNextFrame()
     }
 
     mDeviceFunctions->vkCmdEndRenderPass(commandBuffer);
-
     mWindow->frameReady();
+
+    // waite until complite
+    mDeviceFunctions->vkQueueWaitIdle(mWindow->graphicsQueue());
 }
 //----------------------------------------------------------------------------------------------------------------------
 

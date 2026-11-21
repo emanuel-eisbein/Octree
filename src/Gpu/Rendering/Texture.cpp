@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdio>
 #include <optional>
+#include <vulkan/vulkan_core.h>
 
 using namespace Gpu::Rendering;
 

@@ -5,13 +5,14 @@ using namespace Gui::Controler;
 using namespace glm;
 
 TransformController::TransformController()
-    : mZoom{5.0f},
+    : mZoom{3.0f},
       mPosition{0.0f, 0.0f, mZoom},
       mDirection{0.0f, 0.0f, -1.0f},
       mUp{0.0f, 1.0f, 0.0f},
       mView(mtlm::identity()),
       mProjection(mtlm::identity()),
-      mPushConstants{mtlm::identity(),mtlm::identity()}
+      mTransform(mtlm::identity()),
+      mRotate(mtlm::identity())
 {
     updateView();
     update();
@@ -42,14 +43,14 @@ void TransformController::setUp(glm::vec3 up)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void TransformController::setPerspective(float fovy, float aspect, float near, float far)
+void TransformController::setPerspective(float fovy, float aspect, float near, float far, bool isVulkan)
 {
     mProjection = mtlm::perspective_projection(fovy, aspect, near, far);
 
     // Vulkan zaehlt im NDC nach unten, OpenGL/Metal nach oben. Ohne diese
     // Spiegelung steht das Bild auf dem Kopf. Sie gehoert hierher und nicht in
     // mtlm, weil mtlm reine Mathematik bleiben soll.
-    mProjection[1][1] *= -1.0f;
+    if(isVulkan) mProjection[1][1] *= -1.0f;
 
     update();
 }
@@ -66,11 +67,10 @@ void TransformController::updateView()
 
 void TransformController::update()
 {
-    mPushConstants.pvm = mProjection * mView * mPushConstants.rot;
-    //mTransform = mProjection * mView * mRotate;
+    //mPushConstants.pvm = mProjection * mView * mPushConstants.rot;
+    mTransform = mProjection * mView * mRotate;
 }
 //----------------------------------------------------------------------------------------------------------------------
-
 
 const glm::mat4& TransformController::viewMatrix() const
 {
@@ -86,33 +86,33 @@ const glm::mat4& TransformController::projectionMatrix() const
 
 const glm::mat4& TransformController::pvmMatrix() const
 {
-    return mPushConstants.pvm;
+    return mTransform;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 const glm::mat4& TransformController::rotMatrix() const
 {
-    return mPushConstants.rot;
+    return mRotate;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void TransformController::rotX(float dPhi)
 {
-    mPushConstants.rot = mtlm::rotation(glm::vec3{1, 0, 0}, dPhi) * mPushConstants.rot;
+    mRotate = mtlm::rotation(glm::vec3{1, 0, 0}, dPhi) * mRotate;
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void TransformController::rotY(float dPhi)
 {
-    mPushConstants.rot = mtlm::rotation(glm::vec3{0, 1, 0}, dPhi) * mPushConstants.rot;
+    mRotate = mtlm::rotation(glm::vec3{0, 1, 0}, dPhi) * mRotate;
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void TransformController::rotZ(float dPhi)
 {
-    mPushConstants.rot = mtlm::rotation(glm::vec3{0, 0, 1}, dPhi) * mPushConstants.rot;
+    mRotate = mtlm::rotation(glm::vec3{0, 0, 1}, dPhi) * mRotate;
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------

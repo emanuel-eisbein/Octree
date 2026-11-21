@@ -1,10 +1,11 @@
 #include "PipelineFactory.h"
-#include "Gpu/Rendering/PushConstants.h"
+#include "Gui/Controler/TransformController.h"
 
 #include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <vector>
+#include <vulkan/vulkan_core.h>
 
 using namespace Gpu::Pipeline;
 
@@ -240,7 +241,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     VkPipelineRasterizationStateCreateInfo rasterizer = {};
     rasterizer.sType       = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
-    rasterizer.cullMode    = VK_CULL_MODE_NONE;
+    rasterizer.cullMode    = VK_CULL_MODE_BACK_BIT;
     rasterizer.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     rasterizer.lineWidth   = 1.0f;
 
@@ -320,7 +321,8 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     VkPushConstantRange pushRange = {};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pushRange.offset     = 0;
-    pushRange.size       = sizeof(::PushConstants);
+    //pushRange.size       = sizeof(::PushConstants);
+    pushRange.size       = 64;
 
     if (vertexInput.withPushConstants)
     {

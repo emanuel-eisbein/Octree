@@ -18,7 +18,7 @@ class TransformController
         void setUp(glm::vec3 up);
         //--------------------------------------------------------------------------------------------------------------
 
-        void setPerspective(float fovy, float aspect, float near, float far);
+        void setPerspective(float fovy, float aspect, float near, float far, bool isVulkan = true);
         //--------------------------------------------------------------------------------------------------------------
 
         void rotX(float dPhi);
@@ -31,7 +31,7 @@ class TransformController
         const glm::mat4& projectionMatrix() const;
         const glm::mat4& rotMatrix() const;
         const glm::mat4& pvmMatrix() const;
-        const PushConstants* pushConstants() const {return &mPushConstants;}
+        //const PushConstants* pushConstants() const {return &mPushConstants;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
@@ -49,9 +49,9 @@ class TransformController
         glm::mat4 mView;
         glm::mat4 mProjection;
 
-        PushConstants mPushConstants;
-        //glm::mat4 mRotate;
-        //glm::mat4 mTransform;
+        //PushConstants mPushConstants;
+        glm::mat4 mRotate;
+        glm::mat4 mTransform;
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

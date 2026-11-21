@@ -5,7 +5,7 @@
 layout(push_constant) uniform PushConstants
 {
     mat4 pvm;  // Projektion * View * Modell
-    mat4 rot;  // Rotation
+//    mat4 rot;  // Rotation
 } pc;
 
 layout(location = 0) in vec3 aPosition;
@@ -35,7 +35,8 @@ void main()
 
     // Normale nur drehen/skalieren, nicht verschieben: mat3 nimmt die obere
     // linke 3x3-Matrix, die Translation bleibt damit aussen vor.
-    vNormal     = mat3(pc.rot) * aNormal;
+    //vNormal     = mat3(pc.rot) * aNormal;
+    vNormal     = aNormal;
     vTexture    = aTexture;
     vColor      = srgbToLinear(aColor);
 }

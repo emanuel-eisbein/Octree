@@ -3,6 +3,7 @@
 
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <qtimer.h>
 
 using namespace Gui;
 
@@ -18,16 +19,15 @@ VulkanWindow::VulkanWindow()
     {
         requestUpdate();
     });
+
+    mRenderTimer.start();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 VulkanWindow::~VulkanWindow()
 {
-    //if(mRenderer != nullptr)
-    //{
-    //    delete mRenderer;
-    //    mRenderer = nullptr;
-    //}
+    //qt is the owner of mRenderer
+    mRenderTimer.stop();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -45,7 +45,7 @@ void VulkanWindow::resizeEvent(QResizeEvent* event)
     // zur Fenstergroesse passt. Hier nur den Frame sofort anstossen, damit beim
     // Ziehen kein veraltetes Bild stehen bleibt.
     QVulkanWindow::resizeEvent(event);
-    requestUpdate();
+    //requestUpdate();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -56,7 +56,7 @@ void VulkanWindow::mousePressEvent(QMouseEvent* event)
         mLastMousePosition = event->position();
 
         // Ab jetzt bis zum Loslassen regelmaessig neu zeichnen.
-        mRenderTimer.start();
+        //mRenderTimer.start();
     }
 
     QVulkanWindow::mousePressEvent(event);
@@ -67,11 +67,11 @@ void VulkanWindow::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton)
     {
-        mRenderTimer.stop();
+        //mRenderTimer.stop();
 
         // Den letzten Stand noch zeichnen: das letzte Maus-Event kann den
         // Timer-Tick knapp verpasst haben.
-        requestUpdate();
+        //requestUpdate();
     }
 
     QVulkanWindow::mouseReleaseEvent(event);
