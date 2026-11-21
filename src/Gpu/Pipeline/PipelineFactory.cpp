@@ -1,4 +1,5 @@
 #include "PipelineFactory.h"
+#include "Gpu/VulkanEngine.h"
 #include "Gui/Controler/TransformController.h"
 
 #include <cstddef>
@@ -34,15 +35,15 @@ VkVertexInputAttributeDescription makeAttribute
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-PipelineFactory::PipelineFactory(VkDevice device) noexcept: mDevice(device)
+PipelineFactory::PipelineFactory(VulkanEngine* engine) noexcept: mEngine(engine)
 {
-    mIsValid = mDevice != VK_NULL_HANDLE;
+    mIsValid = mEngine != nullptr && mEngine->isValid();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 PipelineFactory::~PipelineFactory()
 {
-    mDevice  = VK_NULL_HANDLE;
+    mEngine  = nullptr;
     mIsValid = false;
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -177,13 +178,13 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     {
         if (vertexModule != VK_NULL_HANDLE)
         {
-            vkDestroyShaderModule(mDevice, vertexModule, nullptr);
+            vkDestroyShaderModule(mEngine->device(), vertexModule, nullptr);
             vertexModule = VK_NULL_HANDLE;
         }
 
         if (fragmentModule != VK_NULL_HANDLE)
         {
-            vkDestroyShaderModule(mDevice, fragmentModule, nullptr);
+            vkDestroyShaderModule(mEngine->device(), fragmentModule, nullptr);
             fragmentModule = VK_NULL_HANDLE;
         }
     };
@@ -277,40 +278,6 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     dynamicState.dynamicStateCount = 2;
     dynamicState.pDynamicStates    = dynamicStates;
 
-    // Nur die texturierte Variante braucht einen Sampler im Fragment-Shader.
-    // Ein Descriptor-Set-Layout mit einem Combined-Image-Sampler an Binding 0
-    // (Set 0) gehoert dann auch ins Pipeline-Layout.
-    if (vertexInput.withTexture)
-    {
-        VkDescriptorSetLayoutBinding samplerBinding = {};
-        samplerBinding.binding         = 0;
-        samplerBinding.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        samplerBinding.descriptorCount = 1;
-        samplerBinding.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-
-        VkDescriptorSetLayoutCreateInfo setLayoutInfo = {};
-        setLayoutInfo.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        setLayoutInfo.bindingCount = 1;
-        setLayoutInfo.pBindings    = &samplerBinding;
-
-        const VkResult result = vkCreateDescriptorSetLayout
-        (
-            mDevice,
-            &setLayoutInfo,
-            nullptr,
-            &pipeline->mDescriptorSetLayout
-        );
-
-        if (result != VK_SUCCESS)
-        {
-            fprintf(stderr, "vkCreateDescriptorSetLayout failed: %d\n", int(result));
-            pipeline->mDescriptorSetLayout = VK_NULL_HANDLE;
-
-            destroyModules();
-            return nullptr;
-        }
-    }
-
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
@@ -332,13 +299,14 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 
     if (vertexInput.withTexture)
     {
+        auto layout = mEngine->textureSetLayout();
         layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts    = &pipeline->mDescriptorSetLayout;
+        layoutInfo.pSetLayouts    = &layout;
     }
 
     VkResult result = vkCreatePipelineLayout
     (
-        mDevice, 
+        mEngine->device(), 
         &layoutInfo, 
         nullptr, 
         &pipeline->mLayout
@@ -371,7 +339,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 
     result = vkCreateGraphicsPipelines
     (
-        mDevice, 
+        mEngine->device(), 
         VK_NULL_HANDLE, 
         1, 
         &pipelineInfo, 
@@ -411,20 +379,14 @@ void PipelineFactory::destroy(Pipeline* pipeline)
     // referenziert das Set-Layout. Also von aussen nach innen zerstoeren.
     if (pipeline->mPipeline != VK_NULL_HANDLE)
     {
-        vkDestroyPipeline(mDevice, pipeline->mPipeline, nullptr);
+        vkDestroyPipeline(mEngine->device(), pipeline->mPipeline, nullptr);
         pipeline->mPipeline = VK_NULL_HANDLE;
     }
 
     if (pipeline->mLayout != VK_NULL_HANDLE)
     {
-        vkDestroyPipelineLayout(mDevice, pipeline->mLayout, nullptr);
+        vkDestroyPipelineLayout(mEngine->device(), pipeline->mLayout, nullptr);
         pipeline->mLayout = VK_NULL_HANDLE;
-    }
-
-    if (pipeline->mDescriptorSetLayout != VK_NULL_HANDLE)
-    {
-        vkDestroyDescriptorSetLayout(mDevice, pipeline->mDescriptorSetLayout, nullptr);
-        pipeline->mDescriptorSetLayout = VK_NULL_HANDLE;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -485,7 +447,7 @@ bool PipelineFactory::createShaderModule
 
     // Das Modul ist nur ein Container fuer den SPIR-V-Code. Ob der Code
     // gueltig ist, prueft der Treiber erst beim Erzeugen der Pipeline.
-    const VkResult result = vkCreateShaderModule(mDevice, &shaderInfo, nullptr, out);
+    const VkResult result = vkCreateShaderModule(mEngine->device(), &shaderInfo, nullptr, out);
 
     if (result != VK_SUCCESS)
     {

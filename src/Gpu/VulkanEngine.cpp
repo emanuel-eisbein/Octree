@@ -40,7 +40,7 @@ VulkanEngine::VulkanEngine
         return;
     }
 
-    mPipelineFactory = std::make_unique<Pipeline::PipelineFactory>(mDevice);
+    mPipelineFactory = std::make_unique<Pipeline::PipelineFactory>(this);
     if (!mPipelineFactory->isValid()) 
     {
         fprintf(stderr, "Could not create a valid PipelineFactory!\n");

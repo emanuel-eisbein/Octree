@@ -9,6 +9,11 @@
 #include <memory>
 #include <string>
 
+namespace Gpu 
+{
+    class VulkanEngine;
+}
+
 namespace Gpu::Pipeline {
 
 // Baut Grafik-Pipelines (Pipeline-Layout, Shader-Module, optional das
@@ -26,6 +31,7 @@ class PipelineFactory
     private:
     
         using VertexFormat = Rendering::VertexFormat;
+        using VulkanEngine = ::Gpu::VulkanEngine;
 
     public:
 
@@ -33,7 +39,7 @@ class PipelineFactory
         using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
-        PipelineFactory(VkDevice device) noexcept;
+        PipelineFactory(VulkanEngine* engine) noexcept;
         ~PipelineFactory();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -115,8 +121,8 @@ class PipelineFactory
         );
         //--------------------------------------------------------------------------------------------------------------
 
-        VkDevice mDevice{VK_NULL_HANDLE};
-        bool     mIsValid{false};
+        bool            mIsValid{false};
+        VulkanEngine*   mEngine{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
