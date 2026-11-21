@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Gpu/Rendering/PushConstants.h"
-#include <glm/glm.hpp>
+#include <Math/Math.h>
 
 namespace Gui::Controler {
 
@@ -27,10 +27,10 @@ class TransformController
         void zoom(float dz);
         //--------------------------------------------------------------------------------------------------------------
 
-        const glm::mat4& viewMatrix() const;
-        const glm::mat4& projectionMatrix() const;
-        const glm::mat4& rotMatrix() const;
-        const glm::mat4& pvmMatrix() const;
+        const Math::mat4& viewMatrix() const;
+        const Math::mat4& projectionMatrix() const;
+        const Math::mat4& rotMatrix() const;
+        const Math::mat4& pvmMatrix() const;
         //const PushConstants* pushConstants() const {return &mPushConstants;}
         //--------------------------------------------------------------------------------------------------------------
 
@@ -41,17 +41,17 @@ class TransformController
         //--------------------------------------------------------------------------------------------------------------
 
         float     mZoom;
-        glm::vec3 mPosition;
-        glm::vec3 mDirection;
-        glm::vec3 mUp;
+        Math::vec3 mPosition;
+        Math::vec3 mDirection;
+        Math::vec3 mUp;
         //--------------------------------------------------------------------------------------------------------------
 
-        glm::mat4 mView;
-        glm::mat4 mProjection;
+        Math::mat4 mView;
+        Math::mat4 mProjection;
 
         //PushConstants mPushConstants;
-        glm::mat4 mRotate;
-        glm::mat4 mTransform;
+        Math::mat4 mRotate;
+        Math::mat4 mTransform;
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

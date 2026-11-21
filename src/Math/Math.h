@@ -20,14 +20,14 @@ mat4 identity();
 /// @brief Builds a translation matrix that translates by the supplied vector
 /// @param dPos the translation vector
 /// @return the translation matrix
-mat4 translation(glm::vec3 dPos);
+mat4 translation(const vec3& dPos);
 //------------------------------------------------------------------------------------------------------------------
 
 /// @brief Builds a rotation matrix that rotates about the supplied axis by an
 /// @param theta (given in radians).
 /// @param axis The axis should be normalized.
 /// @return the rotation matrix
-mat4 rotation(glm::vec3 axis, float theta);
+mat4 rotation(const vec3& axis, float theta);
 //------------------------------------------------------------------------------------------------------------------
 
 /// @brief Builds a scale matrix that uniformly scales all axes by the supplied factor

@@ -28,7 +28,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/GpuView.cpp"
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
     "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
-    "${SOURCE_DIR}/mtlm.cpp"
+    "${SOURCE_DIR}/Math/Math.cpp"
     "${SOURCE_DIR}/main.cpp"
 )
 
@@ -51,7 +51,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gui/GpuView.h"
     "${SOURCE_DIR}/Gui/MainWindow.h"
     "${SOURCE_DIR}/Gui/VulkanWindow.h"
-    "${SOURCE_DIR}/mtlm.h"
+    "${SOURCE_DIR}/Math/Math.h"
 )
 
 # libraies

@@ -1,8 +1,6 @@
 #include "Math.h"
 
-#include <glm/glm.hpp>
-
-using namespace Math;
+namespace Math { //-----------------------------------------------------------------------------------------------------
 
 mat4 identity() {
     vec4 col0 = {1.0f, 0.0f, 0.0f, 0.0f};
@@ -13,7 +11,7 @@ mat4 identity() {
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-mat4 translation(vec3 dPos) {
+mat4 translation(const vec3& dPos) {
     vec4 col0 = {1.0f, 0.0f, 0.0f, 0.0f};
     vec4 col1 = {0.0f, 1.0f, 0.0f, 0.0f};
     vec4 col2 = {0.0f, 0.0f, 1.0f, 0.0f};
@@ -22,7 +20,7 @@ mat4 translation(vec3 dPos) {
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-mat4 rotation(vec3 axis, float theta) 
+mat4 rotation(const vec3& axis, float theta) 
 {
     float c = cosf(theta);
     float s = sinf(theta);
@@ -67,7 +65,7 @@ mat4 scale(float factor)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-mat4 perspective_projection(float fovy, float aspect, float near, float far) {
+mat4 perspectiveProjection(float fovy, float aspect, float near, float far) {
 
     float yScale = 1.0 / tanf(fovy * 0.5);
     float xScale = yScale / aspect;
@@ -83,7 +81,7 @@ mat4 perspective_projection(float fovy, float aspect, float near, float far) {
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-mat4 camera_view(vec3 right, vec3 up, vec3 forwards, vec3 pos) {
+mat4 cameraView(const vec3& right, const vec3& up, const vec3& forwards, const vec3& pos) {
 
 
     vec4 col0 = {right[0], up[0], -forwards[0], 0.0f};
@@ -94,6 +92,8 @@ mat4 camera_view(vec3 right, vec3 up, vec3 forwards, vec3 pos) {
     return mat4(col0, col1, col2, col3);
 }
 //----------------------------------------------------------------------------------------------------------------------
+
+} // namespace Math ----------------------------------------------------------------------------------------------------
 
 
 

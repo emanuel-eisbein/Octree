@@ -1,25 +1,25 @@
 #include "TransformController.h"
-#include "mtlm.h"
+#include "Math/Math.h"
 
 using namespace Gui::Controler;
-using namespace glm;
+using namespace ::Math;
 
 TransformController::TransformController()
     : mZoom{3.0f},
       mPosition{0.0f, 0.0f, mZoom},
       mDirection{0.0f, 0.0f, -1.0f},
       mUp{0.0f, 1.0f, 0.0f},
-      mView(mtlm::identity()),
-      mProjection(mtlm::identity()),
-      mTransform(mtlm::identity()),
-      mRotate(mtlm::identity())
+      mView(::Math::identity()),
+      mProjection(::Math::identity()),
+      mTransform(identity()),
+      mRotate(identity())
 {
     updateView();
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void TransformController::setPosition(glm::vec3 position)
+void TransformController::setPosition(vec3 position)
 {
     mPosition = position;
     updateView();
@@ -27,17 +27,17 @@ void TransformController::setPosition(glm::vec3 position)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void TransformController::setDirection(glm::vec3 direction)
+void TransformController::setDirection(vec3 direction)
 {
-    mDirection = glm::normalize(direction);
+    mDirection = normalize(direction);
     updateView();
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void TransformController::setUp(glm::vec3 up)
+void TransformController::setUp(Math::vec3 up)
 {
-    mUp = glm::normalize(up);
+    mUp = Math::normalize(up);
     updateView();
     update();
 }
@@ -45,7 +45,7 @@ void TransformController::setUp(glm::vec3 up)
 
 void TransformController::setPerspective(float fovy, float aspect, float near, float far, bool isVulkan)
 {
-    mProjection = mtlm::perspective_projection(fovy, aspect, near, far);
+    mProjection = perspectiveProjection(fovy, aspect, near, far);
 
     // Vulkan zaehlt im NDC nach unten, OpenGL/Metal nach oben. Ohne diese
     // Spiegelung steht das Bild auf dem Kopf. Sie gehoert hierher und nicht in
@@ -58,10 +58,10 @@ void TransformController::setPerspective(float fovy, float aspect, float near, f
 
 void TransformController::updateView()
 {
-    auto right = glm::normalize(glm::cross(mDirection, mUp));
-    auto up = glm::cross(right, mDirection);
+    auto right = Math::normalize(Math::cross(mDirection, mUp));
+    auto up = Math::cross(right, mDirection);
 
-    mView = mtlm::camera_view(right, up, mDirection, mPosition);
+    mView = cameraView(right, up, mDirection, mPosition);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -98,21 +98,21 @@ const glm::mat4& TransformController::rotMatrix() const
 
 void TransformController::rotX(float dPhi)
 {
-    mRotate = mtlm::rotation(glm::vec3{1, 0, 0}, dPhi) * mRotate;
+    mRotate = rotation(vec3{1, 0, 0}, dPhi) * mRotate;
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void TransformController::rotY(float dPhi)
 {
-    mRotate = mtlm::rotation(glm::vec3{0, 1, 0}, dPhi) * mRotate;
+    mRotate = rotation(vec3{0, 1, 0}, dPhi) * mRotate;
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void TransformController::rotZ(float dPhi)
 {
-    mRotate = mtlm::rotation(glm::vec3{0, 0, 1}, dPhi) * mRotate;
+    mRotate = rotation(vec3{0, 0, 1}, dPhi) * mRotate;
     update();
 }
 //----------------------------------------------------------------------------------------------------------------------

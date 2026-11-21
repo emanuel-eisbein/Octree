@@ -22,7 +22,6 @@ struct Scene
     Objects     objects{};
     Math::mat4  view{Math::identity()};
     Math::mat4  perspektive{Math::identity()};
-
 };
 
 } // namespace Graphics ------------------------------------------------------------------------------------------------
