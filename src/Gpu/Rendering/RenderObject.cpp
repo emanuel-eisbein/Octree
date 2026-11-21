@@ -9,6 +9,7 @@
 #include "Gpu/Meshes/CubeMesh.h"
 #include "Gpu/Meshes/QuadMesh.h"
 #include "Gpu/Rendering/Texture.h"
+#include "Math/Math.h"
 #include <cassert>
 
 // stb_image ist ein reiner C-Header (public domain) und wird hier genau einmal
@@ -69,12 +70,6 @@ RenderObject::~RenderObject()
     // Layout, dann das Mesh. Alles muss das Device ueberleben.
     mTexture.reset(nullptr);
 
-    if (mTextureSetLayout != VK_NULL_HANDLE)
-    {
-        vkDestroyDescriptorSetLayout(mEngine->device(), mTextureSetLayout, nullptr);
-    }
-    mTextureSetLayout = VK_NULL_HANDLE;
-
     mPipeline.reset(nullptr);
 
     mMesh.reset(nullptr);
@@ -85,7 +80,6 @@ RenderObject::~RenderObject()
 
 void RenderObject::createMesh(Mesh::MeshTyp meshType, VertexFormat vertexType)
 {
-
     switch (meshType) 
     {
         case Meshes::Mesh::MeshTyp::QuadMesh:
@@ -127,7 +121,8 @@ void RenderObject::createPipeline(VertexFormat vertexType)
         mEngine->renderShaderDir(),
         mEngine->renderPass(),
         mEngine->sampleCountFlagBits(),
-        vertexType
+        vertexType,
+        sizeof(Math::mat4)
     );
 
     if (!mPipeline)
@@ -182,8 +177,6 @@ void RenderObject::createTexture(const char* path)
         throw std::runtime_error(std::string("The texture has an invalid size: ") + path);
     }
 
-    createTextureDescriptorSetLayout();
-
     mTexture = std::make_unique<Texture>(mEngine);
 
     if (!mTexture->create
@@ -191,59 +184,11 @@ void RenderObject::createTexture(const char* path)
         pixels.get(),
         uint32_t(width),
         uint32_t(height),
-        mTextureSetLayout
+        mEngine->textureSetLayout()
     ))
     {
         mTexture.reset(nullptr);
         throw std::runtime_error(std::string("Could not create the texture: ") + path);
-    }
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void RenderObject::createTextureDescriptorSetLayout()
-{
-    if (mTextureSetLayout != VK_NULL_HANDLE)
-    {
-        return;
-    }
-
-    if (mEngine == nullptr || !mEngine->isValid())
-    {
-        throw std::runtime_error("RenderObject: cannot create a descriptor set layout without a valid engine");
-    }
-
-    // Identisch zum Layout, das PipelineFactory fuer texturierte Pipelines
-    // anlegt: ein Combined-Image-Sampler in Set 0, Binding 0. Zwei identisch
-    // definierte Layouts sind in Vulkan kompatibel, der Descriptor-Set kann
-    // also spaeter an die Pipeline gebunden werden.
-    VkDescriptorSetLayoutBinding binding = {};
-    binding.binding         = 0;
-    binding.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    binding.descriptorCount = 1;
-    binding.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
-
-    VkDescriptorSetLayoutCreateInfo layoutInfo = {};
-    layoutInfo.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 1;
-    layoutInfo.pBindings    = &binding;
-
-    const VkResult result = vkCreateDescriptorSetLayout
-    (
-        mEngine->device(),
-        &layoutInfo,
-        nullptr,
-        &mTextureSetLayout
-    );
-
-    if (result != VK_SUCCESS)
-    {
-        mTextureSetLayout = VK_NULL_HANDLE;
-
-        throw std::runtime_error
-        (
-            "Could not create the texture descriptor set layout (VkResult "
-            + std::to_string(int(result)) + ")"
-        );
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

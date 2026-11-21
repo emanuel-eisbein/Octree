@@ -92,19 +92,7 @@ void transitionImageLayout
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-Texture::Texture
-(
-//    VkDevice device,
-//    VkPhysicalDevice physicalDevice,
-//    VkCommandPool commandPool,
-//    VkQueue queue
-    VulkanEngine* engine
-) noexcept
-//: mDevice(device)
-//, mPhysicalDevice(physicalDevice)
-//, mCommandPool(commandPool)
-//, mQueue(queue)
-: mEngine(engine)
+Texture::Texture(VulkanEngine* engine) noexcept: mEngine(engine)
 {
     mIsValid = (mEngine != nullptr && mEngine->isValid());
 }

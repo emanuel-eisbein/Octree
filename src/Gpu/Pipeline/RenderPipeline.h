@@ -36,7 +36,6 @@ class RenderPipeline
 
         VkPipeline            pipeline()            const {return mPipeline;}
         VkPipelineLayout      layout()              const {return mLayout;}
-        //VkDescriptorSetLayout descriptorSetLayout() const {return mDescriptorSetLayout;}
         Type                  type()                const {return mType;}
         //--------------------------------------------------------------------------------------------------------------
 
@@ -44,7 +43,6 @@ class RenderPipeline
 
         VkPipeline            mPipeline{VK_NULL_HANDLE};
         VkPipelineLayout      mLayout{VK_NULL_HANDLE};
-        //VkDescriptorSetLayout mDescriptorSetLayout{VK_NULL_HANDLE};
         PipelineFactory*      mFactory{nullptr};
         Type                  mType{Type::NoVertex};
         //--------------------------------------------------------------------------------------------------------------

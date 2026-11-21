@@ -53,7 +53,8 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
     const std::string& shaderDir,
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
-    VertexFormat format
+    VertexFormat format,
+    uint32_t sizePushConstants
 ){
     if (!isValid())
     {
@@ -72,6 +73,8 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 
     VkVertexInputAttributeDescription attributes[4] = {};
     VertexInput vertexInput;
+
+    vertexInput.sizePushConstants = sizePushConstants;
 
     // Je Format passende Shader und Attribut-Beschreibung waehlen. Die
     // Offsets kommen aus den Vertex-Strukturen in Vertices.h, damit Layout
@@ -139,7 +142,6 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.attributeCount = 4;
             vertexInput.format         = VertexFormat::RenderPNTCVertex;
             vertexInput.withTexture    = true;
-            vertexInput.withPushConstants = true;
 
             return create
             (
@@ -288,10 +290,9 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     VkPushConstantRange pushRange = {};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pushRange.offset     = 0;
-    //pushRange.size       = sizeof(::PushConstants);
-    pushRange.size       = 64;
+    pushRange.size       = vertexInput.sizePushConstants;
 
-    if (vertexInput.withPushConstants)
+    if (pushRange.size > 0)
     {
         layoutInfo.pushConstantRangeCount = 1;
         layoutInfo.pPushConstantRanges    = &pushRange;

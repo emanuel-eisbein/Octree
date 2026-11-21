@@ -21,10 +21,6 @@ class Texture;
 class RenderObject
 {
     private:
-    
-        //using VertexFormat = Verte::VertexFormat;
-
-    public:
 
         using Mesh        = Meshes::Mesh;
         using Pipeline    = Pipeline::RenderPipeline;
@@ -33,6 +29,8 @@ class RenderObject
         using TexturePtr  = std::unique_ptr<Texture>;
         using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
+
+    public:
 
         RenderObject(VulkanEngine* engine, Mesh::MeshTyp meshType, VertexFormat vertexType, const char* texturePath = nullptr);
         //--------------------------------------------------------------------------------------------------------------
@@ -46,7 +44,6 @@ class RenderObject
         ~RenderObject();
         //--------------------------------------------------------------------------------------------------------------
 
-        //const VulkanEngine* mEngine{nullptr};
         bool            isValid()    const {return mIsValid;}
         const Mesh*     mesh()       const {return mMesh.get();}
         bool            hasTexture() const {return mHasTexture;}
@@ -69,11 +66,6 @@ class RenderObject
         void createTexture(const char* path);
         //--------------------------------------------------------------------------------------------------------------
 
-        // Legt das Set-Layout fuer den Combined-Image-Sampler an. Es passt zum
-        // Layout, das PipelineFactory fuer texturierte Pipelines erzeugt.
-        void createTextureDescriptorSetLayout();
-        //--------------------------------------------------------------------------------------------------------------
-
         bool mIsValid{false};
         //--------------------------------------------------------------------------------------------------------------
 
@@ -87,7 +79,6 @@ class RenderObject
         glm::mat4          mObjectMatrix{1.0f};
         //--------------------------------------------------------------------------------------------------------------
         
-        VkDescriptorSetLayout mTextureSetLayout{VK_NULL_HANDLE};
         PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
