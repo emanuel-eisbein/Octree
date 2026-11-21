@@ -8,6 +8,16 @@ using namespace Gui;
 
 VulkanWindow::VulkanWindow()
 {
+    // ~60 Hz: fluessig genug beim Ziehen, aber nie mehrere Frames ohne Pause
+    // hintereinander. Die Maus-Events selbst loesen kein requestUpdate() aus,
+    // sie aktualisieren nur die Matrizen im Renderer.
+    mRenderTimer.setInterval(16);
+    mRenderTimer.setTimerType(Qt::PreciseTimer);
+
+    connect(&mRenderTimer, &QTimer::timeout, this, [this]
+    {
+        requestUpdate();
+    });
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -44,6 +54,9 @@ void VulkanWindow::mousePressEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton)
     {
         mLastMousePosition = event->position();
+
+        // Ab jetzt bis zum Loslassen regelmaessig neu zeichnen.
+        mRenderTimer.start();
     }
 
     QVulkanWindow::mousePressEvent(event);
@@ -52,6 +65,15 @@ void VulkanWindow::mousePressEvent(QMouseEvent* event)
 
 void VulkanWindow::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton)
+    {
+        mRenderTimer.stop();
+
+        // Den letzten Stand noch zeichnen: das letzte Maus-Event kann den
+        // Timer-Tick knapp verpasst haben.
+        requestUpdate();
+    }
+
     QVulkanWindow::mouseReleaseEvent(event);
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -68,12 +90,8 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 
         if (mRenderer != nullptr) 
         {
-            // Setzt die Matrizen und merkt sich, dass neu gezeichnet werden
-            // muss. Den requestUpdate() macht der Renderer selbst am Ende von
-            // startNextFrame(), also erst nach frameReady(). Waehrend eines
-            // laufenden Frames darf kein neuer angefordert werden, sonst
-            // beschwert sich die Vulkan-Validierung ueber die Bild-Semaphore
-            // (VUID-vkAcquireNextImageKHR-semaphore-01779).
+            // Setzt nur die Matrizen; den Redraw macht der Render-Timer, der
+            // beim Druecken der linken Maustaste gestartet wurde.
             mRenderer->mouseDragged(delta.x(), delta.y(), controlPressed);
         }
     }

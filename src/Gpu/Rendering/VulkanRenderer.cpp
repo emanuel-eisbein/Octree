@@ -183,22 +183,9 @@ void VulkanRenderer::startNextFrame()
         );
     }
 
-    // TEMPORAER: Dauerrotation ueber denselben Redraw-Pfad wie der Drag.
-    mTransformController.rotY(0.05f);
-    mNeedsRedraw = true;
-
     mDeviceFunctions->vkCmdEndRenderPass(commandBuffer);
 
     mWindow->frameReady();
-
-    // Erst nach frameReady() ist der Frame abgeschlossen und Qt bereit fuer
-    // den naechsten. Waehrend des Drags kommen laufend Maus-Events; der
-    // Flag fasst sie zu genau einer Update-Anforderung pro Frame zusammen.
-    if (mNeedsRedraw)
-    {
-        mNeedsRedraw = false;
-        mWindow->requestUpdate();
-    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -293,9 +280,8 @@ void VulkanRenderer::mouseDragged(float dx, float dy, bool controlPressed)
         mTransformController.rotX(dy * 0.02f / M_PI);
     }
 
-    // Die Matrizen sind jetzt aktuell, aber noch nicht gezeichnet. Den
-    // Redraw stoesst startNextFrame() nach frameReady() an.
-    mNeedsRedraw = true;
+    // Den Redraw stoesst das Fenster ueber seinen Render-Timer an; hier werden
+    // nur die Matrizen aktualisiert.
 
     //qDebug() << mTransformController.pushConstants()->pvm[0][0];
 }

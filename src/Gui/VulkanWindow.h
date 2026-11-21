@@ -2,6 +2,7 @@
 
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include <QVulkanWindow>
+#include <QTimer>
 
 namespace Gpu::Rendering 
 {
@@ -41,6 +42,15 @@ class VulkanWindow : public QVulkanWindow
         QPointF mLastMousePosition;
         Renderer* mRenderer{nullptr};
         //--------------------------------------------------------------------------------------------------------------
+
+        // QVulkanWindow zeichnet nur auf Anfrage. Waehrend des Ziehens soll
+        // das Bild der Maus folgen, also wird mit fester Rate neu gezeichnet.
+        // Der Timer entkoppelt die hohe Maus-Event-Rate von der Bildrate:
+        // Ein requestUpdate() pro Maus-Event wuerde viele Frames ohne Pause
+        // hintereinander starten, bevor die GPU den Frame-Slot freigegeben hat
+        // (Validierungswarnung VUID-vkAcquireNextImageKHR-semaphore-01779).
+        QTimer mRenderTimer;
+        //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------
 

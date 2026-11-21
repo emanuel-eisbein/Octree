@@ -112,11 +112,6 @@ class VulkanRenderer : public QVulkanWindowRenderer
 
         TransformController  mTransformController{};
         RenderObjectPtr      mRenderObject{nullptr};
-        //--------------------------------------------------------------------------------------------------------------
-
-        // Gesetzt von mouseDragged(), ausgewertet am Ende von startNextFrame():
-        // dann ist der Frame abgeschlossen und requestUpdate() erlaubt.
-        bool mNeedsRedraw{false};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------
