@@ -24,9 +24,11 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.cpp"
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
     "${SOURCE_DIR}/Gpu/VulkanEngine.cpp"
+    "${SOURCE_DIR}/Gui/Controler/TransformController.cpp"
     "${SOURCE_DIR}/Gui/GpuView.cpp"
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
     "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
+    "${SOURCE_DIR}/mtlm.cpp"
     "${SOURCE_DIR}/main.cpp"
 )
 
@@ -41,13 +43,15 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Rendering/Texture.h"
     "${SOURCE_DIR}/Gpu/Rendering/Vertices.h"
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.h"
+    "${SOURCE_DIR}/Gpu/Rendering/PushConstants.h"
     "${SOURCE_DIR}/Gpu/VulkanEngine.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"
     "${SOURCE_DIR}/Gpu/BufferFactory.h"
+    "${SOURCE_DIR}/Gui/Controler/TransformController.h"
     "${SOURCE_DIR}/Gui/GpuView.h"
     "${SOURCE_DIR}/Gui/MainWindow.h"
     "${SOURCE_DIR}/Gui/VulkanWindow.h"
-    "${SOURCE_DIR}/Gui/PushConstants.h"
+    "${SOURCE_DIR}/mtlm.h"
 )
 
 # libraies

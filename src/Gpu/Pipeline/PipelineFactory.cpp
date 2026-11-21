@@ -1,5 +1,5 @@
 #include "PipelineFactory.h"
-#include "Gui/PushConstants.h"
+#include "Gpu/Rendering/PushConstants.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -9,7 +9,8 @@
 using namespace Gpu::Pipeline;
 
 namespace {
-        
+
+using PushConstants = Gpu::Rendering::PushConstants;       
 using VertexFormat = Gpu::Rendering::VertexFormat;
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -319,7 +320,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
     VkPushConstantRange pushRange = {};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pushRange.offset     = 0;
-    pushRange.size       = sizeof(Gui::PushConstants);
+    pushRange.size       = sizeof(::PushConstants);
 
     if (vertexInput.withPushConstants)
     {

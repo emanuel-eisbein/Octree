@@ -2,7 +2,7 @@
 
 #include <glm/glm.hpp>
 
-namespace Gui {
+namespace Gpu::Rendering {
 
 // Daten, die pro Draw als Push-Constants an den Vertex-Shader gehen.
 //
@@ -15,8 +15,8 @@ namespace Gui {
 // renderPNTC.vert passen (std140: mat4 = 64 Byte, keine Luecken).
 struct PushConstants
 {
-    glm::mat4 model;           // Offset  0: Objektmatrix (Modell -> Welt)
-    glm::mat4 viewProjection;  // Offset 64: Projektion * View (Welt -> Clip)
+    glm::mat4 pvm;  // Offset  0: pvm matrix
+    glm::mat4 rot;  // Offset 64: rotation matrix
 };
 //----------------------------------------------------------------------------------------------------------------------
 

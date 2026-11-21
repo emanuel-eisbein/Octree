@@ -4,8 +4,8 @@
 // zu Gpu::PushConstants in PushConstants.h passen.
 layout(push_constant) uniform PushConstants
 {
-    mat4 model;           // Objektmatrix: Modell -> Welt
-    mat4 viewProjection;  // Projektion * View: Welt -> Clip
+    mat4 pvm;  // Projektion * View * Modell
+    mat4 rot;  // Rotation
 } pc;
 
 layout(location = 0) in vec3 aPosition;
@@ -29,11 +29,13 @@ void main()
     // Erst die Objektmatrix (Modell -> Welt), dann View und Projektion in
     // einem Schritt (Welt -> Clip). Die Matrizen kommen pro Draw als
     // Push-Constants, nicht als Uniform-Buffer.
-    gl_Position = pc.viewProjection * pc.model * vec4(aPosition, 1.0);
+    gl_Position = pc.pvm * vec4(aPosition, 1.0);
+
+    //gl_Position = vec4(aPosition, 1.0);
 
     // Normale nur drehen/skalieren, nicht verschieben: mat3 nimmt die obere
     // linke 3x3-Matrix, die Translation bleibt damit aussen vor.
-    vNormal     = mat3(pc.model) * aNormal;
+    vNormal     = mat3(pc.rot) * aNormal;
     vTexture    = aTexture;
     vColor      = srgbToLinear(aColor);
 }

@@ -1,6 +1,12 @@
 #pragma once
 
+#include "Gpu/Rendering/VulkanRenderer.h"
 #include <QVulkanWindow>
+
+namespace Gpu::Rendering 
+{
+    class VulkanRendere;
+}
 
 namespace Gui {
 
@@ -9,9 +15,12 @@ namespace Gui {
 // Groessenaenderung erledigt QVulkanWindow selbst.
 class VulkanWindow : public QVulkanWindow
 {
+    using Renderer = Gpu::Rendering::VulkanRenderer;
+    
     public:
 
         VulkanWindow();
+        ~VulkanWindow();
         //-------------------------------------------------------------------------------------------------------------- 
 
     protected:
@@ -21,6 +30,17 @@ class VulkanWindow : public QVulkanWindow
 
         void resizeEvent(QResizeEvent* event) override;
         //-------------------------------------------------------------------------------------------------------------- 
+
+        void mousePressEvent(QMouseEvent* event) override;
+        void mouseReleaseEvent(QMouseEvent* event) override;
+        void mouseMoveEvent(QMouseEvent* event) override;
+        //--------------------------------------------------------------------------------------------------------------
+
+    private:
+
+        QPointF mLastMousePosition;
+        Renderer* mRenderer{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
 

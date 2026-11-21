@@ -1,7 +1,7 @@
 #include "VulkanRenderer.h"
 
 #include "Gpu/Meshes/Mesh.h"
-#include "Gui/PushConstants.h"
+//#include "Gpu/Rendering/PushConstants.h"
 #include "Gpu/Rendering/Texture.h"
 #include "Gpu/VulkanEngine.h"
 #include "Gpu/Rendering/RenderObject.h"
@@ -9,7 +9,9 @@
 #include <QCoreApplication>
 #include <QVulkanDeviceFunctions>
 
+#include <cstdio>
 #include <glm/gtc/matrix_transform.hpp>
+#include <qlogging.h>
 
 namespace {
 
@@ -65,9 +67,6 @@ void VulkanRenderer::startNextFrame()
     // Größe der Renderfläche entsprechend der Swapchain festlegen.
     beginInfo.renderArea.extent = { uint32_t(size.width()), uint32_t(size.height()) };
 
-    // Der Default-Renderpass hat MSAA: Farbe + Resolve + Tiefe = 3 Anhänge,
-    // ohne MSAA nur Farbe + Tiefe = 2.
-
     // Anzahl der übergebenen Clear-Werte.
     // Achtung: Die Anzahl muss zur Anzahl der Attachments passen,
     // für die im Renderpass VK_ATTACHMENT_LOAD_OP_CLEAR verwendet wird.
@@ -84,7 +83,6 @@ void VulkanRenderer::startNextFrame()
     // Eine texturierte Pipeline ohne gebundene Textur wuerde die Validierung
     // anschlagen lassen. In dem Fall bleibt es beim Clear.
     const bool textured   = mRenderObject->hasTexture();//mPipeline && (unsigned(mPipeline->type()) & unsigned(VertexFormat::TextureBit));
-    //const bool hasTexture = !textured || (mTexture && mTexture->descriptorSet() != VK_NULL_HANDLE);
 
     const auto pipeline = mRenderObject->pipeline();
 
@@ -113,16 +111,17 @@ void VulkanRenderer::startNextFrame()
         const float aspect = (size.height() > 0)
                            ? float(size.width()) / float(size.height())
                            : 1.0f;
+        mTransformController.setPerspective(glm::radians(60.0f), aspect, 0.1, 100.f);
 
-        glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(60.0f), aspect, 0.1f, 100.0f);
-        projection[1][1] *= -1.0f;
+        //glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(60.0f), aspect, 0.1f, 100.0f);
+        //projection[1][1] *= -1.0f;
 
         // Objekt- und View-Matrix gehen als Push-Constants an den Shader.
         // Die Objektmatrix gehoert in RenderObject; der Renderer haelt sein
         // Mesh noch selbst und benutzt deshalb die Einheitsmatrix.
-        Gui::PushConstants pushConstants{};
-        pushConstants.model          = glm::mat4(1.0f);
-        pushConstants.viewProjection = projection * mViewMatrix;
+        //PushConstants pushConstants{};
+        //pushConstants.pvm = mTransformController.pvmMatrix();
+        //pushConstants.rot = mTransformController.rotMatrix();
 
         mDeviceFunctions->vkCmdPushConstants
         (
@@ -130,8 +129,8 @@ void VulkanRenderer::startNextFrame()
             pipeline->layout(),
             VK_SHADER_STAGE_VERTEX_BIT,
             0,
-            sizeof(pushConstants),
-            &pushConstants
+            sizeof(PushConstants),
+            mTransformController.pushConstants()
         );
 
         // Bei der texturierten Variante gehoert der Sampler zu Set 0,
@@ -184,9 +183,22 @@ void VulkanRenderer::startNextFrame()
         );
     }
 
+    // TEMPORAER: Dauerrotation ueber denselben Redraw-Pfad wie der Drag.
+    mTransformController.rotY(0.05f);
+    mNeedsRedraw = true;
+
     mDeviceFunctions->vkCmdEndRenderPass(commandBuffer);
 
     mWindow->frameReady();
+
+    // Erst nach frameReady() ist der Frame abgeschlossen und Qt bereit fuer
+    // den naechsten. Waehrend des Drags kommen laufend Maus-Events; der
+    // Flag fasst sie zu genau einer Update-Anforderung pro Frame zusammen.
+    if (mNeedsRedraw)
+    {
+        mNeedsRedraw = false;
+        mWindow->requestUpdate();
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -264,5 +276,27 @@ void VulkanRenderer::releaseResources()
 
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanRenderer::mouseDragged(float dx, float dy, bool controlPressed)
+{
+   
+    if (controlPressed)
+    {
+        mTransformController.rotZ(dx * 0.05f / M_PI);
+        mTransformController.zoom(-dy * 0.02f);
+    }
+    else
+    {
+        mTransformController.rotY(dx * 0.02f / M_PI);
+        mTransformController.rotX(dy * 0.02f / M_PI);
+    }
+
+    // Die Matrizen sind jetzt aktuell, aber noch nicht gezeichnet. Den
+    // Redraw stoesst startNextFrame() nach frameReady() an.
+    mNeedsRedraw = true;
+
+    //qDebug() << mTransformController.pushConstants()->pvm[0][0];
 }
 //----------------------------------------------------------------------------------------------------------------------
