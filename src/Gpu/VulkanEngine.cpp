@@ -60,6 +60,15 @@ VulkanEngine::VulkanEngine
         reset();
         return;
     }
+
+    if (!createTextureSetLayout())
+    {
+        fprintf(stderr, "Could not create a valid VkDescriptorSetLayout!\n");
+        mBufferFactory.reset(nullptr);
+        mPipelineFactory.reset(nullptr);
+        reset();
+        return;
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -73,6 +82,17 @@ VulkanEngine::~VulkanEngine()
     if(mPipelineFactory != nullptr)
     {
         mPipelineFactory.reset(nullptr);
+    }
+
+    if (mTextureSetLayout != VK_NULL_HANDLE)
+    {
+        vkDestroyDescriptorSetLayout(
+        mDevice,
+        mTextureSetLayout,
+        nullptr
+        );
+
+        mTextureSetLayout = VK_NULL_HANDLE;
     }
 
     reset();
@@ -99,5 +119,29 @@ void VulkanEngine::reset()
     mPhysicalDevice = VK_NULL_HANDLE;
     mDevice         = VK_NULL_HANDLE;
     mIsvalid        = false;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool VulkanEngine::createTextureSetLayout() noexcept
+{
+    VkDescriptorSetLayoutBinding binding{};
+    binding.binding = 0;
+    binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    binding.descriptorCount = 1;
+    binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    info.bindingCount = 1;
+    info.pBindings = &binding;
+
+    VkResult result = vkCreateDescriptorSetLayout(
+        mDevice,
+        &info,
+        nullptr,
+        &mTextureSetLayout
+    );
+
+    return result == VK_SUCCESS;
 }
 //----------------------------------------------------------------------------------------------------------------------

@@ -63,8 +63,8 @@ class VulkanEngine
         bool isValid() const {return mIsvalid;}
         //--------------------------------------------------------------------------------------------------------------
 
-        BufferFactory*   bufferFactory()   const {return mBufferFactory.get();}
-        PipelineFactory* pipelineFactory() const {return mPipelineFactory.get();}
+        BufferFactory*   bufferFactory()   const noexcept {return mBufferFactory.get();}
+        PipelineFactory* pipelineFactory() const noexcept {return mPipelineFactory.get();}
         //--------------------------------------------------------------------------------------------------------------
 
         RenderObjectPtr createRenderObject
@@ -75,20 +75,22 @@ class VulkanEngine
         );
         //--------------------------------------------------------------------------------------------------------------
 
-        VkDevice         device()         const {return mDevice;}
-        VkPhysicalDevice physicalDevice() const {return mPhysicalDevice;}
-        VkCommandPool    commandPool()    const {return mCommandPool;}
-        VkQueue          queue()          const {return mQueue;}
+        VkDevice         device()         const noexcept {return mDevice;}
+        VkPhysicalDevice physicalDevice() const noexcept {return mPhysicalDevice;}
+        VkCommandPool    commandPool()    const noexcept {return mCommandPool;}
+        VkQueue          queue()          const noexcept {return mQueue;}
         //--------------------------------------------------------------------------------------------------------------
 
-        VkRenderPass          renderPass() const    {return mRenderPass;}
-        VkSampleCountFlagBits sampleCountFlagBits() {return mSampleCountFlagBits;}
-        const std::string&    renderShaderDir()     {return mRenderShaderDir;}
+        VkRenderPass          renderPass()          const noexcept  {return mRenderPass;}
+        VkSampleCountFlagBits sampleCountFlagBits() const noexcept  {return mSampleCountFlagBits;}
+        const std::string&    renderShaderDir()     const noexcept  {return mRenderShaderDir;}
+        VkDescriptorSetLayout textureSetLayout()    const noexcept  {return mTextureSetLayout;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
         void reset();
+        bool createTextureSetLayout() noexcept;
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         mDevice{VK_NULL_HANDLE}; 
@@ -100,6 +102,7 @@ class VulkanEngine
         VkRenderPass          mRenderPass{VK_NULL_HANDLE};
         VkSampleCountFlagBits mSampleCountFlagBits{};
         std::string           mRenderShaderDir{};
+        VkDescriptorSetLayout mTextureSetLayout{VK_NULL_HANDLE};
         //--------------------------------------------------------------------------------------------------------------
         
         bool             mIsvalid{false};
