@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Gpu/Pipeline/RenderPipeline.h"
+#include "Gpu/Pipeline/ComputePipeline.h"
 #include "Graphics/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
@@ -36,7 +37,9 @@ class PipelineFactory
     public:
 
         using Pipeline    = Gpu::Pipeline::RenderPipeline;
+        using ComputePipeline = Gpu::Pipeline::ComputePipeline;
         using PipelinePtr = std::unique_ptr<Pipeline>;
+        using ComputePipelinePtr = std::unique_ptr<ComputePipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
         PipelineFactory(VulkanEngine* engine) noexcept;
@@ -76,10 +79,17 @@ class PipelineFactory
         );
         //--------------------------------------------------------------------------------------------------------------
 
+        ComputePipelinePtr createComputePipeline
+        (
+            /*weiß nicht, was mann alles braucht, min phad zum compute shader*/
+        );
+        //--------------------------------------------------------------------------------------------------------------
+
         // Gibt Pipeline, Layout und Descriptor-Set-Layout frei. Wird vom
         // Destruktor der RenderPipeline aufgerufen; mehrfaches Aufrufen ist
         // erlaubt.
         void destroy(Pipeline* pipeline);
+        void destroy(ComputePipeline* pipeline);
         //--------------------------------------------------------------------------------------------------------------
 
     private:

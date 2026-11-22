@@ -116,16 +116,6 @@ void VulkanRenderer::startNextFrame()
                            : 1.0f;
         mTransformController.setPerspective(glm::radians(60.0f), aspect, 0.1, 100.f);
 
-        //glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(60.0f), aspect, 0.1f, 100.0f);
-        //projection[1][1] *= -1.0f;
-
-        // Objekt- und View-Matrix gehen als Push-Constants an den Shader.
-        // Die Objektmatrix gehoert in RenderObject; der Renderer haelt sein
-        // Mesh noch selbst und benutzt deshalb die Einheitsmatrix.
-        //PushConstants pushConstants{};
-        //pushConstants.pvm = mTransformController.pvmMatrix();
-        //pushConstants.rot = mTransformController.rotMatrix();
-
         mDeviceFunctions->vkCmdPushConstants
         (
             commandBuffer,
@@ -134,7 +124,7 @@ void VulkanRenderer::startNextFrame()
             0,
             //sizeof(PushConstants),
             64,
-            &mTransformController.pvmMatrix() /*und weitere*/
+            &mTransformController.pvmMatrix() /*und weitere ?*/
         );
 
         // Bei der texturierten Variante gehoert der Sampler zu Set 0,

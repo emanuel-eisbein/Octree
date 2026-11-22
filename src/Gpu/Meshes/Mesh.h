@@ -107,12 +107,12 @@ class Mesh
         void uploadIndices(const void* data, uint32_t count);
         //--------------------------------------------------------------------------------------------------------------
 
-        const VulkanEngine*    mEngine{nullptr};
-        MeshTyp          mMeshTyp{MeshTyp::NoType};
-        VertexFormat     mVertexFormat{VertexFormat::NoVertex};
-        Buffer      mVertices{};
-        Buffer      mIndices{};
-        uint32_t         mIndexCount{0};
+        const VulkanEngine* mEngine{nullptr};
+        MeshTyp             mMeshTyp{MeshTyp::NoType};
+        VertexFormat        mVertexFormat{VertexFormat::NoVertex};
+        Buffer              mVertices{};
+        Buffer              mIndices{};
+        uint32_t            mIndexCount{0};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
