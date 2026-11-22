@@ -14,10 +14,6 @@ namespace Gpu::Meshes {
 //                      textured.vert/frag
 class QuadMesh: public Mesh
 {
-    private:
-    
-        using VertexFormat = Rendering::VertexFormat;
-
     public:
 
         QuadMesh(VulkanEngine* engine, VertexFormat format): Mesh(engine, format){}

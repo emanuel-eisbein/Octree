@@ -2,10 +2,12 @@
 
 #include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Rendering/Vertices.h"
+#include "Graphics/Vertices.h"
+#include "Math/Math.h"
+#include "Graphics/Geometry/GeometryDiscriptor.h"
 
 #include <vulkan/vulkan_core.h>
-#include <glm/glm.hpp>
+
 
 #include <memory>
 
@@ -14,25 +16,32 @@ namespace Gpu
     class VulkanEngine;
 }
 
-namespace Gpu::Rendering {
+namespace Gpu::Rendering 
+{
+    class Texture;
+}
 
-class Texture;
+namespace Graphics {
 
 class RenderObject
 {
     private:
 
-        using Mesh        = Meshes::Mesh;
-        using Pipeline    = Pipeline::RenderPipeline;
+        using Mesh        = Gpu::Meshes::Mesh;
+        using Pipeline    = Gpu::Pipeline::RenderPipeline;
+        using Texture     = Gpu::Rendering::Texture;
+        using VulkanEngine= Gpu::VulkanEngine;
+        using VertexFormat= VertexFormat;
+        using Descriptor  = Graphics::Geometry::GeometryDiscriptor;
 
-        using MeshPtr     = std::unique_ptr<Meshes::Mesh>;
+        using MeshPtr     = std::unique_ptr<Mesh>;
         using TexturePtr  = std::unique_ptr<Texture>;
         using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
     public:
 
-        RenderObject(VulkanEngine* engine, Mesh::MeshTyp meshType, VertexFormat vertexType, const char* texturePath = nullptr);
+        RenderObject(VulkanEngine* engine, const Descriptor& descriptor);
         //--------------------------------------------------------------------------------------------------------------
 
         RenderObject(const RenderObject&) = delete;
@@ -55,13 +64,13 @@ class RenderObject
         // (Verschiebung, Drehung, Skalierung). Sie wird beim Zeichnen als
         // erste Matrix an den Vertex-Shader gegeben - Position und Normale
         // werden damit aus dem Modell- in den Weltraum gebracht.
-        const glm::mat4& objectMatrix()                const {return mObjectMatrix;}
-        void setObjectMatrix(const glm::mat4& matrix)        {mObjectMatrix = matrix;}
+        const Math::mat4& objectMatrix()                const {return mObjectMatrix;}
+        void setObjectMatrix(const Math::mat4& matrix)        {mObjectMatrix = matrix;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        void createMesh(Mesh::MeshTyp meshType, VertexFormat vertexType);
+        void createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType);
         void createPipeline(VertexFormat vertexType);
         void createTexture(const char* path);
         //--------------------------------------------------------------------------------------------------------------
@@ -76,7 +85,7 @@ class RenderObject
         //--------------------------------------------------------------------------------------------------------------
         
         // Einheitsmatrix: das Objekt steht unveraendert im Ursprung.
-        glm::mat4          mObjectMatrix{1.0f};
+        Math::mat4          mObjectMatrix{Math::identity()};
         //--------------------------------------------------------------------------------------------------------------
         
         PipelinePtr mPipeline{nullptr};

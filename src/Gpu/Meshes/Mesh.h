@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Gpu/Buffer.h"
-#include "Gpu/Rendering/Vertices.h"
+#include "Graphics/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
 
@@ -25,9 +25,9 @@ namespace Gpu::Meshes {
 // passen.
 class Mesh
 {
-    private:
+    protected:
 
-        using VertexFormat = Rendering::VertexFormat;
+        using VertexFormat = Graphics::VertexFormat;
         //--------------------------------------------------------------------------------------------------------------
 
     public:
@@ -110,8 +110,8 @@ class Mesh
         VulkanEngine*    mEngine{nullptr};
         MeshTyp          mMeshTyp{MeshTyp::NoType};
         VertexFormat     mVertexFormat{VertexFormat::NoVertex};
-        Gpu::Buffer      mVertices{};
-        Gpu::Buffer      mIndices{};
+        Buffer      mVertices{};
+        Buffer      mIndices{};
         uint32_t         mIndexCount{0};
         //--------------------------------------------------------------------------------------------------------------
 };

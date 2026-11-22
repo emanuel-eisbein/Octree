@@ -1,6 +1,6 @@
 #pragma once
 
-namespace Gpu::Rendering {
+namespace Graphics {
 
 /// @brief Defines how vertex memory is interpreted by the pipeline.
 /// @details

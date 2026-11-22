@@ -3,12 +3,12 @@
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
-#include "Gpu/Rendering/RenderObject.h"
+#include "Graphics/RenderObject.h"
 
 #include <cstdio>
 #include <memory>
 
-using namespace Gpu;
+namespace Gpu {
 
 VulkanEngine::VulkanEngine
 (
@@ -99,16 +99,11 @@ VulkanEngine::~VulkanEngine()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject
-(
-    Mesh::MeshTyp meshType, 
-    VertexFormat vertexType, 
-    const char* texturePath
-)
+VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject(const RenderObjectDescr& descriptor)
 {
     if(!isValid()) return nullptr;
 
-    return std::make_unique<RenderObject>(this, meshType, vertexType, texturePath);
+    return std::make_unique<VulkanEngine::RenderObject>(this, descriptor);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -145,3 +140,5 @@ bool VulkanEngine::createTextureSetLayout() noexcept
     return result == VK_SUCCESS;
 }
 //----------------------------------------------------------------------------------------------------------------------
+
+}

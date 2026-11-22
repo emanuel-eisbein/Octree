@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Gpu/Pipeline/RenderPipeline.h"
-#include "Gpu/Rendering/Vertices.h"
+#include "Graphics/Vertices.h"
 
 #include <vulkan/vulkan_core.h>
 
@@ -30,7 +30,7 @@ class PipelineFactory
 {
     private:
     
-        using VertexFormat = Rendering::VertexFormat;
+        using VertexFormat = ::Graphics::VertexFormat;
         using VulkanEngine = ::Gpu::VulkanEngine;
 
     public:

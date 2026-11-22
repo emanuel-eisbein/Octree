@@ -1,6 +1,5 @@
 #include "PipelineFactory.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gui/Controler/TransformController.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -12,8 +11,7 @@ using namespace Gpu::Pipeline;
 
 namespace {
 
-using PushConstants = Gpu::Rendering::PushConstants;       
-using VertexFormat = Gpu::Rendering::VertexFormat;
+using VertexFormat = Graphics::VertexFormat;
 //----------------------------------------------------------------------------------------------------------------------
 
 // Ein Attribut fuer das Vertex-Layout anlegen. Binding ist immer 0; die
@@ -83,7 +81,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
     {
         case VertexFormat::RenderPCVertex:
         {
-            using Vertex = Rendering::RenderPCVertex;
+            using Vertex = Graphics::RenderPCVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, color));
@@ -106,7 +104,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 
         case VertexFormat::RenderPTCVertex:
         {
-            using Vertex = Rendering::RenderPTCVertex;
+            using Vertex = Graphics::RenderPTCVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32_SFLOAT,    offsetof(Vertex, texture));
@@ -130,7 +128,7 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 
         case VertexFormat::RenderPNTCVertex:
         {
-            using Vertex = Rendering::RenderPNTCVertex;
+            using Vertex = Graphics::RenderPNTCVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal));

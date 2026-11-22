@@ -1,10 +1,10 @@
 #include "VulkanRenderer.h"
 
 #include "Gpu/Meshes/Mesh.h"
-//#include "Gpu/Rendering/PushConstants.h"
 #include "Gpu/Rendering/Texture.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/Rendering/RenderObject.h"
+#include "Graphics/RenderObject.h"
+#include "Graphics/Geometry/GeometryDiscriptor.h"
 
 #include <QCoreApplication>
 #include <QVulkanDeviceFunctions>
@@ -235,18 +235,23 @@ void VulkanRenderer::initResources()
     // View-Matrix: Die Kamera steht schraeg vor dem Wuerfel und blickt auf den
     // Ursprung. lookAt rechnet die Welt in das Kamerakoordinatensystem um,
     // ist also genau die inverse Kameratransformation.
+    // TODO muss raus und in controler
     const glm::vec3 eye   (1.6f, 1.4f, 2.2f);
     const glm::vec3 center(0.0f, 0.0f, 0.0f);
     const glm::vec3 up    (0.0f, 1.0f, 0.0f);
 
+    // TODO raus
     mViewMatrix = glm::lookAt(eye, center, up);
 
+    // TODO raus
     const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
     mRenderObject = mEngine->createRenderObject
-    (
-        Meshes::Mesh::MeshTyp::CubeMesh, 
-        VertexFormat::RenderPNTCVertex, 
-        texturePath.toStdString().c_str()
+    ( Graphics::Geometry::GeometryDiscriptor
+        {
+            Graphics::Geometry::GeometryDiscriptor::MeshTyp::CubeMesh, 
+            Graphics::VertexFormat::RenderPNTCVertex, 
+            texturePath.toStdString().c_str()
+        }
     );
 }
 //----------------------------------------------------------------------------------------------------------------------

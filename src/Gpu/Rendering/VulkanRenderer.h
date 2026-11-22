@@ -24,10 +24,15 @@ namespace Gpu
     }
 }
 
+namespace Graphics 
+{
+    class RenderObject;
+}
+
 namespace Gpu::Rendering {
 
 class Texture;
-class RenderObject;
+
 
 // Minimaler Renderer: ein Wuerfel mit Textur. Die Geometrie kommt aus
 // Gpu::CubeMesh; der Renderer kennt nur die Handles, die Index-Anzahl und die
@@ -47,7 +52,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
     private:
 
         using Mesh                = Meshes::CubeMesh;
-        using RenderObjectPtr     = std::unique_ptr<RenderObject>;
+        using RenderObjectPtr     = std::unique_ptr<Graphics::RenderObject>;
         using EnginePtr           = std::unique_ptr<VulkanEngine>;
         using TransformController = Gui::Controler::TransformController;
         //using VertexFormat    = Rendering::VertexFormat;

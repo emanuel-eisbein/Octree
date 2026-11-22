@@ -83,7 +83,6 @@ mat4 perspectiveProjection(float fovy, float aspect, float near, float far) {
 
 mat4 cameraView(const vec3& right, const vec3& up, const vec3& forwards, const vec3& pos) {
 
-
     vec4 col0 = {right[0], up[0], -forwards[0], 0.0f};
     vec4 col1 = {right[1], up[1], -forwards[1], 0.0f};
     vec4 col2 = {right[2], up[2], -forwards[2], 0.0f};

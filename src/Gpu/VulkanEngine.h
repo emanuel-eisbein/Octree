@@ -1,11 +1,21 @@
 #pragma once
 
-#include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Rendering/Vertices.h"
+#include "Graphics/Geometry/GeometryDiscriptor.h"
 
 #include <string>
 #include <vulkan/vulkan_core.h>
 #include <memory>
+
+
+
+
+//----------------------------------------------------------------------------------------------------------------------
+
+namespace Graphics
+{
+    class RenderObject;    
+}
+//----------------------------------------------------------------------------------------------------------------------
 
 namespace Gpu {
 
@@ -13,13 +23,6 @@ namespace Pipeline
 {
     class PipelineFactory;
 }
-//----------------------------------------------------------------------------------------------------------------------
-
-namespace Rendering
-{
-    class RenderObject;    
-}
-//----------------------------------------------------------------------------------------------------------------------
 
 class BufferFactory;
 
@@ -27,17 +30,16 @@ class VulkanEngine
 {
     private:
 
-        using VertexFormat = Rendering::VertexFormat;
-        using RenderObject = Rendering::RenderObject;
+        using RenderObjectDescr  = Graphics::Geometry::GeometryDiscriptor;
+        using RenderObject = Graphics::RenderObject;
 
-    public:
-
-        using Mesh               = Gpu::Meshes::Mesh;
         using PipelineFactory    = Pipeline::PipelineFactory;
         using PipelineFactoryPtr = std::unique_ptr<PipelineFactory>;
         using BufferFactoryPtr   = std::unique_ptr<BufferFactory>;
         using RenderObjectPtr    = std::unique_ptr<RenderObject>;
         //--------------------------------------------------------------------------------------------------------------
+
+    public:
 
         explicit VulkanEngine
         (
@@ -67,12 +69,7 @@ class VulkanEngine
         PipelineFactory* pipelineFactory() const noexcept {return mPipelineFactory.get();}
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObjectPtr createRenderObject
-        ( 
-            Mesh::MeshTyp meshType, 
-            VertexFormat vertexType, 
-            const char* texturePath = nullptr
-        );
+        RenderObjectPtr createRenderObject(const RenderObjectDescr& descriptor);
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         device()         const noexcept {return mDevice;}

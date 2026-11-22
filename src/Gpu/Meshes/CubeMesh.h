@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Rendering/Vertices.h"
 
 namespace Gpu::Meshes {
 
@@ -15,10 +14,6 @@ namespace Gpu::Meshes {
 // aufspannen.
 class CubeMesh: public Mesh
 {
-    private:
-    
-        using VertexFormat = Rendering::VertexFormat;
-
     public:
 
         CubeMesh(VulkanEngine* engine, VertexFormat vertexFormat): Mesh(engine, vertexFormat) {}

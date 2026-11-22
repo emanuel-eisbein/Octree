@@ -3,7 +3,6 @@
 
 #include "Gpu/Meshes/Mesh.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/Rendering/Vertices.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Meshes/CubeMesh.h"
@@ -33,15 +32,9 @@ using StbiPixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-using namespace Gpu::Rendering;
+namespace Graphics {
 
-RenderObject::RenderObject
-(
-    VulkanEngine* engine, 
-    Mesh::MeshTyp meshType, 
-    VertexFormat vertexType, 
-    const char* texturePath
-) : mEngine(engine)
+RenderObject::RenderObject(VulkanEngine* engine, const Descriptor& descriptor) : mEngine(engine)
 {
     if (mEngine == nullptr || !mEngine->isValid()) 
     {
@@ -50,15 +43,17 @@ RenderObject::RenderObject
         return;
     }
 
+    auto meshType = descriptor.meshType;
+    auto vertexType = descriptor.vertexType;
+    auto texture = descriptor.texturePath;
+
     createMesh(meshType, vertexType);
     createPipeline(vertexType);
 
     mIsValid = mPipeline->pipeline() != VK_NULL_HANDLE;
 
     mHasTexture = (unsigned(vertexType) & unsigned(VertexFormat::TextureBit));
-    if(mHasTexture) createTexture(texturePath);
-    
-    
+    if(mHasTexture) createTexture(texture.c_str());
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -78,19 +73,19 @@ RenderObject::~RenderObject()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void RenderObject::createMesh(Mesh::MeshTyp meshType, VertexFormat vertexType)
+void RenderObject::createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType)
 {
     switch (meshType) 
     {
-        case Meshes::Mesh::MeshTyp::QuadMesh:
+        case Descriptor::MeshTyp::QuadMesh:
         {
-            mMesh = (std::make_unique<Meshes::QuadMesh>(mEngine, vertexType));
+            mMesh = (std::make_unique<Gpu::Meshes::QuadMesh>(mEngine, vertexType));
             break;
         }
 
-        case Meshes::Mesh::MeshTyp::CubeMesh:
+        case Descriptor::MeshTyp::CubeMesh:
         {
-            mMesh = (std::make_unique<Meshes::CubeMesh>(mEngine, vertexType));
+            mMesh = (std::make_unique<Gpu::Meshes::CubeMesh>(mEngine, vertexType));
             break;
         }
 
@@ -192,3 +187,4 @@ void RenderObject::createTexture(const char* path)
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
+}

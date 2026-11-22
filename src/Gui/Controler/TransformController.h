@@ -1,14 +1,11 @@
 #pragma once
 
-#include "Gpu/Rendering/PushConstants.h"
 #include <Math/Math.h>
 
 namespace Gui::Controler {
 
 class TransformController
 {
-    using PushConstants = ::Gpu::Rendering::PushConstants;
-
     public:
 
         TransformController();
@@ -31,7 +28,6 @@ class TransformController
         const Math::mat4& projectionMatrix() const;
         const Math::mat4& rotMatrix() const;
         const Math::mat4& pvmMatrix() const;
-        //const PushConstants* pushConstants() const {return &mPushConstants;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
@@ -49,7 +45,6 @@ class TransformController
         Math::mat4 mView;
         Math::mat4 mProjection;
 
-        //PushConstants mPushConstants;
         Math::mat4 mRotate;
         Math::mat4 mTransform;
         //--------------------------------------------------------------------------------------------------------------
