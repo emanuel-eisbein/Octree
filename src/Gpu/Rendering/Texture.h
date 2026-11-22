@@ -21,7 +21,7 @@ class Texture
 {
     public:
 
-        Texture(VulkanEngine* engine) noexcept;
+        Texture(const VulkanEngine* engine) noexcept;
         //--------------------------------------------------------------------------------------------------------------
 
         ~Texture();
@@ -68,7 +68,7 @@ class Texture
         bool uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t height);
         //--------------------------------------------------------------------------------------------------------------
 
-        VulkanEngine*     mEngine{nullptr};
+        const VulkanEngine*     mEngine{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         VkImage           mImage{VK_NULL_HANDLE};

@@ -11,12 +11,11 @@ GpuView::GpuView(QVulkanInstance* instance, QWidget* parent) : QWidget(parent)
 {
     Q_ASSERT(instance);
 
-    auto* vulkanWindow = new Gui::VulkanWindow;
-    vulkanWindow->setVulkanInstance(instance);
-    mVulkanWindow = vulkanWindow;
+    mVulkanWindow = new Gui::VulkanWindow;
+    mVulkanWindow->setVulkanInstance(instance);   
 
     // Der Container steuert Geometrie und Sichtbarkeit des QWindow.
-    auto* container = QWidget::createWindowContainer(vulkanWindow, this);
+    auto* container = QWidget::createWindowContainer(mVulkanWindow, this);
     container->setMinimumSize(320, 240);
     container->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 

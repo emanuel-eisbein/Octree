@@ -5,6 +5,7 @@
 #include "Gpu/VulkanEngine.h"
 #include "Graphics/RenderObject.h"
 #include "Graphics/Geometry/GeometryDiscriptor.h"
+#include "Gui/VulkanWindow.h"
 
 #include <QCoreApplication>
 #include <QVulkanDeviceFunctions>
@@ -25,7 +26,7 @@ constexpr float kClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 
 using namespace Gpu::Rendering;
 
-VulkanRenderer::VulkanRenderer(QVulkanWindow* window) : mWindow(window)
+VulkanRenderer::VulkanRenderer(VulkanWindow* window) : mWindow(window)
 {
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -199,38 +200,12 @@ void VulkanRenderer::initResources()
     if (mWindow == nullptr) return;
 
     mDevice = mWindow->device();
-
-    if (mDevice == VK_NULL_HANDLE)
-    {
-        qFatal("VulkanRenderer: no logical device");
-    }
+    if (mDevice == VK_NULL_HANDLE) {qFatal("VulkanRenderer: no logical device");}
 
     mDeviceFunctions = mWindow->vulkanInstance()->deviceFunctions(mDevice);
+    if (mDeviceFunctions == nullptr) {qFatal("VulkanRenderer: no device functions");}
 
-    if (mDeviceFunctions == nullptr)
-    {
-        qFatal("VulkanRenderer: no device functions");
-    }
-
-    // Die Engine besitzt die Factories und muss deshalb
-    // vor Factory angelegt werden.
-    const std::string shaderDir = QCoreApplication::applicationDirPath().toStdString() + "/shaders/";
-    mEngine = std::make_unique<VulkanEngine>
-    (
-        mWindow->device(),
-        mWindow->physicalDevice(),
-        mWindow->graphicsCommandPool(),
-        mWindow->graphicsQueue(),
-        mWindow->defaultRenderPass(),
-        mWindow->sampleCountFlagBits(),
-        shaderDir
-    );
-
-    if (!mEngine->isValid()) 
-    {
-        mEngine.reset(nullptr);
-        qFatal("Could not create a valid vulkanEngine!");
-    }
+    if (!mWindow->initEngine()) {qFatal("Could not init the vulkanEngine!");}
 
     // View-Matrix: Die Kamera steht schraeg vor dem Wuerfel und blickt auf den
     // Ursprung. lookAt rechnet die Welt in das Kamerakoordinatensystem um,
@@ -242,17 +217,16 @@ void VulkanRenderer::initResources()
 
     // TODO raus
     mViewMatrix = glm::lookAt(eye, center, up);
-
     // TODO raus
     const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
-    mRenderObject = mEngine->createRenderObject
+    mRenderObject = mWindow->engine()->createRenderObject
     ( Graphics::Geometry::GeometryDiscriptor
         {
             Graphics::Geometry::GeometryDiscriptor::MeshTyp::CubeMesh, 
             Graphics::VertexFormat::RenderPNTCVertex, 
             texturePath.toStdString().c_str()
         }
-    );
+    );    
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -268,8 +242,7 @@ void VulkanRenderer::releaseResources()
     // Handles freigibt. Alles muss vor dem Device-Teardown passieren.
 
     mRenderObject.reset(nullptr);
-
-    mEngine.reset(nullptr);
+    mWindow->releaseEngine();
 
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;

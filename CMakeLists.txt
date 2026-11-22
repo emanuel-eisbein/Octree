@@ -44,6 +44,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Graphics/Vertices.h"
     "${SOURCE_DIR}/Graphics/Geometry/Cube.h"
     "${SOURCE_DIR}/Graphics/Geometry/Quad.h"
+    "${SOURCE_DIR}/Graphics/Geometry/GeometryDiscriptor.h"
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/VulkanEngine.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"

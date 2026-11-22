@@ -1,5 +1,6 @@
 #include "VulkanWindow.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <QMouseEvent>
 #include <QResizeEvent>
@@ -26,8 +27,40 @@ VulkanWindow::VulkanWindow()
 
 VulkanWindow::~VulkanWindow()
 {
+    mEngine.reset(nullptr);
+
     //qt is the owner of mRenderer
     mRenderTimer.stop();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool VulkanWindow::initEngine()
+{
+    const std::string shaderDir = QCoreApplication::applicationDirPath().toStdString() + "/shaders/";
+    mEngine = std::make_unique<Gpu::VulkanEngine>
+    (
+        device(),
+        physicalDevice(),
+        graphicsCommandPool(),
+        graphicsQueue(),
+        defaultRenderPass(),
+        sampleCountFlagBits(),
+        shaderDir
+    );
+
+    if (!mEngine->isValid()) 
+    {
+        mEngine.reset(nullptr);
+        return false;
+    }
+
+    return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::releaseEngine()
+{
+    mEngine.reset(nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

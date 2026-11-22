@@ -41,7 +41,7 @@ class RenderObject
 
     public:
 
-        RenderObject(VulkanEngine* engine, const Descriptor& descriptor);
+        RenderObject(const VulkanEngine* engine, const Descriptor& descriptor);
         //--------------------------------------------------------------------------------------------------------------
 
         RenderObject(const RenderObject&) = delete;
@@ -78,10 +78,10 @@ class RenderObject
         bool mIsValid{false};
         //--------------------------------------------------------------------------------------------------------------
 
-        VulkanEngine*      mEngine{nullptr};
-        MeshPtr            mMesh{nullptr};
-        bool               mHasTexture{false};
-        TexturePtr         mTexture{nullptr};
+        const VulkanEngine* mEngine{nullptr};
+        MeshPtr             mMesh{nullptr};
+        bool                mHasTexture{false};
+        TexturePtr          mTexture{nullptr};
         //--------------------------------------------------------------------------------------------------------------
         
         // Einheitsmatrix: das Objekt steht unveraendert im Ursprung.

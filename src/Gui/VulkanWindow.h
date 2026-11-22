@@ -4,9 +4,16 @@
 #include <QVulkanWindow>
 #include <QTimer>
 
+#include <memory>
+
 namespace Gpu::Rendering 
 {
     class VulkanRendere;
+}
+
+namespace Gpu 
+{
+    class VulkanEngine;
 }
 
 namespace Gui {
@@ -17,11 +24,15 @@ namespace Gui {
 class VulkanWindow : public QVulkanWindow
 {
     using Renderer = Gpu::Rendering::VulkanRenderer;
+    using EnginePtr= std::unique_ptr<Gpu::VulkanEngine>;
     
     public:
 
         VulkanWindow();
         ~VulkanWindow();
+        bool initEngine();
+        void releaseEngine();
+        const auto* engine() const {return mEngine.get();}
         //-------------------------------------------------------------------------------------------------------------- 
 
     protected:
@@ -41,6 +52,7 @@ class VulkanWindow : public QVulkanWindow
 
         QPointF mLastMousePosition;
         Renderer* mRenderer{nullptr};
+        EnginePtr mEngine{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // QVulkanWindow zeichnet nur auf Anfrage. Waehrend des Ziehens soll

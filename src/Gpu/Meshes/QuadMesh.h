@@ -16,7 +16,7 @@ class QuadMesh: public Mesh
 {
     public:
 
-        QuadMesh(VulkanEngine* engine, VertexFormat format): Mesh(engine, format){}
+        QuadMesh(const VulkanEngine* engine, VertexFormat format): Mesh(engine, format){}
         //--------------------------------------------------------------------------------------------------------------
         
         void init() override;

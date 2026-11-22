@@ -16,7 +16,7 @@ class CubeMesh: public Mesh
 {
     public:
 
-        CubeMesh(VulkanEngine* engine, VertexFormat vertexFormat): Mesh(engine, vertexFormat) {}
+        CubeMesh(const VulkanEngine* engine, VertexFormat vertexFormat): Mesh(engine, vertexFormat) {}
         //--------------------------------------------------------------------------------------------------------------
 
         void init() override;

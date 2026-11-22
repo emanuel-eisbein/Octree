@@ -29,6 +29,11 @@ namespace Graphics
     class RenderObject;
 }
 
+namespace Gui
+{
+    class VulkanWindow;
+}
+
 namespace Gpu::Rendering {
 
 class Texture;
@@ -55,6 +60,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         using RenderObjectPtr     = std::unique_ptr<Graphics::RenderObject>;
         using EnginePtr           = std::unique_ptr<VulkanEngine>;
         using TransformController = Gui::Controler::TransformController;
+        using VulkanWindow        = Gui::VulkanWindow;
         //using VertexFormat    = Rendering::VertexFormat;
 
         //--------------------------------------------------------------------------------------------------------------
@@ -73,7 +79,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
     
     public:
 
-        explicit VulkanRenderer(QVulkanWindow* window);
+        explicit VulkanRenderer(VulkanWindow* window);
         //-------------------------------------------------------------------------------------------------------------- 
 
         void startNextFrame() override;
@@ -95,7 +101,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         //--------------------------------------------------------------------------------------------------------------
 
         /// @brief a reference pointer to the calling VulkanWindow
-        QVulkanWindow*          mWindow          = nullptr;
+        VulkanWindow*          mWindow          = nullptr;
         //--------------------------------------------------------------------------------------------------------------
         
         /// @brief a Qt wrapper for the vulkan_core functions, the VulkanWindow is the owner 
@@ -106,7 +112,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         VkDevice                mDevice          = VK_NULL_HANDLE;
         //--------------------------------------------------------------------------------------------------------------
 
-        EnginePtr               mEngine{nullptr};        
+        //EnginePtr               mEngine{nullptr};        
         //--------------------------------------------------------------------------------------------------------------
 
         // View-Matrix: Kamera im Weltraum. Sie ist fest, weil sich die Kamera

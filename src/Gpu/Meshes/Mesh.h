@@ -41,7 +41,7 @@ class Mesh
         };
         //--------------------------------------------------------------------------------------------------------------
 
-        explicit Mesh(VulkanEngine* engine, VertexFormat vertexFormat);
+        explicit Mesh(const VulkanEngine* engine, VertexFormat vertexFormat);
         //--------------------------------------------------------------------------------------------------------------
 
         // Virtuell, weil ueber die Basisklasse geloescht werden darf (Mesh ist
@@ -107,7 +107,7 @@ class Mesh
         void uploadIndices(const void* data, uint32_t count);
         //--------------------------------------------------------------------------------------------------------------
 
-        VulkanEngine*    mEngine{nullptr};
+        const VulkanEngine*    mEngine{nullptr};
         MeshTyp          mMeshTyp{MeshTyp::NoType};
         VertexFormat     mVertexFormat{VertexFormat::NoVertex};
         Buffer      mVertices{};

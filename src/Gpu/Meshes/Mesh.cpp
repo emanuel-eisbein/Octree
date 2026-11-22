@@ -7,7 +7,7 @@
 
 using namespace Gpu::Meshes;
 
-Mesh::Mesh(VulkanEngine* engine, VertexFormat vertexFormat)
+Mesh::Mesh(const VulkanEngine* engine, VertexFormat vertexFormat)
 : mEngine(engine)
 , mVertexFormat(vertexFormat)
 {}

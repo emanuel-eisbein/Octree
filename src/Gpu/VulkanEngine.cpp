@@ -99,7 +99,7 @@ VulkanEngine::~VulkanEngine()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject(const RenderObjectDescr& descriptor)
+VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject(const RenderObjectDescr& descriptor) const
 {
     if(!isValid()) return nullptr;
 

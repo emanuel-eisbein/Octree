@@ -34,7 +34,7 @@ using StbiPixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
 
 namespace Graphics {
 
-RenderObject::RenderObject(VulkanEngine* engine, const Descriptor& descriptor) : mEngine(engine)
+RenderObject::RenderObject(const VulkanEngine* engine, const Descriptor& descriptor) : mEngine(engine)
 {
     if (mEngine == nullptr || !mEngine->isValid()) 
     {

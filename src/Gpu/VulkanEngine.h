@@ -69,7 +69,7 @@ class VulkanEngine
         PipelineFactory* pipelineFactory() const noexcept {return mPipelineFactory.get();}
         //--------------------------------------------------------------------------------------------------------------
 
-        RenderObjectPtr createRenderObject(const RenderObjectDescr& descriptor);
+        RenderObjectPtr createRenderObject(const RenderObjectDescr& descriptor) const;
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         device()         const noexcept {return mDevice;}

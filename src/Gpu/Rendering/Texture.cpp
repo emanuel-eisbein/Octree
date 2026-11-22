@@ -92,7 +92,7 @@ void transitionImageLayout
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-Texture::Texture(VulkanEngine* engine) noexcept: mEngine(engine)
+Texture::Texture(const VulkanEngine* engine) noexcept: mEngine(engine)
 {
     mIsValid = (mEngine != nullptr && mEngine->isValid());
 }
