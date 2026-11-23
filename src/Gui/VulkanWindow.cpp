@@ -158,8 +158,8 @@ void VulkanWindow::buildScene()
     
     const auto descriptor = Graphics::Geometry::GeometryDiscriptor
     {
-        Graphics::Geometry::GeometryDiscriptor::MeshTyp::CubeMesh, 
-        Graphics::VertexFormat::RenderPNTCVertex, 
+        Graphics::Geometry::GeometryDiscriptor::MeshTyp::SphereMesh, 
+        Graphics::VertexFormat::RenderPNVertex, 
         texturePath.toStdString().c_str()
     };
 

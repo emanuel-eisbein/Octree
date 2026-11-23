@@ -4,8 +4,10 @@
 
 namespace Math { //-----------------------------------------------------------------------------------------------------
 
+using vec2 = glm::vec2;
 using vec3 = glm::vec3;
 using vec4 = glm::vec4;
+using mat2 = glm::mat2;
 using mat3 = glm::mat3;
 using mat4 = glm::mat4;
 using glm::dot;
@@ -28,6 +30,12 @@ mat4 translation(const vec3& dPos);
 /// @param axis The axis should be normalized.
 /// @return the rotation matrix
 mat4 rotation(const vec3& axis, float theta);
+//------------------------------------------------------------------------------------------------------------------
+
+/// @brief Builds a rotation matrix that rotates about the z axis by an
+/// @param theta (given in radians).
+/// @return the rotation matrix
+mat2 rotation(float theta);
 //------------------------------------------------------------------------------------------------------------------
 
 /// @brief Builds a scale matrix that uniformly scales all axes by the supplied factor

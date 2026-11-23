@@ -17,10 +17,12 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gpu/Meshes/Mesh.cpp"
     "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.cpp"
     "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.cpp"
+    "${SOURCE_DIR}/Gpu/Meshes/IcosphereMesh.cpp"
     "${SOURCE_DIR}/Gpu/Pipeline/ComputePipeline.cpp"
     "${SOURCE_DIR}/Gpu/Pipeline/RenderPipeline.cpp"
     "${SOURCE_DIR}/Gpu/Pipeline/PipelineFactory.cpp"
     "${SOURCE_DIR}/Graphics/RenderObject.cpp"
+    "${SOURCE_DIR}/Graphics/Geometry/Icosphere.cpp"
     "${SOURCE_DIR}/Gpu/Rendering/Texture.cpp"
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.cpp"
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
@@ -38,6 +40,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Meshes/Mesh.h"
     "${SOURCE_DIR}/Gpu/Meshes/QuadMesh.h"
     "${SOURCE_DIR}/Gpu/Meshes/CubeMesh.h"
+    "${SOURCE_DIR}/Gpu/Meshes/IcosphereMesh.h"
     "${SOURCE_DIR}/Gpu/Pipeline/ComputePipeline.h"
     "${SOURCE_DIR}/Gpu/Pipeline/RenderPipeline.h"
     "${SOURCE_DIR}/Gpu/Pipeline/PipelineFactory.h"
@@ -47,6 +50,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Graphics/Vertices.h"
     "${SOURCE_DIR}/Graphics/Geometry/Cube.h"
     "${SOURCE_DIR}/Graphics/Geometry/Quad.h"
+    "${SOURCE_DIR}/Graphics/Geometry/Icosphere.h"
     "${SOURCE_DIR}/Graphics/Geometry/GeometryDiscriptor.h"
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/VulkanEngine.h"
@@ -132,6 +136,8 @@ set(SHADER_NAMES
     renderPTC.vert
     renderPNTC.vert
     renderPNTC.frag
+    renderPN.vert
+    renderPN.frag
 )
 
 set(SPIRV_FILES "")

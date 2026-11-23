@@ -2,6 +2,7 @@
 
 #include "Gpu/Buffer.h"
 #include "Graphics/Vertices.h"
+#include "Graphics/Geometry/GeometryDiscriptor.h"
 
 #include <vulkan/vulkan_core.h>
 
@@ -28,18 +29,10 @@ class Mesh
     protected:
 
         using VertexFormat = Graphics::VertexFormat;
+        using MeshTyp      = Graphics::Geometry::GeometryDiscriptor::MeshTyp;
         //--------------------------------------------------------------------------------------------------------------
 
     public:
-
-        enum class MeshTyp
-        {
-            NoType       = 0,
-            //TriangleMesh = 1,
-            QuadMesh     = 2,
-            CubeMesh     = 3
-        };
-        //--------------------------------------------------------------------------------------------------------------
 
         explicit Mesh(const VulkanEngine* engine, VertexFormat vertexFormat);
         //--------------------------------------------------------------------------------------------------------------

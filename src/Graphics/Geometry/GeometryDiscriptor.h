@@ -13,7 +13,8 @@ struct GeometryDiscriptor
         NoType       = 0,
         //TriangleMesh = 1,
         QuadMesh     = 2,
-        CubeMesh     = 3
+        CubeMesh     = 3,
+        SphereMesh   = 4
     } meshType{MeshTyp::NoType};
     //------------------------------------------------------------------------------------------------------------------
 

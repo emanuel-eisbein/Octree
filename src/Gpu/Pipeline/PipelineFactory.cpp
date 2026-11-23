@@ -79,6 +79,29 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
     // und Daten nicht auseinanderlaufen koennen.
     switch (format)
     {
+        case VertexFormat::RenderPNVertex:
+        {
+            using Vertex = Graphics::RenderPNVertex;
+
+            attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
+            attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal));
+
+            vertexInput.vertexStride   = sizeof(Vertex);
+            vertexInput.attributes     = attributes;
+            vertexInput.attributeCount = 2;
+            vertexInput.format         = VertexFormat::RenderPNVertex;
+            vertexInput.withTexture    = false;
+
+            return create
+            (
+                shaderDir + "renderPN.vert.spv",
+                shaderDir + "renderPN.frag.spv",
+                renderPass,
+                samples,
+                vertexInput
+            );
+        }
+
         case VertexFormat::RenderPCVertex:
         {
             using Vertex = Graphics::RenderPCVertex;

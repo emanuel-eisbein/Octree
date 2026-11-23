@@ -6,6 +6,7 @@
 #include "Gpu/Meshes/CubeMesh.h"
 #include "Gpu/Meshes/QuadMesh.h"
 #include "Gpu/Rendering/Texture.h"
+#include "Gpu/Meshes/IcosphereMesh.h"
 #include <cassert>
 
 // stb_image ist ein reiner C-Header (public domain) und wird hier genau einmal
@@ -83,6 +84,12 @@ void RenderObject::createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexT
         case Descriptor::MeshTyp::CubeMesh:
         {
             mMesh = (std::make_unique<Gpu::Meshes::CubeMesh>(mEngine, vertexType));
+            break;
+        }
+
+        case Descriptor::MeshTyp::SphereMesh:
+        {
+            mMesh = (std::make_unique<Gpu::Meshes::IcosphereMesh>(mEngine, vertexType));
             break;
         }
 
