@@ -3,12 +3,9 @@
 
 #include "Gpu/Meshes/Mesh.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/Pipeline/PipelineFactory.h"
-#include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Meshes/CubeMesh.h"
 #include "Gpu/Meshes/QuadMesh.h"
 #include "Gpu/Rendering/Texture.h"
-#include "Math/Math.h"
 #include <cassert>
 
 // stb_image ist ein reiner C-Header (public domain) und wird hier genau einmal
@@ -48,9 +45,6 @@ RenderObject::RenderObject(const VulkanEngine* engine, const Descriptor& descrip
     auto texture = descriptor.texturePath;
 
     createMesh(meshType, vertexType);
-    createPipeline(vertexType);
-
-    mIsValid = mPipeline->pipeline() != VK_NULL_HANDLE;
 
     mHasTexture = (unsigned(vertexType) & unsigned(VertexFormat::TextureBit));
     if(mHasTexture) createTexture(texture.c_str());
@@ -64,8 +58,6 @@ RenderObject::~RenderObject()
     // Reihenfolge: erst die Descriptor-Sets (stecken in der Textur), dann das
     // Layout, dann das Mesh. Alles muss das Device ueberleben.
     mTexture.reset(nullptr);
-
-    mPipeline.reset(nullptr);
 
     mMesh.reset(nullptr);
     
@@ -103,29 +95,6 @@ void RenderObject::createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexT
     {
         mMesh.reset(nullptr);
         throw std::runtime_error(std::string("Could not initialize the mesh: ") + error.what());
-    }
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void RenderObject::createPipeline(VertexFormat vertexType)
-{
-    auto* factory = mEngine->pipelineFactory();
-
-    mPipeline = factory->createRenderPipeline
-    (
-        mEngine->renderShaderDir(),
-        mEngine->renderPass(),
-        mEngine->sampleCountFlagBits(),
-        vertexType,
-        sizeof(Math::mat4)
-    );
-
-    if (!mPipeline)
-    {
-        throw std::runtime_error
-        (
-            std::string("Could not create the render pipeline for vertex format %d", int(vertexType))
-        );
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

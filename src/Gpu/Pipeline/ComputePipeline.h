@@ -7,11 +7,11 @@ namespace Gpu::Pipeline {
 class PipelineFactory;
 //----------------------------------------------------------------------------------------------------------------------
 
-// Eine gebaute Grafik-Pipeline samt Layout.
+// Eine gebaute Compute-Pipeline samt Layout.
 //
 // Das Objekt entsteht immer ueber eine PipelineFactory und haelt einen Zeiger
-// auf sie. Die Factory zerstoert die Vulkan-Handles, sobald die RenderPipeline
-// zerstoert wird (~RenderPipeline -> PipelineFactory::destroy). Daraus folgt:
+// auf sie. Die Factory zerstoert die Vulkan-Handles, sobald die ComputePipeline
+// zerstoert wird (~ComputePipeline -> PipelineFactory::destroy). Daraus folgt:
 // Die Factory muss laenger leben als jede Pipeline, die sie erzeugt hat.
 class ComputePipeline
 {

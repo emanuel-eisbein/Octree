@@ -1,14 +1,22 @@
 #pragma once
 
-#include "Gpu/Rendering/VulkanRenderer.h"
+#include "Gui/Controler/TransformController.h"
+
 #include <QVulkanWindow>
 #include <QTimer>
 
+#include <cmath>
 #include <memory>
+#include <qevent.h>
+
+namespace Graphics 
+{
+    class Scene;
+}
 
 namespace Gpu::Rendering 
 {
-    class VulkanRendere;
+    class VulkanRenderer;
 }
 
 namespace Gpu 
@@ -23,8 +31,10 @@ namespace Gui {
 // Groessenaenderung erledigt QVulkanWindow selbst.
 class VulkanWindow : public QVulkanWindow
 {
-    using Renderer = Gpu::Rendering::VulkanRenderer;
-    using EnginePtr= std::unique_ptr<Gpu::VulkanEngine>;
+    using Renderer  = Gpu::Rendering::VulkanRenderer;
+    using EnginePtr = std::unique_ptr<Gpu::VulkanEngine>;
+    using ScenePtr  = std::unique_ptr<Graphics::Scene>;
+    using Transform = Gui::Controler::TransformController;
     
     public:
 
@@ -46,13 +56,22 @@ class VulkanWindow : public QVulkanWindow
         void mousePressEvent(QMouseEvent* event) override;
         void mouseReleaseEvent(QMouseEvent* event) override;
         void mouseMoveEvent(QMouseEvent* event) override;
+        void wheelEvent(QWheelEvent* event) override;
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        QPointF mLastMousePosition;
-        Renderer* mRenderer{nullptr};
-        EnginePtr mEngine{nullptr};
+        void buildScene();
+        void draw();
+        //--------------------------------------------------------------------------------------------------------------
+
+        QPointF     mLastMousePosition;
+        float       mFovy{M_PI_4};
+        Renderer*   mRenderer{nullptr};
+        EnginePtr   mEngine{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        ScenePtr    mScene{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // QVulkanWindow zeichnet nur auf Anfrage. Waehrend des Ziehens soll
@@ -61,7 +80,8 @@ class VulkanWindow : public QVulkanWindow
         // Ein requestUpdate() pro Maus-Event wuerde viele Frames ohne Pause
         // hintereinander starten, bevor die GPU den Frame-Slot freigegeben hat
         // (Validierungswarnung VUID-vkAcquireNextImageKHR-semaphore-01779).
-        QTimer mRenderTimer;
+        QTimer      mRenderTimer;
+        Transform   mTransform;
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

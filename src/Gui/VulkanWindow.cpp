@@ -1,10 +1,18 @@
 #include "VulkanWindow.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include "Gpu/VulkanEngine.h"
+#include "Graphics/RenderObject.h"
+#include "Graphics/Scene.h"
+#include "Gpu/Pipeline/PipelineFactory.h"
+#include "Math/Math.h"
 
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QResizeEvent>
-#include <qtimer.h>
+#include <algorithm>
+#include <cmath>
+#include <memory>
+
 
 using namespace Gui;
 
@@ -18,7 +26,7 @@ VulkanWindow::VulkanWindow()
 
     connect(&mRenderTimer, &QTimer::timeout, this, [this]
     {
-        requestUpdate();
+        draw();
     });
 
     mRenderTimer.start();
@@ -54,12 +62,20 @@ bool VulkanWindow::initEngine()
         return false;
     }
 
+    buildScene();
+
     return true;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanWindow::releaseEngine()
 {
+    for (auto& o : mScene->objects) 
+    {
+        o.reset(nullptr);
+    }
+
+    mScene.reset(nullptr);
     mEngine.reset(nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -73,62 +89,110 @@ QVulkanWindowRenderer* VulkanWindow::createRenderer()
 
 void VulkanWindow::resizeEvent(QResizeEvent* event)
 {
-    // Die Swapchain wird bewusst NICHT hier neu gebaut: QVulkanWindow erledigt
-    // das beim Start des naechsten Frames, wenn swapChainImageSize() nicht mehr
-    // zur Fenstergroesse passt. Hier nur den Frame sofort anstossen, damit beim
-    // Ziehen kein veraltetes Bild stehen bleibt.
+    const QSize size = event->size();
+    const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()): 1.0f;
+    mTransform.setPerspective(mFovy, aspect, 0.1f, 100.f);
+    if (mScene != nullptr) mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
     QVulkanWindow::resizeEvent(event);
-    //requestUpdate();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanWindow::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton)
-    {
-        mLastMousePosition = event->position();
-
-        // Ab jetzt bis zum Loslassen regelmaessig neu zeichnen.
-        //mRenderTimer.start();
-    }
-
+    mLastMousePosition = event->position();
     QVulkanWindow::mousePressEvent(event);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanWindow::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton)
-    {
-        //mRenderTimer.stop();
-
-        // Den letzten Stand noch zeichnen: das letzte Maus-Event kann den
-        // Timer-Tick knapp verpasst haben.
-        //requestUpdate();
-    }
-
     QVulkanWindow::mouseReleaseEvent(event);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 {
+    const QPointF currentPosition = event->position();
+    const QPointF delta = currentPosition - mLastMousePosition;
+    const bool    controlPressed = (event->modifiers() & Qt::ControlModifier);
+    mLastMousePosition = currentPosition;
+
     if (event->buttons() & Qt::LeftButton)
     {
-        const QPointF currentPosition = event->position();
-        const QPointF delta = currentPosition - mLastMousePosition;
-        const bool    controlPressed = (event->modifiers() & Qt::ControlModifier);
-        
-        mLastMousePosition = currentPosition;
+        mTransform.rotY(delta.x() * 0.02f / M_PI);
+        mTransform.rotX(delta.y() * 0.02f / M_PI);
+    }
 
-        if (mRenderer != nullptr) 
-        {
-            // Setzt nur die Matrizen; den Redraw macht der Render-Timer, der
-            // beim Druecken der linken Maustaste gestartet wurde.
-            mRenderer->mouseDragged(delta.x(), delta.y(), controlPressed);
-        }
+    if (event->buttons() & Qt::RightButton)
+    {
+        mTransform.rotZ(delta.x() * 0.05f / M_PI);
+    }
+
+    for (auto &o : mScene->objects) 
+    {
+        o->setObjectMatrix(mTransform.rotMatrix());
     }
 
     QVulkanWindow::mouseMoveEvent(event);
 }
 //----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::wheelEvent(QWheelEvent* event)
+{
+    const QSize size   = swapChainImageSize();
+    float delta =  event->angleDelta().y() * M_PI * 0.025 / 120;
+    const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()): 1.0f;
+
+    mFovy = std::clamp(mFovy + delta, 0.01f, M_PIf -0.01f);
+
+    mTransform.setPerspective(mFovy, aspect, 0.1f, 100.f);
+    if (mScene != nullptr) mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
+
+    QVulkanWindow::wheelEvent(event);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::buildScene()
+{
+    const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
+    
+    const auto descriptor = Graphics::Geometry::GeometryDiscriptor
+    {
+        Graphics::Geometry::GeometryDiscriptor::MeshTyp::CubeMesh, 
+        Graphics::VertexFormat::RenderPNTCVertex, 
+        texturePath.toStdString().c_str()
+    };
+
+    mScene = std::make_unique<Graphics::Scene>();
+
+    mScene->objects.push_back(mEngine->createRenderObject(descriptor));
+    mScene->objects.back()->setObjectMatrix(mTransform.rotMatrix());
+    mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
+
+    mScene->pipeline = mEngine->pipelineFactory()->createRenderPipeline
+    (
+        mEngine->renderShaderDir(),
+        mEngine->renderPass(),
+        mEngine->sampleCountFlagBits(),
+        descriptor.vertexType,
+        sizeof(Math::mat4)
+    );
+
+    if (!mScene->pipeline)
+    {
+        throw std::runtime_error
+        (
+            std::string("Could not create the render pipeline for vertex format %d", int(descriptor.vertexType))
+        );
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::draw()
+{
+    if(mRenderer == nullptr || mScene == nullptr) return;
+    mRenderer->setScene(mScene.get());
+    requestUpdate();
+}
+//----------------------------------------------------------------------------------------------------------------------
+

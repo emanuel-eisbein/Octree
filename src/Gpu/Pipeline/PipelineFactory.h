@@ -36,8 +36,8 @@ class PipelineFactory
 
     public:
 
-        using Pipeline    = Gpu::Pipeline::RenderPipeline;
-        using ComputePipeline = Gpu::Pipeline::ComputePipeline;
+        using Pipeline    = RenderPipeline;
+        using ComputePipeline = ComputePipeline;
         using PipelinePtr = std::unique_ptr<Pipeline>;
         using ComputePipelinePtr = std::unique_ptr<ComputePipeline>;
         //--------------------------------------------------------------------------------------------------------------
@@ -79,9 +79,25 @@ class PipelineFactory
         );
         //--------------------------------------------------------------------------------------------------------------
 
+        // Baut Layout und Pipeline fuer einen Compute-Shader.
+        //
+        // shaderPath ist der vollstaendige Pfad zur SPIR-V-Datei (z. B.
+        // shaderDir + "compute.spv"); einen Format-Umschalter wie bei den
+        // Grafik-Pipelines gibt es hier nicht.
+        //
+        // setLayouts/setLayoutCount beschreiben die Descriptor-Sets, die der
+        // Shader benutzt - spaeter werden mit denselben Layouts die
+        // Descriptor-Sets angelegt und gebunden. sizePushConstants > 0 legt
+        // einen Push-Constant-Block fuer die COMPUTE-Stage an.
+        //
+        // Bei einem Fehler bleibt nichts zurueck; der Rueckgabewert ist dann
+        // nullptr.
         ComputePipelinePtr createComputePipeline
         (
-            /*weiß nicht, was mann alles braucht, min phad zum compute shader*/
+            const std::string& shaderPath,
+            const VkDescriptorSetLayout* setLayouts = nullptr,
+            uint32_t setLayoutCount = 0,
+            uint32_t sizePushConstants = 0
         );
         //--------------------------------------------------------------------------------------------------------------
 

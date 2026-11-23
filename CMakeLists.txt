@@ -43,6 +43,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Pipeline/PipelineFactory.h"
     "${SOURCE_DIR}/Graphics/RenderObject.h"
     "${SOURCE_DIR}/Gpu/Rendering/Texture.h"
+    "${SOURCE_DIR}/Graphics/Scene.h"
     "${SOURCE_DIR}/Graphics/Vertices.h"
     "${SOURCE_DIR}/Graphics/Geometry/Cube.h"
     "${SOURCE_DIR}/Graphics/Geometry/Quad.h"

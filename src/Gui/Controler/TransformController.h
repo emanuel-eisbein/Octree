@@ -36,7 +36,7 @@ class TransformController
         void update();
         //--------------------------------------------------------------------------------------------------------------
 
-        float     mZoom;
+        float      mZoom;
         Math::vec3 mPosition;
         Math::vec3 mDirection;
         Math::vec3 mUp;

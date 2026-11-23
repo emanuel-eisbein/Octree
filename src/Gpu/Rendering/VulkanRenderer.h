@@ -1,42 +1,18 @@
 #pragma once
 
-
-#include "Gpu/VulkanEngine.h"
-#include "Gui/Controler/TransformController.h"
-
-#include <QVulkanWindow>
-
-#include <glm/glm.hpp>
-#include <memory>
-
-namespace Gpu
-{
-    class VulkanEngine;
-    
-    namespace Gpu::Pipeline
-    {
-        class PipelineFactory;
-    }
-
-    namespace Meshes 
-    {
-        class CubeMesh;
-    }
-}
+#include "Gui/VulkanWindow.h"
 
 namespace Graphics 
 {
-    class RenderObject;
+    class Scene;
 }
 
 namespace Gui
 {
-    class VulkanWindow;
+    //class VulkanWindow;
 }
 
 namespace Gpu::Rendering {
-
-class Texture;
 
 
 // Minimaler Renderer: ein Wuerfel mit Textur. Die Geometrie kommt aus
@@ -56,10 +32,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
 {
     private:
 
-        using Mesh                = Meshes::CubeMesh;
-        using RenderObjectPtr     = std::unique_ptr<Graphics::RenderObject>;
-        using EnginePtr           = std::unique_ptr<VulkanEngine>;
-        using TransformController = Gui::Controler::TransformController;
+        using Scene               = Graphics::Scene;
         using VulkanWindow        = Gui::VulkanWindow;
         //using VertexFormat    = Rendering::VertexFormat;
 
@@ -91,14 +64,10 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void releaseResources() override;
         //--------------------------------------------------------------------------------------------------------------
 
-        void mouseDragged(float dx, float dy, bool controlPressed);
+        void setScene(const Scene* scene) {mScene = scene;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
-
-        //void createPipeline();
-        //void createTexture();
-        //--------------------------------------------------------------------------------------------------------------
 
         /// @brief a reference pointer to the calling VulkanWindow
         VulkanWindow*          mWindow          = nullptr;
@@ -112,17 +81,7 @@ class VulkanRenderer : public QVulkanWindowRenderer
         VkDevice                mDevice          = VK_NULL_HANDLE;
         //--------------------------------------------------------------------------------------------------------------
 
-        //EnginePtr               mEngine{nullptr};        
-        //--------------------------------------------------------------------------------------------------------------
-
-        // View-Matrix: Kamera im Weltraum. Sie ist fest, weil sich die Kamera
-        // in diesem Beispiel nicht bewegt. Die Projektion entsteht pro Frame
-        // in startNextFrame(), weil sie vom Fensterseitenverhaeltnis abhaengt.
-        glm::mat4 mViewMatrix{1.0f};
-        //--------------------------------------------------------------------------------------------------------------
-
-        TransformController  mTransformController{};
-        RenderObjectPtr      mRenderObject{nullptr};
+        const Scene*         mScene{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

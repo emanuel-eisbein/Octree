@@ -1,8 +1,7 @@
 #pragma once
 
-#include "Gpu/Pipeline/RenderPipeline.h"
 #include "Gpu/Meshes/Mesh.h"
-#include "Graphics/Vertices.h"
+#include "Gpu/Rendering/Texture.h"
 #include "Math/Math.h"
 #include "Graphics/Geometry/GeometryDiscriptor.h"
 
@@ -16,11 +15,6 @@ namespace Gpu
     class VulkanEngine;
 }
 
-namespace Gpu::Rendering 
-{
-    class Texture;
-}
-
 namespace Graphics {
 
 class RenderObject
@@ -28,7 +22,6 @@ class RenderObject
     private:
 
         using Mesh        = Gpu::Meshes::Mesh;
-        using Pipeline    = Gpu::Pipeline::RenderPipeline;
         using Texture     = Gpu::Rendering::Texture;
         using VulkanEngine= Gpu::VulkanEngine;
         using VertexFormat= VertexFormat;
@@ -36,7 +29,6 @@ class RenderObject
 
         using MeshPtr     = std::unique_ptr<Mesh>;
         using TexturePtr  = std::unique_ptr<Texture>;
-        using PipelinePtr = std::unique_ptr<Pipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
     public:
@@ -57,7 +49,6 @@ class RenderObject
         const Mesh*     mesh()       const {return mMesh.get();}
         bool            hasTexture() const {return mHasTexture;}
         const Texture*  texture()    const {return mTexture.get();}
-        const Pipeline* pipeline()   const {return mPipeline.get();}
         //--------------------------------------------------------------------------------------------------------------
 
         // Objektmatrix: beschreibt, wo und wie das Objekt in der Welt liegt
@@ -71,7 +62,6 @@ class RenderObject
     private:
 
         void createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType);
-        void createPipeline(VertexFormat vertexType);
         void createTexture(const char* path);
         //--------------------------------------------------------------------------------------------------------------
 
@@ -86,9 +76,6 @@ class RenderObject
         
         // Einheitsmatrix: das Objekt steht unveraendert im Ursprung.
         Math::mat4          mObjectMatrix{Math::identity()};
-        //--------------------------------------------------------------------------------------------------------------
-        
-        PipelinePtr mPipeline{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -1,10 +1,6 @@
 #include "VulkanRenderer.h"
 
-#include "Gpu/Meshes/Mesh.h"
-#include "Gpu/Rendering/Texture.h"
-#include "Gpu/VulkanEngine.h"
-#include "Graphics/RenderObject.h"
-#include "Graphics/Geometry/GeometryDiscriptor.h"
+#include "Graphics/Scene.h"
 #include "Gui/VulkanWindow.h"
 
 #include <QCoreApplication>
@@ -81,100 +77,98 @@ void VulkanRenderer::startNextFrame()
     // direkt in diesem Command-Buffer stehen (keine Secondary-Buffer).
     mDeviceFunctions->vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
-    // Eine texturierte Pipeline ohne gebundene Textur wuerde die Validierung
-    // anschlagen lassen. In dem Fall bleibt es beim Clear.
-    const bool textured   = mRenderObject->hasTexture();//mPipeline && (unsigned(mPipeline->type()) & unsigned(VertexFormat::TextureBit));
-
-    const auto pipeline = mRenderObject->pipeline();
-
-    // Ohne gueltige Pipeline (z. B. Shader fehlt) nur clearen. vkCmdBindPipeline
-    // mit VK_NULL_HANDLE laesst manche Treiber abstuerzen. Ohne Mesh gibt es
-    // nichts zu zeichnen.
-    if (mRenderObject->isValid() )//&& hasTexture)
+    if (mScene != nullptr && mScene->objects.size() > 0) 
     {
-        mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
+        // only object 0 at the moment
+        const auto& object = mScene->objects[0];
 
-        VkDeviceSize offset = 0;
-
-        // Viewport und Scissor sind dynamisch, deshalb werden sie pro Frame
-        // gesetzt (Fenstergroesse kann sich aendern).
-        VkViewport viewport = { 0, 0, float(size.width()), float(size.height()), 0.0f, 1.0f };
-        VkRect2D   scissor  = { { 0, 0 }, { uint32_t(size.width()), uint32_t(size.height()) } };
-        mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-        mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-
-        // --- Matrizen -------------------------------------------------------
-        // Die Projektion haengt vom Fenster ab und entsteht deshalb pro Frame.
-        // perspectiveRH_ZO liefert die Vulkan-Tiefe in [0,1]; die OpenGL-
-        // Variante waere [-1,1] und wuerde mit dem Depth-Test nicht passen.
-        // Die Y-Spiegelung gleicht aus, dass Vulkan das NDC im Gegensatz zu
-        // OpenGL nach unten zaehlen laesst.
-
-        // TODO put it in a bether class
-        const float aspect = (size.height() > 0)
-                           ? float(size.width()) / float(size.height())
-                           : 1.0f;
-        mTransformController.setPerspective(glm::radians(60.0f), aspect, 0.1, 100.f);
-
-        mDeviceFunctions->vkCmdPushConstants
-        (
-            commandBuffer,
-            pipeline->layout(),
-            VK_SHADER_STAGE_VERTEX_BIT,
-            0,
-            //sizeof(PushConstants),
-            64,
-            &mTransformController.pvmMatrix() /*und weitere ?*/
-        );
-
-        // Bei der texturierten Variante gehoert der Sampler zu Set 0,
-        // Binding 0 - genau so, wie ihn PipelineFactory angelegt hat.
-        if (textured)
+        if (object->isValid() )
         {
-            VkDescriptorSet descriptorSet = mRenderObject->texture()->descriptorSet();
-            mDeviceFunctions->vkCmdBindDescriptorSets
+            const bool textured = object->hasTexture();
+            const auto pipeline = mScene->pipeline.get();
+
+            const Math::mat4& pvMat = mScene->perspectivView * object->objectMatrix();
+
+            mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
+
+            VkDeviceSize offset = 0;
+ 
+            // Viewport und Scissor sind dynamisch, deshalb werden sie pro Frame
+            // gesetzt (Fenstergroesse kann sich aendern).
+            VkViewport viewport = { 0, 0, float(size.width()), float(size.height()), 0.0f, 1.0f };
+            VkRect2D   scissor  = { { 0, 0 }, { uint32_t(size.width()), uint32_t(size.height()) } };
+            mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+            mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
+            mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
-                VK_PIPELINE_BIND_POINT_GRAPHICS,
                 pipeline->layout(),
+                VK_SHADER_STAGE_VERTEX_BIT,
                 0,
+                64,
+                &pvMat 
+            );
+
+            /*
+            mDeviceFunctions->vkCmdPushConstants
+            (
+                commandBuffer,
+                pipeline->layout(),
+                VK_SHADER_STAGE_VERTEX_BIT,
+                0,
+                sizeof(pvMat),
+                &pvMat 
+            );
+            */
+
+            if (textured)
+            {
+                VkDescriptorSet descriptorSet = object->texture()->descriptorSet();
+                mDeviceFunctions->vkCmdBindDescriptorSets
+                (
+                    commandBuffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    pipeline->layout(),
+                    0,
+                    1,
+                    &descriptorSet,
+                    0,
+                    nullptr
+                );
+            }
+
+            // Indiziert: Der Index-Buffer bestimmt, welche Vertices die Dreiecke
+            // des Wuerfels bilden. Er wird vor dem Draw gebunden.
+            mDeviceFunctions->vkCmdBindVertexBuffers
+            (
+                commandBuffer, 
+                0, 
+                1, 
+                object->mesh()->vertexBuffer(), 
+                &offset
+            );
+ 
+            mDeviceFunctions->vkCmdBindIndexBuffer
+            (
+                commandBuffer, 
+                object->mesh()->indexBuffer(), 
+                0, 
+                VK_INDEX_TYPE_UINT16
+            );
+ 
+            // Index-Anzahl und Topologie kommen ebenfalls vom Mesh, 1 Instanz,
+            // erster Index 0, Vertex-Offset 0, erste Instanz 0.
+            mDeviceFunctions->vkCmdDrawIndexed
+            (
+                commandBuffer,
+                object->mesh()->indexCount(),
                 1,
-                &descriptorSet,
                 0,
-                nullptr
+                0,
+                0
             );
         }
-
-        // Indiziert: Der Index-Buffer bestimmt, welche Vertices die Dreiecke
-        // des Wuerfels bilden. Er wird vor dem Draw gebunden.
-        mDeviceFunctions->vkCmdBindVertexBuffers
-        (
-            commandBuffer, 
-            0, 
-            1, 
-            mRenderObject->mesh()->vertexBuffer(), 
-            &offset
-        );
-
-        mDeviceFunctions->vkCmdBindIndexBuffer
-        (
-            commandBuffer, 
-            mRenderObject->mesh()->indexBuffer(), 
-            0, 
-            VK_INDEX_TYPE_UINT16
-        );
-
-        // Index-Anzahl und Topologie kommen ebenfalls vom Mesh, 1 Instanz,
-        // erster Index 0, Vertex-Offset 0, erste Instanz 0.
-        mDeviceFunctions->vkCmdDrawIndexed
-        (
-            commandBuffer,
-            mRenderObject->mesh()->indexCount(),
-            1,
-            0,
-            0,
-            0
-        );
     }
 
     mDeviceFunctions->vkCmdEndRenderPass(commandBuffer);
@@ -197,26 +191,22 @@ void VulkanRenderer::initResources()
 
     if (!mWindow->initEngine()) {qFatal("Could not init the vulkanEngine!");}
 
-    // View-Matrix: Die Kamera steht schraeg vor dem Wuerfel und blickt auf den
-    // Ursprung. lookAt rechnet die Welt in das Kamerakoordinatensystem um,
-    // ist also genau die inverse Kameratransformation.
-    // TODO muss raus und in controler
-    const glm::vec3 eye   (1.6f, 1.4f, 2.2f);
-    const glm::vec3 center(0.0f, 0.0f, 0.0f);
-    const glm::vec3 up    (0.0f, 1.0f, 0.0f);
+    // TEMPORAER: Smoke-Test fuer createComputePipeline.
+    /*
+    {
+        VkDescriptorSetLayout setLayout = mWindow->engine()->textureSetLayout();
 
-    // TODO raus
-    mViewMatrix = glm::lookAt(eye, center, up);
-    // TODO raus
-    const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
-    mRenderObject = mWindow->engine()->createRenderObject
-    ( Graphics::Geometry::GeometryDiscriptor
-        {
-            Graphics::Geometry::GeometryDiscriptor::MeshTyp::CubeMesh, 
-            Graphics::VertexFormat::RenderPNTCVertex, 
-            texturePath.toStdString().c_str()
-        }
-    );    
+        auto compute = mWindow->engine()->pipelineFactory()->createComputePipeline
+        (
+            mWindow->engine()->renderShaderDir() + "test.comp.spv",
+            &setLayout,
+            1,
+            16
+        );
+
+        fprintf(stderr, "DEBUG compute pipeline: %p\n", static_cast<void*>(compute.get()));
+    }
+    */   
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -231,31 +221,9 @@ void VulkanRenderer::releaseResources()
     // Pipeline ueberleben, weil RenderPipeline::~RenderPipeline() dort ihre
     // Handles freigibt. Alles muss vor dem Device-Teardown passieren.
 
-    mRenderObject.reset(nullptr);
     mWindow->releaseEngine();
 
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void VulkanRenderer::mouseDragged(float dx, float dy, bool controlPressed)
-{
-   
-    if (controlPressed)
-    {
-        mTransformController.rotZ(dx * 0.05f / M_PI);
-        mTransformController.zoom(-dy * 0.02f);
-    }
-    else
-    {
-        mTransformController.rotY(dx * 0.02f / M_PI);
-        mTransformController.rotX(dy * 0.02f / M_PI);
-    }
-
-    // Den Redraw stoesst das Fenster ueber seinen Render-Timer an; hier werden
-    // nur die Matrizen aktualisiert.
-
-    //qDebug() << mTransformController.pushConstants()->pvm[0][0];
 }
 //----------------------------------------------------------------------------------------------------------------------

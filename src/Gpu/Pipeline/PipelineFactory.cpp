@@ -160,6 +160,110 @@ PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
+(
+    const std::string& shaderPath,
+    const VkDescriptorSetLayout* setLayouts,
+    uint32_t setLayoutCount,
+    uint32_t sizePushConstants
+){
+    if (!isValid())
+    {
+        fprintf(stderr, "PipelineFactory: no device - no compute pipeline\n");
+        return nullptr;
+    }
+
+    // Ein Compute-Shader ist nur ein Shader-Modul; es gibt keine getrennten
+    // Vertex-/Fragment-Stufen wie bei der Grafik-Pipeline.
+    VkShaderModule module = VK_NULL_HANDLE;
+
+    if (!createShaderModule(shaderPath, "compute", &module))
+    {
+        return nullptr;
+    }
+
+    // Ab hier gehoert die Pipeline der Factory. Schlaegt ein Schritt fehl,
+    // raeumt der Destruktor des Objekts die bereits erzeugten Handles ab.
+    ComputePipelinePtr pipeline = std::make_unique<ComputePipeline>(this);
+
+    // Push-Constants gelten bei Compute nur fuer die COMPUTE-Stage. Wie bei
+    // den Grafik-Pipelines wird der Range nur deklariert, wenn der Shader
+    // wirklich einen Block erwartet.
+    VkPushConstantRange pushRange = {};
+    pushRange.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    pushRange.offset     = 0;
+    pushRange.size       = sizePushConstants;
+
+    VkPipelineLayoutCreateInfo layoutInfo = {};
+    layoutInfo.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = setLayoutCount;
+    layoutInfo.pSetLayouts    = setLayouts;
+
+    if (pushRange.size > 0)
+    {
+        layoutInfo.pushConstantRangeCount = 1;
+        layoutInfo.pPushConstantRanges    = &pushRange;
+    }
+
+    VkResult result = vkCreatePipelineLayout
+    (
+        mEngine->device(),
+        &layoutInfo,
+        nullptr,
+        &pipeline->mLayout
+    );
+
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "vkCreatePipelineLayout failed: %d\n", int(result));
+
+        pipeline->mLayout = VK_NULL_HANDLE;
+        vkDestroyShaderModule(mEngine->device(), module, nullptr);
+        return nullptr;
+    }
+
+    // Die Compute-Stage benutzt - anders als Vertex/Fragment - keinen
+    // Vertex-Input und keinen Renderpass. Alles Noetige steht in dieser
+    // einen Struktur.
+    VkPipelineShaderStageCreateInfo stage = {};
+    stage.sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stage.stage  = VK_SHADER_STAGE_COMPUTE_BIT;
+    stage.module = module;
+    stage.pName  = "main";
+
+    VkComputePipelineCreateInfo pipelineInfo = {};
+    pipelineInfo.sType  = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    pipelineInfo.stage  = stage;
+    pipelineInfo.layout = pipeline->mLayout;
+
+    result = vkCreateComputePipelines
+    (
+        mEngine->device(),
+        VK_NULL_HANDLE,     // kein Pipeline-Cache
+        1,
+        &pipelineInfo,
+        nullptr,
+        &pipeline->mPipeline
+    );
+
+    // Das Shader-Modul wird nur bis vkCreateComputePipelines gebraucht; der
+    // Code steckt danach im Pipeline-Objekt.
+    vkDestroyShaderModule(mEngine->device(), module, nullptr);
+
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "vkCreateComputePipelines failed: %d\n", int(result));
+
+        // Pipeline-Handle ist bei einem Fehler undefiniert - auf keinen Fall
+        // spaeter zerstoeren. Das Layout raeumt der Destruktor.
+        pipeline->mPipeline = VK_NULL_HANDLE;
+        return nullptr;
+    }
+
+    return pipeline;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 PipelineFactory::PipelinePtr PipelineFactory::create
 (
     const std::string& vertexShaderPath,
@@ -376,6 +480,29 @@ void PipelineFactory::destroy(Pipeline* pipeline)
 
     // Reihenfolge: Die Pipeline referenziert Layout und Set-Layout, das Layout
     // referenziert das Set-Layout. Also von aussen nach innen zerstoeren.
+    if (pipeline->mPipeline != VK_NULL_HANDLE)
+    {
+        vkDestroyPipeline(mEngine->device(), pipeline->mPipeline, nullptr);
+        pipeline->mPipeline = VK_NULL_HANDLE;
+    }
+
+    if (pipeline->mLayout != VK_NULL_HANDLE)
+    {
+        vkDestroyPipelineLayout(mEngine->device(), pipeline->mLayout, nullptr);
+        pipeline->mLayout = VK_NULL_HANDLE;
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void PipelineFactory::destroy(ComputePipeline* pipeline)
+{
+    if (!isValid() || pipeline == nullptr)
+    {
+        return;
+    }
+
+    // Wie bei der Grafik-Pipeline: zuerst das Objekt, das das Layout benutzt,
+    // dann das Layout selbst.
     if (pipeline->mPipeline != VK_NULL_HANDLE)
     {
         vkDestroyPipeline(mEngine->device(), pipeline->mPipeline, nullptr);
