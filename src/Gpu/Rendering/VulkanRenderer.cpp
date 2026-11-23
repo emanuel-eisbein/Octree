@@ -2,6 +2,7 @@
 
 #include "Graphics/Scene.h"
 #include "Gui/VulkanWindow.h"
+#include "Math/Math.h"
 
 #include <QCoreApplication>
 #include <QVulkanDeviceFunctions>
@@ -87,7 +88,7 @@ void VulkanRenderer::startNextFrame()
             const bool textured = object->hasTexture();
             const auto pipeline = mScene->pipeline.get();
 
-            const Math::mat4& pvMat = mScene->perspectivView * object->objectMatrix();
+            const Math::mat4& pvMat = mScene->perspectivView;// * object->objectMatrix();
 
             mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
 
@@ -106,21 +107,19 @@ void VulkanRenderer::startNextFrame()
                 pipeline->layout(),
                 VK_SHADER_STAGE_VERTEX_BIT,
                 0,
-                64,
+                sizeof(Math::mat4),
                 &pvMat 
             );
 
-            /*
             mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
                 pipeline->layout(),
                 VK_SHADER_STAGE_VERTEX_BIT,
-                0,
-                sizeof(pvMat),
-                &pvMat 
+                sizeof(Math::mat4),
+                sizeof(Math::mat4),
+                &object->objectMatrix()
             );
-            */
 
             if (textured)
             {

@@ -48,6 +48,11 @@ RenderObject::RenderObject(const VulkanEngine* engine, const Descriptor& descrip
 
     mHasTexture = (unsigned(vertexType) & unsigned(VertexFormat::TextureBit));
     if(mHasTexture) createTexture(texture.c_str());
+
+    // createMesh()/createTexture() werfen bei Fehlern; hier angekommen ist das
+    // Objekt also vollstaendig. Ohne dieses Flag wuerde der Renderer den Draw
+    // ueberspringen (schwarzes Bild ohne Fehlermeldung).
+    mIsValid = true;
 }
 //----------------------------------------------------------------------------------------------------------------------
 

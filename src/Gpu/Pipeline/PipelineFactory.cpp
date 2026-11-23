@@ -307,7 +307,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 
     // Ab hier gehoert die Pipeline der Factory. Schlaegt ein Schritt fehl,
     // raeumt der Destruktor des Objekts die bereits erzeugten Handles ab.
-    PipelinePtr pipeline = std::make_unique<RenderPipeline>(this, vertexInput.format);
+    PipelinePtr pipeline = std::make_unique<RenderPipeline>(this, vertexInput.sizePushConstants);
 
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;

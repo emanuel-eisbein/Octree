@@ -175,7 +175,7 @@ void VulkanWindow::buildScene()
         mEngine->renderPass(),
         mEngine->sampleCountFlagBits(),
         descriptor.vertexType,
-        sizeof(Math::mat4)
+        sizeof(Math::mat4) * 2
     );
 
     if (!mScene->pipeline)

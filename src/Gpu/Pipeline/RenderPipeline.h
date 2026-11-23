@@ -24,7 +24,7 @@ class RenderPipeline
         using Type = Graphics::VertexFormat;
         //--------------------------------------------------------------------------------------------------------------
 
-        explicit RenderPipeline(PipelineFactory* parent = nullptr, Type type = Type::NoVertex);
+        explicit RenderPipeline(PipelineFactory* parent = nullptr, unsigned sizePushConst = 0);
         ~RenderPipeline();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -36,7 +36,7 @@ class RenderPipeline
 
         VkPipeline            pipeline()            const {return mPipeline;}
         VkPipelineLayout      layout()              const {return mLayout;}
-        Type                  type()                const {return mType;}
+        //Type                  type()                const {return mType;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
@@ -44,7 +44,7 @@ class RenderPipeline
         VkPipeline            mPipeline{VK_NULL_HANDLE};
         VkPipelineLayout      mLayout{VK_NULL_HANDLE};
         PipelineFactory*      mFactory{nullptr};
-        Type                  mType{Type::NoVertex};
+        unsigned              mPushConstantsSize{0};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

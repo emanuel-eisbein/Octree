@@ -4,8 +4,9 @@
 
 using namespace Gpu::Pipeline;
 
-RenderPipeline::RenderPipeline(PipelineFactory* parent, Type type)
-    : mFactory(parent), mType(type)
+RenderPipeline::RenderPipeline(PipelineFactory* parent, unsigned sizePushConst)
+    : mFactory(parent)
+    , mPushConstantsSize(sizePushConst)
 {
 }
 //----------------------------------------------------------------------------------------------------------------------
