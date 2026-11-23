@@ -45,7 +45,7 @@ RenderObject::RenderObject(const VulkanEngine* engine, const Descriptor& descrip
     auto vertexType = descriptor.vertexType;
     auto texture = descriptor.texturePath;
 
-    createMesh(meshType, vertexType);
+    createMesh(meshType, vertexType, descriptor.param);
 
     mHasTexture = (unsigned(vertexType) & unsigned(VertexFormat::TextureBit));
     if(mHasTexture) createTexture(texture.c_str());
@@ -71,7 +71,7 @@ RenderObject::~RenderObject()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void RenderObject::createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType)
+void RenderObject::createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType, int param)
 {
     switch (meshType) 
     {
@@ -89,7 +89,7 @@ void RenderObject::createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexT
 
         case Descriptor::MeshTyp::SphereMesh:
         {
-            mMesh = (std::make_unique<Gpu::Meshes::IcosphereMesh>(mEngine, vertexType));
+            mMesh = (std::make_unique<Gpu::Meshes::IcosphereMesh>(mEngine, vertexType, param));
             break;
         }
 

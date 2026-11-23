@@ -58,9 +58,16 @@ void IcosphereMesh::createIndexBuffer()
     std::vector<uint16_t> indices;
     indices.reserve(triangles.size());
 
-    for (const uint32_t index : triangles)
+    // Icosphere::generateTriangles() liefert die Dreiecke im Uhrzeigersinn.
+    // Die Pipeline cullt mit VK_FRONT_FACE_COUNTER_CLOCKWISE die Rueckseiten
+    // weg; ohne das Umdrehen der beiden letzten Indizes wird die Vorderseite
+    // gecullt und man sieht die Innenseite der hinteren Halbkugel (deren
+    // Normalen zeigen dann vom Betrachter weg).
+    for (size_t i = 0; i + 2 < triangles.size(); i += 3)
     {
-        indices.push_back(uint16_t(index));
+        indices.push_back(uint16_t(triangles[i]));
+        indices.push_back(uint16_t(triangles[i + 2]));
+        indices.push_back(uint16_t(triangles[i + 1]));
     }
 
     uploadIndices(indices.data(), uint32_t(indices.size()));
@@ -69,7 +76,6 @@ void IcosphereMesh::createIndexBuffer()
 
 void IcosphereMesh::init()
 {
-    mSphere = Icosphere(4, true);
     createVertexBuffer();
     createIndexBuffer();
     mMeshTyp = MeshTyp::SphereMesh;

@@ -19,7 +19,9 @@ class IcosphereMesh: public Mesh
     
     public:
 
-        IcosphereMesh(const VulkanEngine* engine, VertexFormat format): Mesh(engine, format){}
+        IcosphereMesh(const VulkanEngine* engine, VertexFormat format, int order)
+        : Mesh(engine, format)
+        , mSphere(order){}
         //--------------------------------------------------------------------------------------------------------------
         
         void init() override;

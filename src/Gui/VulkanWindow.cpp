@@ -160,7 +160,8 @@ void VulkanWindow::buildScene()
     {
         Graphics::Geometry::GeometryDiscriptor::MeshTyp::SphereMesh, 
         Graphics::VertexFormat::RenderPNVertex, 
-        texturePath.toStdString().c_str()
+        texturePath.toStdString().c_str(),
+        8
     };
 
     mScene = std::make_unique<Graphics::Scene>();

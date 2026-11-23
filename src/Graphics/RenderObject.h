@@ -61,7 +61,7 @@ class RenderObject
 
     private:
 
-        void createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType);
+        void createMesh(Descriptor::MeshTyp meshType, VertexFormat vertexType, int param);
         void createTexture(const char* path);
         //--------------------------------------------------------------------------------------------------------------
 
