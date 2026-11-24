@@ -1,12 +1,18 @@
 #include "ComputePipeline.h"
 
 #include "Gpu/Pipeline/PipelineFactory.h"
+#include "Gpu/VulkanEngine.h"
 
 using namespace Gpu::Pipeline;
 
-ComputePipeline::ComputePipeline(PipelineFactory* parent)
+ComputePipeline::ComputePipeline(PipelineFactory* parent, Engine* engine)
     : mFactory(parent)
 {
+    if(!createDescriptoeSetLayout(engine))
+    {
+        // throw runtime error
+
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -21,5 +27,12 @@ ComputePipeline::~ComputePipeline()
         mFactory->destroy(this);
         mFactory = nullptr;
     }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool ComputePipeline::createDescriptoeSetLayout(Engine* engine)
+{
+    // descriptorset bauen und wenn erfolgreich true zurückgeben
+    return false;
 }
 //----------------------------------------------------------------------------------------------------------------------

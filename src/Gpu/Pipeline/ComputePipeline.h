@@ -2,6 +2,11 @@
 
 #include <vulkan/vulkan.h>
 
+namespace Gpu 
+{
+    class VulkanEngine;
+}
+
 namespace Gpu::Pipeline {
 
 class PipelineFactory;
@@ -17,9 +22,11 @@ class ComputePipeline
 {
     friend PipelineFactory;
 
+    using Engine = Gpu::VulkanEngine;
+
     public:
 
-        explicit ComputePipeline(PipelineFactory* parent);
+        explicit ComputePipeline(PipelineFactory* parent, Engine* engine);
         ~ComputePipeline();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -29,14 +36,18 @@ class ComputePipeline
         ComputePipeline& operator =(ComputePipeline&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
-        VkPipeline            pipeline()            const {return mPipeline;}
-        VkPipelineLayout      layout()              const {return mLayout;}
+        VkPipeline       pipeline()      const {return mPipeline;}
+        VkPipelineLayout layout()        const {return mLayout;}
+        VkDescriptorSet  descriptorSet() const {return mDescriptorSet;}   
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
+        bool createDescriptoeSetLayout(Engine* engine);
+
         VkPipeline            mPipeline{VK_NULL_HANDLE};
         VkPipelineLayout      mLayout{VK_NULL_HANDLE};
+        VkDescriptorSet       mDescriptorSet{VK_NULL_HANDLE};
         PipelineFactory*      mFactory{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };

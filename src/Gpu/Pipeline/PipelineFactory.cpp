@@ -186,8 +186,6 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
 PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
 (
     const std::string& shaderPath,
-    const VkDescriptorSetLayout* setLayouts,
-    uint32_t setLayoutCount,
     uint32_t sizePushConstants
 ){
     if (!isValid())
@@ -207,7 +205,7 @@ PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
 
     // Ab hier gehoert die Pipeline der Factory. Schlaegt ein Schritt fehl,
     // raeumt der Destruktor des Objekts die bereits erzeugten Handles ab.
-    ComputePipelinePtr pipeline = std::make_unique<ComputePipeline>(this);
+    ComputePipelinePtr pipeline = std::make_unique<ComputePipeline>(this, mEngine);
 
     // Push-Constants gelten bei Compute nur fuer die COMPUTE-Stage. Wie bei
     // den Grafik-Pipelines wird der Range nur deklariert, wenn der Shader
@@ -217,6 +215,7 @@ PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
     pushRange.offset     = 0;
     pushRange.size       = sizePushConstants;
 
+    // hier das deskriptorset der pipeline nutzen
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layoutInfo.setLayoutCount = setLayoutCount;

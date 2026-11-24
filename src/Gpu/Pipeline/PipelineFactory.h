@@ -95,8 +95,6 @@ class PipelineFactory
         ComputePipelinePtr createComputePipeline
         (
             const std::string& shaderPath,
-            const VkDescriptorSetLayout* setLayouts = nullptr,
-            uint32_t setLayoutCount = 0,
             uint32_t sizePushConstants = 0
         );
         //--------------------------------------------------------------------------------------------------------------

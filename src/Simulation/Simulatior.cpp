@@ -120,8 +120,6 @@ void Simulatior::init()
     mPipeline = mEngine->pipelineFactory()->createComputePipeline
     (
         mEngine->renderShaderDir() + "sum.comp.spv",
-        &mSetLayout,
-        1,
         0
     );
 
