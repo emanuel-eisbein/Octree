@@ -1,10 +1,11 @@
 #pragma once
 
 #include <QMainWindow>
-#include <qwidget.h>
+
 #include <vector>
 
 class QVulkanInstance;
+class QAction;
 
 namespace Gui {
 

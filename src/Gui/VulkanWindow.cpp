@@ -208,7 +208,7 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 void VulkanWindow::wheelEvent(QWheelEvent* event)
 {
     const QSize size   = swapChainImageSize();
-    float delta =  event->angleDelta().y() * M_PI * 0.025 / 120;
+    const float delta  = -event->angleDelta().y() * M_PI * 0.025 / 120;
     const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()): 1.0f;
 
     mFovy = std::clamp(mFovy + delta, 0.01f, M_PIf -0.01f);

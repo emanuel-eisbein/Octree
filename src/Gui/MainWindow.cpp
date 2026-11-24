@@ -7,8 +7,9 @@
 #include <QMenuBar>
 #include <QApplication>
 #include <QActionGroup>
-#include <qaction.h>
-#include <qwidget.h>
+#include <QWindowStateChangeEvent>
+#include <QWindow>
+#include <qnamespace.h>
 
 using namespace Gui;
 
@@ -93,9 +94,25 @@ void MainWindow::buildMenue()
     connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);
 
     auto* viewMenu = menuBar()->addMenu("&View");
+
+    // Fullscreen
+    auto* fullscreen = viewMenu->addAction("&Fullscreen");
+    fullscreen->setCheckable(true);
+    fullscreen->setShortcut(QKeySequence(Qt::Key_F11));
+
+    connect(fullscreen, &QAction::triggered, this,
+        [this](bool checked)
+        {
+            if (checked)    showFullScreen();
+            else            showNormal();
+        }
+    );
+    viewMenu->addSeparator();
+
     auto* showPanelAction = viewMenu->addAction("Show Side Panel");
     showPanelAction->setCheckable(true);
     showPanelAction->setChecked(true);
+    showPanelAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
     connect(showPanelAction, &QAction::toggled, mCurrendPannel, [this](bool visable)
     {
         mCurrendPannel->setVisible(visable);
@@ -112,11 +129,13 @@ void MainWindow::buildMenue()
     mainControlAction->setCheckable(true);
     mainControlAction->setData(static_cast<int>(SidePanelType::MainControl));
     panelGroup->addAction(mainControlAction);
+    mainControlAction->setChecked(true);
 
     auto* lightControlAction = viewMenu->addAction("Ligth Control");
     lightControlAction->setCheckable(true);
     lightControlAction->setData(static_cast<int>(SidePanelType::LightControl));
     panelGroup->addAction(lightControlAction);
+
     connect(panelGroup, &QActionGroup::triggered, this, 
         [this](QAction* action)
         {
