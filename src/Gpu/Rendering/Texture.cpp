@@ -434,8 +434,14 @@ bool Texture::uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t h
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers    = &commandBuffer;
 
-        uploaded = vkQueueSubmit(mEngine->queue(), 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS
-                && vkQueueWaitIdle(mEngine->queue()) == VK_SUCCESS;
+        uploaded = vkQueueSubmit
+        (
+            mEngine->graphicsQueue(), 
+            1, 
+            &submitInfo, 
+            VK_NULL_HANDLE
+        ) == VK_SUCCESS
+        && vkQueueWaitIdle(mEngine->graphicsQueue()) == VK_SUCCESS;
     }
 
     vkFreeCommandBuffers(mEngine->device(), mEngine->commandPool(), 1, &commandBuffer);

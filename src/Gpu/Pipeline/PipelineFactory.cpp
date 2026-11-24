@@ -46,7 +46,7 @@ PipelineFactory::~PipelineFactory()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-PipelineFactory::PipelinePtr PipelineFactory::createRenderPipeline
+PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
 (
     const std::string& shaderDir,
     VkRenderPass renderPass,
@@ -287,7 +287,7 @@ PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-PipelineFactory::PipelinePtr PipelineFactory::create
+PipelineFactory::RenderPipelinePtr PipelineFactory::create
 (
     const std::string& vertexShaderPath,
     const std::string& fragmentShaderPath,
@@ -330,7 +330,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 
     // Ab hier gehoert die Pipeline der Factory. Schlaegt ein Schritt fehl,
     // raeumt der Destruktor des Objekts die bereits erzeugten Handles ab.
-    PipelinePtr pipeline = std::make_unique<RenderPipeline>(this, vertexInput.sizePushConstants);
+    RenderPipelinePtr pipeline = std::make_unique<RenderPipeline>(this, vertexInput.sizePushConstants);
 
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -491,7 +491,7 @@ PipelineFactory::PipelinePtr PipelineFactory::create
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void PipelineFactory::destroy(Pipeline* pipeline)
+void PipelineFactory::destroy(RenderPipeline* pipeline)
 {
     // Ohne Device koennen die Handles nicht freigegeben werden. Das passiert
     // nur, wenn das Device schon weg ist; dann hat der Aufrufer die Objekte

@@ -2,7 +2,6 @@
 
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/BufferFactory.h"
-//#include "Gpu/Rendering/VulkanRenderer.h"
 #include "Graphics/RenderObject.h"
 
 #include <cstdio>

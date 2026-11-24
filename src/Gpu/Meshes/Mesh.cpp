@@ -83,7 +83,13 @@ void Mesh::uploadBuffer
 
     // 3. Kopieren. Schlaegt das fehl, ist das Ziel halb fertig und wird
     //    ebenfalls freigegeben - sonst blieben Buffer und Speicher zurueck.
-    if (!factory->copyBuffer(staging.buffer, target->buffer, size, dstAccess))
+    if (!factory->copyBuffer
+    (
+        staging.buffer, 
+        target->buffer, 
+        size, dstAccess, 
+        mEngine->graphicsQueue()
+    ))
     {
         factory->destroyBuffer(&staging);
         factory->destroyBuffer(target);

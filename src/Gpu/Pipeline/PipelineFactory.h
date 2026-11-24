@@ -36,9 +36,9 @@ class PipelineFactory
 
     public:
 
-        using Pipeline    = RenderPipeline;
-        using ComputePipeline = ComputePipeline;
-        using PipelinePtr = std::unique_ptr<Pipeline>;
+        //using Pipeline    = RenderPipeline;
+        using ComputePipeline    = ComputePipeline;
+        using RenderPipelinePtr  = std::unique_ptr<RenderPipeline>;
         using ComputePipelinePtr = std::unique_ptr<ComputePipeline>;
         //--------------------------------------------------------------------------------------------------------------
 
@@ -69,7 +69,7 @@ class PipelineFactory
         // shaderDir ist das Verzeichnis mit den .spv-Dateien und endet mit
         // einem '/'. Bei einem Fehler bleibt nichts zurueck; der Rueckgabewert
         // ist dann nullptr.
-        PipelinePtr createRenderPipeline
+        RenderPipelinePtr createRenderPipeline
         (
             const std::string& shaderDir,
             VkRenderPass renderPass,
@@ -104,7 +104,7 @@ class PipelineFactory
         // Gibt Pipeline, Layout und Descriptor-Set-Layout frei. Wird vom
         // Destruktor der RenderPipeline aufgerufen; mehrfaches Aufrufen ist
         // erlaubt.
-        void destroy(Pipeline* pipeline);
+        void destroy(RenderPipeline* pipeline);
         void destroy(ComputePipeline* pipeline);
         //--------------------------------------------------------------------------------------------------------------
 
@@ -127,7 +127,7 @@ class PipelineFactory
 
         // Gemeinsamer Bau: Shader laden, Layout (und bei withTexture das
         // Descriptor-Set-Layout) erzeugen, Pipeline anlegen.
-        PipelinePtr create
+        RenderPipelinePtr create
         (
             const std::string& vertexShaderPath,
             const std::string& fragmentShaderPath,
