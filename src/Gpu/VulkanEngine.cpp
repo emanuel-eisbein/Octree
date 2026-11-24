@@ -2,7 +2,7 @@
 
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/BufferFactory.h"
-#include "Gpu/Rendering/VulkanRenderer.h"
+//#include "Gpu/Rendering/VulkanRenderer.h"
 #include "Graphics/RenderObject.h"
 
 #include <cstdio>
@@ -15,7 +15,7 @@ VulkanEngine::VulkanEngine
     VkDevice              device, 
     VkPhysicalDevice      physicalDevice,
     VkCommandPool         commandPool,
-    VkQueue               queue,
+    VkQueue               graphicsQueue,
     uint32_t              graphicsQueueFamilyIndex,
     VkQueue               computeQueue,
     uint32_t              computeQueueFamilyIndex,
@@ -26,7 +26,7 @@ VulkanEngine::VulkanEngine
 : mDevice(device)
 , mPhysicalDevice(physicalDevice)
 , mCommandPool(commandPool)
-, mQueue(queue)
+, mGraphicsQueue(graphicsQueue)
 , mGraphicsQueueFamilyIndex(graphicsQueueFamilyIndex)
 , mComputeQueue(computeQueue)
 , mComputeQueueFamilyIndex(computeQueueFamilyIndex)
@@ -37,7 +37,7 @@ VulkanEngine::VulkanEngine
     mIsvalid =  (mDevice         != VK_NULL_HANDLE) &&
                 (mPhysicalDevice != VK_NULL_HANDLE) &&
                 (mCommandPool    != VK_NULL_HANDLE) &&
-                (mQueue          != VK_NULL_HANDLE);
+                (mGraphicsQueue  != VK_NULL_HANDLE);
 
     if (!isValid()) 
     {
@@ -115,7 +115,7 @@ VulkanEngine::RenderObjectPtr VulkanEngine::createRenderObject(const RenderObjec
 
 void VulkanEngine::reset()
 {
-    mQueue          = VK_NULL_HANDLE;
+    mGraphicsQueue  = VK_NULL_HANDLE;
     mCommandPool    = VK_NULL_HANDLE;
     mPhysicalDevice = VK_NULL_HANDLE;
     mDevice         = VK_NULL_HANDLE;

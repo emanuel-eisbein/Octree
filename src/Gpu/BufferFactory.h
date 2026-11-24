@@ -59,7 +59,8 @@ class BufferFactory
             VkBuffer source, 
             VkBuffer destination, 
             VkDeviceSize size,
-            VkAccessFlags dstAccessMask
+            VkAccessFlags dstAccessMask,
+            VkQueue queue
         );
         //--------------------------------------------------------------------------------------------------------------
         

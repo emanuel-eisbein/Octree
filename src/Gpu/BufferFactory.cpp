@@ -225,7 +225,8 @@ bool BufferFactory::copyBuffer
     VkBuffer source, 
     VkBuffer destination, 
     VkDeviceSize size, 
-    VkAccessFlags dstAccessMask
+    VkAccessFlags dstAccessMask,
+    VkQueue queue
 )
 {
     if
@@ -233,6 +234,7 @@ bool BufferFactory::copyBuffer
         !isValid()
         || source == VK_NULL_HANDLE
         || destination == VK_NULL_HANDLE
+        || queue == VK_NULL_HANDLE
         || size == 0
     )
     {
@@ -303,8 +305,8 @@ bool BufferFactory::copyBuffer
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBuffer;
-    vkQueueSubmit(mEngine->queue(), 1, &submitInfo, VK_NULL_HANDLE);
-    vkQueueWaitIdle(mEngine->queue());
+    vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
+    vkQueueWaitIdle(queue);
 
     vkFreeCommandBuffers
     (

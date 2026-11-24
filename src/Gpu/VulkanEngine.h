@@ -46,7 +46,7 @@ class VulkanEngine
             VkDevice              device, 
             VkPhysicalDevice      physicalDevice,
             VkCommandPool         commandPool,
-            VkQueue               queue,
+            VkQueue               graphicsQueue,
             uint32_t              graphicsQueueFamilyIndex,
             VkQueue               computeQueue,
             uint32_t              computeQueueFamilyIndex,
@@ -78,7 +78,7 @@ class VulkanEngine
         VkDevice         device()         const noexcept {return mDevice;}
         VkPhysicalDevice physicalDevice() const noexcept {return mPhysicalDevice;}
         VkCommandPool    commandPool()    const noexcept {return mCommandPool;}
-        VkQueue          queue()          const noexcept {return mQueue;}
+        VkQueue          graphicsQueue()          const noexcept {return mGraphicsQueue;}
         uint32_t         graphicsQueueFamilyIndex() const noexcept {return mGraphicsQueueFamilyIndex;}
         //--------------------------------------------------------------------------------------------------------------
 
@@ -106,7 +106,7 @@ class VulkanEngine
         VkDevice         mDevice{VK_NULL_HANDLE}; 
         VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
         VkCommandPool    mCommandPool{VK_NULL_HANDLE};
-        VkQueue          mQueue{VK_NULL_HANDLE};
+        VkQueue          mGraphicsQueue{VK_NULL_HANDLE};
         uint32_t         mGraphicsQueueFamilyIndex{0};
         VkQueue          mComputeQueue{VK_NULL_HANDLE};
         uint32_t         mComputeQueueFamilyIndex{0};
