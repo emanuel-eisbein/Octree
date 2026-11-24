@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "Gui/GpuView.h"
+#include "Gui/MainControlPanel.h"
 
 #include <QHBoxLayout>
 #include <QWidget>
@@ -17,17 +18,19 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
+    mMaincontrolPannel = new MainControlPanel(central);
+    mMaincontrolPannel->setFixedWidth(300);
+
     // GpuView ist ein normales QWidget; das native QVulkanWindow steckt darin.
-    mGpuView = new GpuView(instance, central);
+    // Das ControlPanel wird explizit uebergeben - frueher wurde hier der
+    // Widget-Parent faelschlich zu MainWindow* gecastet, was zu einem
+    // Nullpointer beim Zugriff auf mainControlPanel() fuehrte.
+    mGpuView = new GpuView(instance, mMaincontrolPannel, central);
     mGpuView->setMinimumSize(800, 600);
     mGpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    auto *sidePanel = new QWidget(central);
-    sidePanel->setFixedWidth(300);
-    sidePanel->setStyleSheet("background-color: #0000ff");
-
     layout->addWidget(mGpuView);
-    layout->addWidget(sidePanel);
+    layout->addWidget(mMaincontrolPannel);
 
     setCentralWidget(central);
 }
@@ -39,6 +42,12 @@ MainWindow::~MainWindow()
     {
         delete mGpuView;
         mGpuView = nullptr;
+    }
+
+    if(mMaincontrolPannel != nullptr)
+    {
+        delete mMaincontrolPannel;
+        mMaincontrolPannel = nullptr;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

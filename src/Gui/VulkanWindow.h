@@ -3,6 +3,7 @@
 #include "Gui/Controler/TransformController.h"
 #include "Simulation/Simulatior.h"
 
+
 #include <QVulkanWindow>
 #include <QTimer>
 
@@ -27,6 +28,8 @@ namespace Gpu
 
 namespace Gui {
 
+class MainControlPanel;
+
 // QVulkanWindow-Subklasse: liefert den Renderer und stoesst beim Resize nur den
 // naechsten Frame an. Swapchain, Present und das Neubauen der Swapchain bei
 // Groessenaenderung erledigt QVulkanWindow selbst.
@@ -40,7 +43,7 @@ class VulkanWindow : public QVulkanWindow
     
     public:
 
-        VulkanWindow();
+        VulkanWindow(MainControlPanel* controlPanel);
         ~VulkanWindow();
         bool initEngine();
         void releaseEngine();
@@ -75,6 +78,7 @@ class VulkanWindow : public QVulkanWindow
         //--------------------------------------------------------------------------------------------------------------
 
         void buildScene();
+        void startStopSimulation(bool running);
         void draw();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -94,7 +98,7 @@ class VulkanWindow : public QVulkanWindow
 
         // Laeuft der Simulation-Thread? Der Zeiger auf dieses struct geht an
         // den Simulatior; es muss daher laenger leben als mSimulation.
-        Simulation::Simulatior::Parameter mSimulationParameter{};
+        //Simulation::Simulatior::Parameter mSimulationParameter{};
         //--------------------------------------------------------------------------------------------------------------
 
         ScenePtr    mScene{nullptr};
@@ -106,8 +110,9 @@ class VulkanWindow : public QVulkanWindow
         // Ein requestUpdate() pro Maus-Event wuerde viele Frames ohne Pause
         // hintereinander starten, bevor die GPU den Frame-Slot freigegeben hat
         // (Validierungswarnung VUID-vkAcquireNextImageKHR-semaphore-01779).
-        QTimer      mRenderTimer;
-        Transform   mTransform;
+        QTimer            mRenderTimer;
+        Transform         mTransform;
+        MainControlPanel* mControlPanel{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

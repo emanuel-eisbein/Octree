@@ -185,8 +185,10 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
 
 PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
 (
-    const std::string& shaderPath,
-    uint32_t sizePushConstants
+    const std::string&                  shaderPath,
+    const VkDescriptorSetLayoutBinding* bindings,
+    uint32_t                            bindingCount,
+    uint32_t                            sizePushConstants
 ){
     if (!isValid())
     {
@@ -205,7 +207,16 @@ PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
 
     // Ab hier gehoert die Pipeline der Factory. Schlaegt ein Schritt fehl,
     // raeumt der Destruktor des Objekts die bereits erzeugten Handles ab.
-    ComputePipelinePtr pipeline = std::make_unique<ComputePipeline>(this, mEngine);
+    // Die ComputePipeline legt ihr Descriptor-Set-Layout, den Pool und das Set
+    // selbst an.
+    ComputePipelinePtr pipeline = std::make_unique<ComputePipeline>(this, mEngine, bindings, bindingCount);
+
+    if (!pipeline->isValid())
+    {
+        fprintf(stderr, "PipelineFactory: compute pipeline has no descriptor set\n");
+        vkDestroyShaderModule(mEngine->device(), module, nullptr);
+        return nullptr;
+    }
 
     // Push-Constants gelten bei Compute nur fuer die COMPUTE-Stage. Wie bei
     // den Grafik-Pipelines wird der Range nur deklariert, wenn der Shader
@@ -215,11 +226,14 @@ PipelineFactory::ComputePipelinePtr PipelineFactory::createComputePipeline
     pushRange.offset     = 0;
     pushRange.size       = sizePushConstants;
 
-    // hier das deskriptorset der pipeline nutzen
+    // Das Pipeline-Layout benutzt das Descriptor-Set-Layout, das die
+    // ComputePipeline fuer ihren Shader angelegt hat.
+    const VkDescriptorSetLayout setLayout = pipeline->descriptorSetLayout();
+
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType          = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layoutInfo.setLayoutCount = setLayoutCount;
-    layoutInfo.pSetLayouts    = setLayouts;
+    layoutInfo.setLayoutCount = (setLayout != VK_NULL_HANDLE) ? 1u : 0u;
+    layoutInfo.pSetLayouts    = (setLayout != VK_NULL_HANDLE) ? &setLayout : nullptr;
 
     if (pushRange.size > 0)
     {
@@ -535,6 +549,20 @@ void PipelineFactory::destroy(ComputePipeline* pipeline)
     {
         vkDestroyPipelineLayout(mEngine->device(), pipeline->mLayout, nullptr);
         pipeline->mLayout = VK_NULL_HANDLE;
+    }
+
+    // Der Pool gibt das Descriptor-Set mit frei; das Layout danach.
+    if (pipeline->mDescriptorPool != VK_NULL_HANDLE)
+    {
+        vkDestroyDescriptorPool(mEngine->device(), pipeline->mDescriptorPool, nullptr);
+        pipeline->mDescriptorPool = VK_NULL_HANDLE;
+        pipeline->mDescriptorSet  = VK_NULL_HANDLE;
+    }
+
+    if (pipeline->mDescriptorSetLayout != VK_NULL_HANDLE)
+    {
+        vkDestroyDescriptorSetLayout(mEngine->device(), pipeline->mDescriptorSetLayout, nullptr);
+        pipeline->mDescriptorSetLayout = VK_NULL_HANDLE;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

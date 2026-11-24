@@ -1,15 +1,18 @@
 #include "VulkanWindow.h"
+
+#include "Gui/MainControlPanel.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include "Gpu/VulkanEngine.h"
+#include "Gpu/Pipeline/PipelineFactory.h"
 #include "Graphics/RenderObject.h"
 #include "Graphics/Scene.h"
-#include "Gpu/Pipeline/PipelineFactory.h"
 #include "Math/Math.h"
 
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QResizeEvent>
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -17,7 +20,7 @@
 
 using namespace Gui;
 
-VulkanWindow::VulkanWindow()
+VulkanWindow::VulkanWindow(MainControlPanel* controlPanel) : mControlPanel(controlPanel)
 {
     // Qt legt beim Erzeugen des Devices von sich aus nur die Graphics-Queue
     // an. Der Modifier laeuft genau zwischen "Queue-Familie waehlen" und
@@ -48,6 +51,11 @@ VulkanWindow::VulkanWindow()
     });
 
     mRenderTimer.start();
+
+    connect(mControlPanel, &MainControlPanel::simulationToggled, this, [this](bool running)
+    {
+        startStopSimulation(running);
+    });
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -173,9 +181,9 @@ void VulkanWindow::requestComputeQueue
 
     fprintf
     (
-        stderr,
-        "VulkanWindow: compute queue = family %u, queue 0\n",
-        mComputeQueueFamilyIndex
+        stdout,
+        "VulkanWindow: compute queue = family %u, queue %u\n",
+        mComputeQueueFamilyIndex, mComputeQueueIndex
     );
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -239,12 +247,8 @@ bool VulkanWindow::initEngine()
     // Compute-Simulation: eigene Queue, eigener Thread. init() legt die
     // Vulkan-Ressourcen hier auf dem GUI-Thread an; erst start() startet den
     // Worker.
-    mSimulation = std::make_unique<Simulation::Simulatior>(&mSimulationParameter, mEngine.get());
-
-    if (mSimulation->isValid())
-    {
-        mSimulation->start();
-    }
+    assert(mControlPanel != nullptr);
+    mSimulation = std::make_unique<Simulation::Simulatior>(mControlPanel->simulationParameter(), mEngine.get());
 
     return true;
 }
@@ -387,6 +391,21 @@ void VulkanWindow::draw()
     if(mRenderer == nullptr || mScene == nullptr) return;
     mRenderer->setScene(mScene.get());
     requestUpdate();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::startStopSimulation(bool running)
+{
+    if (running) 
+    {
+        mSimulation->stop();
+    }
+    else 
+    {
+        mSimulation->start();
+    }
+
+    mControlPanel->update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 

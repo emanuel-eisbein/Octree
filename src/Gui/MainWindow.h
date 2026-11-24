@@ -7,6 +7,7 @@ class QVulkanInstance;
 namespace Gui {
 
 class GpuView;
+class MainControlPanel;
 
 class MainWindow : public QMainWindow
 {
@@ -27,11 +28,13 @@ class MainWindow : public QMainWindow
         //--------------------------------------------------------------------------------------------------------------
 
         GpuView* gpuView() const {return mGpuView;}
+        MainControlPanel* mainControlPanel() const {return mMaincontrolPannel;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        GpuView* mGpuView{nullptr};
+        GpuView*            mGpuView{nullptr};
+        MainControlPanel*   mMaincontrolPannel{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

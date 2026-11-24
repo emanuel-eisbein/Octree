@@ -31,6 +31,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/GpuView.cpp"
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
     "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
+    "${SOURCE_DIR}/Gui/MainControlPanel.cpp"
     "${SOURCE_DIR}/Math/Math.cpp"
     "${SOURCE_DIR}/Simulation/Simulatior.cpp"
     "${SOURCE_DIR}/main.cpp"
@@ -61,8 +62,10 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gui/GpuView.h"
     "${SOURCE_DIR}/Gui/MainWindow.h"
     "${SOURCE_DIR}/Gui/VulkanWindow.h"
+    "${SOURCE_DIR}/Gui/MainControlPanel.h"
     "${SOURCE_DIR}/Math/Math.h"
     "${SOURCE_DIR}/Simulation/Simulatior.h"
+    "${SOURCE_DIR}/Simulation/Parameter.h"
 )
 
 # libraies
@@ -216,6 +219,10 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${GLM_INCLUDE_DIR}
 )
 
+# compile
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    $<$<CONFIG:Debug>:DEBUG>
+)
 
 # linking
 target_link_libraries(${PROJECT_NAME} PRIVATE

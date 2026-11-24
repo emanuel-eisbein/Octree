@@ -7,6 +7,7 @@ class QVulkanInstance;
 namespace Gui {
 
 class VulkanWindow;
+class MainControlPanel;
 
 // Widget, das ein QVulkanWindow einbettet.
 //
@@ -19,7 +20,14 @@ class GpuView : public QWidget
 
     public:
 
-        explicit GpuView(QVulkanInstance* instance, QWidget* parent = nullptr);
+        // controlPanel wird an das VulkanWindow weitergereicht; es muss laenger
+        // leben als das Fenster (in MainWindow ist das der Fall).
+        explicit GpuView
+        (
+            QVulkanInstance*  instance,
+            MainControlPanel* controlPanel,
+            QWidget*          parent = nullptr
+        );
         ~GpuView();
         GpuView(const GpuView&) = delete;
         GpuView(GpuView&&) = delete;

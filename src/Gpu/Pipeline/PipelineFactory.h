@@ -85,17 +85,20 @@ class PipelineFactory
         // shaderDir + "compute.spv"); einen Format-Umschalter wie bei den
         // Grafik-Pipelines gibt es hier nicht.
         //
-        // setLayouts/setLayoutCount beschreiben die Descriptor-Sets, die der
-        // Shader benutzt - spaeter werden mit denselben Layouts die
-        // Descriptor-Sets angelegt und gebunden. sizePushConstants > 0 legt
-        // einen Push-Constant-Block fuer die COMPUTE-Stage an.
+        // bindings/bindingCount beschreiben das Descriptor-Set, das der Shader
+        // benutzt. Die ComputePipeline legt daraus selbst Layout, Pool und Set
+        // an; der Aufrufer schreibt anschliessend seine Buffer in
+        // pipeline->descriptorSet(). sizePushConstants > 0 legt einen
+        // Push-Constant-Block fuer die COMPUTE-Stage an.
         //
         // Bei einem Fehler bleibt nichts zurueck; der Rueckgabewert ist dann
         // nullptr.
         ComputePipelinePtr createComputePipeline
         (
-            const std::string& shaderPath,
-            uint32_t sizePushConstants = 0
+            const std::string&                  shaderPath,
+            const VkDescriptorSetLayoutBinding* bindings = nullptr,
+            uint32_t                            bindingCount = 0,
+            uint32_t                            sizePushConstants = 0
         );
         //--------------------------------------------------------------------------------------------------------------
 
