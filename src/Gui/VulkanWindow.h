@@ -78,8 +78,8 @@ class VulkanWindow : public QVulkanWindow
         //--------------------------------------------------------------------------------------------------------------
 
         void buildScene();
-        void startStopSimulation(bool running);
         void draw();
+        void startStopSimulation(bool running);
         //--------------------------------------------------------------------------------------------------------------
 
         QPointF     mLastMousePosition;

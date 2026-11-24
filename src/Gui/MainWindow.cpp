@@ -4,6 +4,11 @@
 
 #include <QHBoxLayout>
 #include <QWidget>
+#include <QMenuBar>
+#include <QApplication>
+#include <QActionGroup>
+#include <qaction.h>
+#include <qwidget.h>
 
 using namespace Gui;
 
@@ -18,21 +23,32 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    mMaincontrolPannel = new MainControlPanel(central);
-    mMaincontrolPannel->setFixedWidth(300);
+    auto* maincontrolPannel = new MainControlPanel(central);
+    maincontrolPannel->setFixedWidth(300);
+    mSidePanels.push_back(maincontrolPannel);
+
+    auto* ligthControlPannel = new QWidget(central);
+    ligthControlPannel->setFixedWidth(300);
+    mSidePanels.push_back(ligthControlPannel);
+
+    mCurrendPannel = maincontrolPannel;
 
     // GpuView ist ein normales QWidget; das native QVulkanWindow steckt darin.
     // Das ControlPanel wird explizit uebergeben - frueher wurde hier der
     // Widget-Parent faelschlich zu MainWindow* gecastet, was zu einem
     // Nullpointer beim Zugriff auf mainControlPanel() fuehrte.
-    mGpuView = new GpuView(instance, mMaincontrolPannel, central);
+    mGpuView = new GpuView(instance, maincontrolPannel, central);
     mGpuView->setMinimumSize(800, 600);
     mGpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     layout->addWidget(mGpuView);
-    layout->addWidget(mMaincontrolPannel);
+    layout->addWidget(maincontrolPannel);
+
+    mMainLayout = layout;
 
     setCentralWidget(central);
+
+    buildMenue();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -44,10 +60,68 @@ MainWindow::~MainWindow()
         mGpuView = nullptr;
     }
 
-    if(mMaincontrolPannel != nullptr)
+    for (auto* w: mSidePanels) 
     {
-        delete mMaincontrolPannel;
-        mMaincontrolPannel = nullptr;
+        if(w != nullptr)
+        {
+            delete w;
+            w = nullptr;
+        }
     }
+    mCurrendPannel = nullptr;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void MainWindow::selectSidePanel(QAction* action)
+{
+    int id = action->data().toInt();
+
+    mCurrendPannel->hide();
+    mMainLayout->removeWidget(mCurrendPannel);
+    mCurrendPannel = mSidePanels[id];
+    mMainLayout->addWidget(mCurrendPannel);
+    mCurrendPannel->setVisible(mSidePanelVisable);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void MainWindow::buildMenue()
+{
+
+    auto* fileMenu = menuBar()->addMenu("&File");
+    auto* quitAction = fileMenu->addAction("&Quit");
+    quitAction->setShortcut(QKeySequence::Quit);
+    connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);
+
+    auto* viewMenu = menuBar()->addMenu("&View");
+    auto* showPanelAction = viewMenu->addAction("Show Side Panel");
+    showPanelAction->setCheckable(true);
+    showPanelAction->setChecked(true);
+    connect(showPanelAction, &QAction::toggled, mCurrendPannel, [this](bool visable)
+    {
+        mCurrendPannel->setVisible(visable);
+        mSidePanelVisable = visable;
+    });
+
+    viewMenu->addSeparator();
+
+    // Aktuelles Sidepanel auswählen
+    auto* panelGroup = new QActionGroup(viewMenu);
+    panelGroup->setExclusive(true);
+
+    auto* mainControlAction = viewMenu->addAction("Main Control");
+    mainControlAction->setCheckable(true);
+    mainControlAction->setData(static_cast<int>(SidePanelType::MainControl));
+    panelGroup->addAction(mainControlAction);
+
+    auto* lightControlAction = viewMenu->addAction("Ligth Control");
+    lightControlAction->setCheckable(true);
+    lightControlAction->setData(static_cast<int>(SidePanelType::LightControl));
+    panelGroup->addAction(lightControlAction);
+    connect(panelGroup, &QActionGroup::triggered, this, 
+        [this](QAction* action)
+        {
+            selectSidePanel(action);
+        }
+    );
 }
 //----------------------------------------------------------------------------------------------------------------------

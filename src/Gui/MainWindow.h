@@ -1,17 +1,20 @@
 #pragma once
 
 #include <QMainWindow>
+#include <qwidget.h>
+#include <vector>
 
 class QVulkanInstance;
 
 namespace Gui {
 
 class GpuView;
-class MainControlPanel;
 
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
+
+    using SidePanels = std::vector<QWidget*>;
 
     public:
 
@@ -28,13 +31,26 @@ class MainWindow : public QMainWindow
         //--------------------------------------------------------------------------------------------------------------
 
         GpuView* gpuView() const {return mGpuView;}
-        MainControlPanel* mainControlPanel() const {return mMaincontrolPannel;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        GpuView*            mGpuView{nullptr};
-        MainControlPanel*   mMaincontrolPannel{nullptr};
+        enum class SidePanelType
+        {
+            MainControl,
+            LightControl
+        };
+        //--------------------------------------------------------------------------------------------------------------
+
+        void selectSidePanel(QAction* action);
+        void buildMenue();
+        //--------------------------------------------------------------------------------------------------------------
+
+        GpuView*   mGpuView{nullptr};
+        QWidget*   mCurrendPannel{nullptr};
+        QLayout*   mMainLayout{nullptr};
+        SidePanels mSidePanels;
+        bool       mSidePanelVisable{true};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

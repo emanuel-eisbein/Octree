@@ -40,7 +40,8 @@ void main()
 
     // Sattes, aber nicht grelles Grün als Grundfarbe; der Glanz bleibt weiß
     // und setzt sich davon ab.
-    vec3 baseColor = vec3(0.02f, 0.85f, 0.02f);
+    //const vec3 baseColor = vec3(0.02f, 0.85f, 0.02f);
+    const vec3 baseColor = vec3(1.f, 0.f, 0.f);
 
     // 3. Ambient
     vec3 ambient = ambientColor * baseColor * ambientStrength;

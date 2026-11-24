@@ -59,135 +59,6 @@ VulkanWindow::VulkanWindow(MainControlPanel* controlPanel) : mControlPanel(contr
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void VulkanWindow::requestComputeQueue
-(
-    const VkQueueFamilyProperties*  queueFamilies,
-    uint32_t                        queueFamilyCount,
-    QList<VkDeviceQueueCreateInfo>& createInfos
-)
-{
-    if (queueFamilies == nullptr || queueFamilyCount == 0)
-    {
-        return;
-    }
-
-    // VkDeviceQueueCreateInfo speichert nur einen Zeiger auf die Priorities.
-    // Die Arrays muessen deshalb bis vkCreateDevice gueltig bleiben; statische
-    // Speicherdauer ist hier die einfachste Loesung.
-    static const float kSinglePriority      = 1.0f;
-    static const float kDoublePriority[2]   = { 1.0f, 1.0f };
-
-    const uint32_t graphicsFamily = graphicsQueueFamilyIndex();
-    int32_t        chosenFamily   = -1;
-
-    // 1. Bevorzugt eine reine Compute-Familie (COMPUTE ohne GRAPHICS). Sie
-    //    teilt sich keine Hardware mit dem Rendering.
-    for (uint32_t i = 0; i < queueFamilyCount; ++i)
-    {
-        const VkQueueFamilyProperties& family = queueFamilies[i];
-
-        const bool hasCompute  = (family.queueFlags & VK_QUEUE_COMPUTE_BIT)  != 0;
-        const bool hasGraphics = (family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
-
-        if (hasCompute && !hasGraphics && family.queueCount > 0)
-        {
-            chosenFamily = int32_t(i);
-            break;
-        }
-    }
-
-    // 2. Sonst jede andere Familie, die Compute kann.
-    if (chosenFamily < 0)
-    {
-        for (uint32_t i = 0; i < queueFamilyCount; ++i)
-        {
-            if (i == graphicsFamily) continue;
-
-            const VkQueueFamilyProperties& family = queueFamilies[i];
-            const bool hasCompute = (family.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
-
-            if (hasCompute && family.queueCount > 0)
-            {
-                chosenFamily = int32_t(i);
-                break;
-            }
-        }
-    }
-
-    // 3. Notfall: die Graphics-Familie, sofern sie eine zweite Queue hat.
-    const bool useSecondGraphicsQueue =
-        (chosenFamily < 0) &&
-        (graphicsFamily < queueFamilyCount) &&
-        (queueFamilies[graphicsFamily].queueCount >= 2);
-
-    if (useSecondGraphicsQueue)
-    {
-        chosenFamily = int32_t(graphicsFamily);
-    }
-
-    if (chosenFamily < 0)
-    {
-        fprintf(stderr, "VulkanWindow: no compute queue available\n");
-        return;
-    }
-
-    mComputeQueueFamilyIndex = uint32_t(chosenFamily);
-    mHasComputeQueue         = true;
-
-    // Qt hat fuer die Graphics-Familie schon einen Eintrag angelegt. Pro
-    // Familie ist nur ein Eintrag erlaubt, deshalb wird dieser im Notfall
-    // erweitert statt einen zweiten anzuhängen.
-    if (useSecondGraphicsQueue)
-    {
-        mComputeQueueIndex = 1;
-
-        for (VkDeviceQueueCreateInfo& info : createInfos)
-        {
-            if (info.queueFamilyIndex == graphicsFamily)
-            {
-                info.queueCount       = 2;
-                info.pQueuePriorities = kDoublePriority;
-
-                fprintf
-                (
-                    stderr,
-                    "VulkanWindow: compute queue = graphics family %u, queue 1\n",
-                    graphicsFamily
-                );
-                return;
-            }
-        }
-
-        // Sollte nicht vorkommen; zur Sicherheit selbst anlegen.
-        VkDeviceQueueCreateInfo info = {};
-        info.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-        info.queueFamilyIndex = graphicsFamily;
-        info.queueCount       = 2;
-        info.pQueuePriorities = kDoublePriority;
-        createInfos.append(info);
-
-        return;
-    }
-
-    mComputeQueueIndex = 0;
-
-    VkDeviceQueueCreateInfo info = {};
-    info.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-    info.queueFamilyIndex = mComputeQueueFamilyIndex;
-    info.queueCount       = 1;
-    info.pQueuePriorities = &kSinglePriority;
-
-    createInfos.append(info);
-
-    fprintf
-    (
-        stdout,
-        "VulkanWindow: compute queue = family %u, queue %u\n",
-        mComputeQueueFamilyIndex, mComputeQueueIndex
-    );
-}
-//----------------------------------------------------------------------------------------------------------------------
-
 VulkanWindow::~VulkanWindow()
 {
     // Die Simulation benutzt Vulkan-Handles aus dem Engine und muss deshalb
@@ -349,6 +220,135 @@ void VulkanWindow::wheelEvent(QWheelEvent* event)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void VulkanWindow::requestComputeQueue
+(
+    const VkQueueFamilyProperties*  queueFamilies,
+    uint32_t                        queueFamilyCount,
+    QList<VkDeviceQueueCreateInfo>& createInfos
+)
+{
+    if (queueFamilies == nullptr || queueFamilyCount == 0)
+    {
+        return;
+    }
+
+    // VkDeviceQueueCreateInfo speichert nur einen Zeiger auf die Priorities.
+    // Die Arrays muessen deshalb bis vkCreateDevice gueltig bleiben; statische
+    // Speicherdauer ist hier die einfachste Loesung.
+    static const float kSinglePriority      = 1.0f;
+    static const float kDoublePriority[2]   = { 1.0f, 1.0f };
+
+    const uint32_t graphicsFamily = graphicsQueueFamilyIndex();
+    int32_t        chosenFamily   = -1;
+
+    // 1. Bevorzugt eine reine Compute-Familie (COMPUTE ohne GRAPHICS). Sie
+    //    teilt sich keine Hardware mit dem Rendering.
+    for (uint32_t i = 0; i < queueFamilyCount; ++i)
+    {
+        const VkQueueFamilyProperties& family = queueFamilies[i];
+
+        const bool hasCompute  = (family.queueFlags & VK_QUEUE_COMPUTE_BIT)  != 0;
+        const bool hasGraphics = (family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
+
+        if (hasCompute && !hasGraphics && family.queueCount > 0)
+        {
+            chosenFamily = int32_t(i);
+            break;
+        }
+    }
+
+    // 2. Sonst jede andere Familie, die Compute kann.
+    if (chosenFamily < 0)
+    {
+        for (uint32_t i = 0; i < queueFamilyCount; ++i)
+        {
+            if (i == graphicsFamily) continue;
+
+            const VkQueueFamilyProperties& family = queueFamilies[i];
+            const bool hasCompute = (family.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+
+            if (hasCompute && family.queueCount > 0)
+            {
+                chosenFamily = int32_t(i);
+                break;
+            }
+        }
+    }
+
+    // 3. Notfall: die Graphics-Familie, sofern sie eine zweite Queue hat.
+    const bool useSecondGraphicsQueue =
+        (chosenFamily < 0) &&
+        (graphicsFamily < queueFamilyCount) &&
+        (queueFamilies[graphicsFamily].queueCount >= 2);
+
+    if (useSecondGraphicsQueue)
+    {
+        chosenFamily = int32_t(graphicsFamily);
+    }
+
+    if (chosenFamily < 0)
+    {
+        fprintf(stderr, "VulkanWindow: no compute queue available\n");
+        return;
+    }
+
+    mComputeQueueFamilyIndex = uint32_t(chosenFamily);
+    mHasComputeQueue         = true;
+
+    // Qt hat fuer die Graphics-Familie schon einen Eintrag angelegt. Pro
+    // Familie ist nur ein Eintrag erlaubt, deshalb wird dieser im Notfall
+    // erweitert statt einen zweiten anzuhängen.
+    if (useSecondGraphicsQueue)
+    {
+        mComputeQueueIndex = 1;
+
+        for (VkDeviceQueueCreateInfo& info : createInfos)
+        {
+            if (info.queueFamilyIndex == graphicsFamily)
+            {
+                info.queueCount       = 2;
+                info.pQueuePriorities = kDoublePriority;
+
+                fprintf
+                (
+                    stderr,
+                    "VulkanWindow: compute queue = graphics family %u, queue 1\n",
+                    graphicsFamily
+                );
+                return;
+            }
+        }
+
+        // Sollte nicht vorkommen; zur Sicherheit selbst anlegen.
+        VkDeviceQueueCreateInfo info = {};
+        info.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        info.queueFamilyIndex = graphicsFamily;
+        info.queueCount       = 2;
+        info.pQueuePriorities = kDoublePriority;
+        createInfos.append(info);
+
+        return;
+    }
+
+    mComputeQueueIndex = 0;
+
+    VkDeviceQueueCreateInfo info = {};
+    info.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    info.queueFamilyIndex = mComputeQueueFamilyIndex;
+    info.queueCount       = 1;
+    info.pQueuePriorities = &kSinglePriority;
+
+    createInfos.append(info);
+
+    fprintf
+    (
+        stdout,
+        "VulkanWindow: compute queue = family %u, queue %u\n",
+        mComputeQueueFamilyIndex, mComputeQueueIndex
+    );
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void VulkanWindow::buildScene()
 {
     const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
@@ -404,8 +404,6 @@ void VulkanWindow::startStopSimulation(bool running)
     {
         mSimulation->start();
     }
-
-    mControlPanel->update();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
