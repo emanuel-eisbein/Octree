@@ -16,6 +16,9 @@ VulkanEngine::VulkanEngine
     VkPhysicalDevice      physicalDevice,
     VkCommandPool         commandPool,
     VkQueue               queue,
+    uint32_t              graphicsQueueFamilyIndex,
+    VkQueue               computeQueue,
+    uint32_t              computeQueueFamilyIndex,
     VkRenderPass          renderPass,
     VkSampleCountFlagBits sampleCountFlagBits,
     const std::string&    renderShaderDir
@@ -24,6 +27,9 @@ VulkanEngine::VulkanEngine
 , mPhysicalDevice(physicalDevice)
 , mCommandPool(commandPool)
 , mQueue(queue)
+, mGraphicsQueueFamilyIndex(graphicsQueueFamilyIndex)
+, mComputeQueue(computeQueue)
+, mComputeQueueFamilyIndex(computeQueueFamilyIndex)
 , mRenderPass(renderPass)
 , mSampleCountFlagBits(sampleCountFlagBits)
 , mRenderShaderDir(renderShaderDir)

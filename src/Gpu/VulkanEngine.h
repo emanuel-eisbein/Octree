@@ -47,6 +47,9 @@ class VulkanEngine
             VkPhysicalDevice      physicalDevice,
             VkCommandPool         commandPool,
             VkQueue               queue,
+            uint32_t              graphicsQueueFamilyIndex,
+            VkQueue               computeQueue,
+            uint32_t              computeQueueFamilyIndex,
             VkRenderPass          renderPass,
             VkSampleCountFlagBits sampleCountFlagBits,
             const std::string&    renderShaderDir
@@ -76,6 +79,16 @@ class VulkanEngine
         VkPhysicalDevice physicalDevice() const noexcept {return mPhysicalDevice;}
         VkCommandPool    commandPool()    const noexcept {return mCommandPool;}
         VkQueue          queue()          const noexcept {return mQueue;}
+        uint32_t         graphicsQueueFamilyIndex() const noexcept {return mGraphicsQueueFamilyIndex;}
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Eigene Compute-Queue, die VulkanWindow zusaetzlich zur Graphics-Queue
+        // anfordert. Sie liegt entweder in einer eigenen Queue-Familie oder in
+        // einer zweiten Queue der Graphics-Familie. Dadurch koennen Rendering
+        // und Simulation ohne gemeinsame Sperre parallel submitten.
+        VkQueue          computeQueue()            const noexcept {return mComputeQueue;}
+        uint32_t         computeQueueFamilyIndex() const noexcept {return mComputeQueueFamilyIndex;}
+        bool             hasComputeQueue()         const noexcept {return mComputeQueue != VK_NULL_HANDLE;}
         //--------------------------------------------------------------------------------------------------------------
 
         VkRenderPass          renderPass()          const noexcept  {return mRenderPass;}
@@ -94,6 +107,9 @@ class VulkanEngine
         VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
         VkCommandPool    mCommandPool{VK_NULL_HANDLE};
         VkQueue          mQueue{VK_NULL_HANDLE};
+        uint32_t         mGraphicsQueueFamilyIndex{0};
+        VkQueue          mComputeQueue{VK_NULL_HANDLE};
+        uint32_t         mComputeQueueFamilyIndex{0};
         //--------------------------------------------------------------------------------------------------------------
         
         VkRenderPass          mRenderPass{VK_NULL_HANDLE};

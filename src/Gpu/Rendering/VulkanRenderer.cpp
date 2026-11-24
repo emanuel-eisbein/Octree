@@ -189,23 +189,6 @@ void VulkanRenderer::initResources()
     if (mDeviceFunctions == nullptr) {qFatal("VulkanRenderer: no device functions");}
 
     if (!mWindow->initEngine()) {qFatal("Could not init the vulkanEngine!");}
-
-    // TEMPORAER: Smoke-Test fuer createComputePipeline.
-    /*
-    {
-        VkDescriptorSetLayout setLayout = mWindow->engine()->textureSetLayout();
-
-        auto compute = mWindow->engine()->pipelineFactory()->createComputePipeline
-        (
-            mWindow->engine()->renderShaderDir() + "test.comp.spv",
-            &setLayout,
-            1,
-            16
-        );
-
-        fprintf(stderr, "DEBUG compute pipeline: %p\n", static_cast<void*>(compute.get()));
-    }
-    */   
 }
 //----------------------------------------------------------------------------------------------------------------------
 

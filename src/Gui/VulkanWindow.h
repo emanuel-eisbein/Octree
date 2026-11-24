@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Gui/Controler/TransformController.h"
+#include "Simulation/Simulatior.h"
 
 #include <QVulkanWindow>
 #include <QTimer>
@@ -35,6 +36,7 @@ class VulkanWindow : public QVulkanWindow
     using EnginePtr = std::unique_ptr<Gpu::VulkanEngine>;
     using ScenePtr  = std::unique_ptr<Graphics::Scene>;
     using Transform = Gui::Controler::TransformController;
+    using SimPtr    = std::unique_ptr<Simulation::Simulatior>;
     
     public:
 
@@ -61,6 +63,17 @@ class VulkanWindow : public QVulkanWindow
 
     private:
 
+        // Callback fuer QVulkanWindow::setQueueCreateInfoModifier. Qt hat zu
+        // diesem Zeitpunkt bereits einen Eintrag fuer die Graphics-Familie
+        // angelegt; hier kommt die Compute-Queue dazu.
+        void requestComputeQueue
+        (
+            const VkQueueFamilyProperties* queueFamilies,
+            uint32_t                       queueFamilyCount,
+            QList<VkDeviceQueueCreateInfo>& createInfos
+        );
+        //--------------------------------------------------------------------------------------------------------------
+
         void buildScene();
         void draw();
         //--------------------------------------------------------------------------------------------------------------
@@ -68,7 +81,20 @@ class VulkanWindow : public QVulkanWindow
         QPointF     mLastMousePosition;
         float       mFovy{M_PI_4};
         Renderer*   mRenderer{nullptr};
+        SimPtr      mSimulation{nullptr};
         EnginePtr   mEngine{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Von requestComputeQueue() gesetzt. Die Compute-Queue wird in
+        // initEngine() mit vkGetDeviceQueue() abgeholt.
+        bool         mHasComputeQueue{false};
+        uint32_t     mComputeQueueFamilyIndex{0};
+        uint32_t     mComputeQueueIndex{0};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Laeuft der Simulation-Thread? Der Zeiger auf dieses struct geht an
+        // den Simulatior; es muss daher laenger leben als mSimulation.
+        Simulation::Simulatior::Parameter mSimulationParameter{};
         //--------------------------------------------------------------------------------------------------------------
 
         ScenePtr    mScene{nullptr};

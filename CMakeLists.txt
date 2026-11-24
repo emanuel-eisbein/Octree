@@ -32,6 +32,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
     "${SOURCE_DIR}/Gui/VulkanWindow.cpp"
     "${SOURCE_DIR}/Math/Math.cpp"
+    "${SOURCE_DIR}/Simulation/Simulatior.cpp"
     "${SOURCE_DIR}/main.cpp"
 )
 
@@ -61,6 +62,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gui/MainWindow.h"
     "${SOURCE_DIR}/Gui/VulkanWindow.h"
     "${SOURCE_DIR}/Math/Math.h"
+    "${SOURCE_DIR}/Simulation/Simulatior.h"
 )
 
 # libraies
@@ -138,6 +140,7 @@ set(SHADER_NAMES
     renderPNTC.frag
     renderPN.vert
     renderPN.frag
+    sum.comp
 )
 
 set(SPIRV_FILES "")

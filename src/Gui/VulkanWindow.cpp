@@ -11,6 +11,7 @@
 #include <QResizeEvent>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 
 
@@ -18,6 +19,23 @@ using namespace Gui;
 
 VulkanWindow::VulkanWindow()
 {
+    // Qt legt beim Erzeugen des Devices von sich aus nur die Graphics-Queue
+    // an. Der Modifier laeuft genau zwischen "Queue-Familie waehlen" und
+    // vkCreateDevice, deshalb ist graphicsQueueFamilyIndex() dort bereits
+    // gueltig. Er haengt die Compute-Familie an die Device-Queue-Create-Infos.
+    setQueueCreateInfoModifier
+    (
+        [this]
+        (
+            const VkQueueFamilyProperties*  queueFamilies,
+            uint32_t                        queueFamilyCount,
+            QList<VkDeviceQueueCreateInfo>& createInfos
+        )
+        {
+            requestComputeQueue(queueFamilies, queueFamilyCount, createInfos);
+        }
+    );
+
     // ~60 Hz: fluessig genug beim Ziehen, aber nie mehrere Frames ohne Pause
     // hintereinander. Die Maus-Events selbst loesen kein requestUpdate() aus,
     // sie aktualisieren nur die Matrizen im Renderer.
@@ -33,8 +51,145 @@ VulkanWindow::VulkanWindow()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void VulkanWindow::requestComputeQueue
+(
+    const VkQueueFamilyProperties*  queueFamilies,
+    uint32_t                        queueFamilyCount,
+    QList<VkDeviceQueueCreateInfo>& createInfos
+)
+{
+    if (queueFamilies == nullptr || queueFamilyCount == 0)
+    {
+        return;
+    }
+
+    // VkDeviceQueueCreateInfo speichert nur einen Zeiger auf die Priorities.
+    // Die Arrays muessen deshalb bis vkCreateDevice gueltig bleiben; statische
+    // Speicherdauer ist hier die einfachste Loesung.
+    static const float kSinglePriority      = 1.0f;
+    static const float kDoublePriority[2]   = { 1.0f, 1.0f };
+
+    const uint32_t graphicsFamily = graphicsQueueFamilyIndex();
+    int32_t        chosenFamily   = -1;
+
+    // 1. Bevorzugt eine reine Compute-Familie (COMPUTE ohne GRAPHICS). Sie
+    //    teilt sich keine Hardware mit dem Rendering.
+    for (uint32_t i = 0; i < queueFamilyCount; ++i)
+    {
+        const VkQueueFamilyProperties& family = queueFamilies[i];
+
+        const bool hasCompute  = (family.queueFlags & VK_QUEUE_COMPUTE_BIT)  != 0;
+        const bool hasGraphics = (family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
+
+        if (hasCompute && !hasGraphics && family.queueCount > 0)
+        {
+            chosenFamily = int32_t(i);
+            break;
+        }
+    }
+
+    // 2. Sonst jede andere Familie, die Compute kann.
+    if (chosenFamily < 0)
+    {
+        for (uint32_t i = 0; i < queueFamilyCount; ++i)
+        {
+            if (i == graphicsFamily) continue;
+
+            const VkQueueFamilyProperties& family = queueFamilies[i];
+            const bool hasCompute = (family.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
+
+            if (hasCompute && family.queueCount > 0)
+            {
+                chosenFamily = int32_t(i);
+                break;
+            }
+        }
+    }
+
+    // 3. Notfall: die Graphics-Familie, sofern sie eine zweite Queue hat.
+    const bool useSecondGraphicsQueue =
+        (chosenFamily < 0) &&
+        (graphicsFamily < queueFamilyCount) &&
+        (queueFamilies[graphicsFamily].queueCount >= 2);
+
+    if (useSecondGraphicsQueue)
+    {
+        chosenFamily = int32_t(graphicsFamily);
+    }
+
+    if (chosenFamily < 0)
+    {
+        fprintf(stderr, "VulkanWindow: no compute queue available\n");
+        return;
+    }
+
+    mComputeQueueFamilyIndex = uint32_t(chosenFamily);
+    mHasComputeQueue         = true;
+
+    // Qt hat fuer die Graphics-Familie schon einen Eintrag angelegt. Pro
+    // Familie ist nur ein Eintrag erlaubt, deshalb wird dieser im Notfall
+    // erweitert statt einen zweiten anzuhängen.
+    if (useSecondGraphicsQueue)
+    {
+        mComputeQueueIndex = 1;
+
+        for (VkDeviceQueueCreateInfo& info : createInfos)
+        {
+            if (info.queueFamilyIndex == graphicsFamily)
+            {
+                info.queueCount       = 2;
+                info.pQueuePriorities = kDoublePriority;
+
+                fprintf
+                (
+                    stderr,
+                    "VulkanWindow: compute queue = graphics family %u, queue 1\n",
+                    graphicsFamily
+                );
+                return;
+            }
+        }
+
+        // Sollte nicht vorkommen; zur Sicherheit selbst anlegen.
+        VkDeviceQueueCreateInfo info = {};
+        info.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+        info.queueFamilyIndex = graphicsFamily;
+        info.queueCount       = 2;
+        info.pQueuePriorities = kDoublePriority;
+        createInfos.append(info);
+
+        return;
+    }
+
+    mComputeQueueIndex = 0;
+
+    VkDeviceQueueCreateInfo info = {};
+    info.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    info.queueFamilyIndex = mComputeQueueFamilyIndex;
+    info.queueCount       = 1;
+    info.pQueuePriorities = &kSinglePriority;
+
+    createInfos.append(info);
+
+    fprintf
+    (
+        stderr,
+        "VulkanWindow: compute queue = family %u, queue 0\n",
+        mComputeQueueFamilyIndex
+    );
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 VulkanWindow::~VulkanWindow()
 {
+    // Die Simulation benutzt Vulkan-Handles aus dem Engine und muss deshalb
+    // vor dem Engine-Destruktor gestoppt und zerstoert werden.
+    if (mSimulation != nullptr)
+    {
+        mSimulation->stop();
+        mSimulation.reset(nullptr);
+    }
+
     mEngine.reset(nullptr);
 
     //qt is the owner of mRenderer
@@ -45,12 +200,29 @@ VulkanWindow::~VulkanWindow()
 bool VulkanWindow::initEngine()
 {
     const std::string shaderDir = QCoreApplication::applicationDirPath().toStdString() + "/shaders/";
+
+    VkQueue computeQueue = VK_NULL_HANDLE;
+
+    if (mHasComputeQueue)
+    {
+        vkGetDeviceQueue
+        (
+            device(),
+            mComputeQueueFamilyIndex,
+            mComputeQueueIndex,
+            &computeQueue
+        );
+    }
+
     mEngine = std::make_unique<Gpu::VulkanEngine>
     (
         device(),
         physicalDevice(),
         graphicsCommandPool(),
         graphicsQueue(),
+        graphicsQueueFamilyIndex(),
+        computeQueue,
+        mComputeQueueFamilyIndex,
         defaultRenderPass(),
         sampleCountFlagBits(),
         shaderDir
@@ -64,15 +236,36 @@ bool VulkanWindow::initEngine()
 
     buildScene();
 
+    // Compute-Simulation: eigene Queue, eigener Thread. init() legt die
+    // Vulkan-Ressourcen hier auf dem GUI-Thread an; erst start() startet den
+    // Worker.
+    mSimulation = std::make_unique<Simulation::Simulatior>(&mSimulationParameter, mEngine.get());
+
+    if (mSimulation->isValid())
+    {
+        mSimulation->start();
+    }
+
     return true;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void VulkanWindow::releaseEngine()
 {
-    for (auto& o : mScene->objects) 
+    // Erst den Simulation-Thread anhalten und ihre Vulkan-Ressourcen
+    // freigeben, dann Scene und Engine.
+    if (mSimulation != nullptr)
     {
-        o.reset(nullptr);
+        mSimulation->stop();
+        mSimulation.reset(nullptr);
+    }
+
+    if (mScene != nullptr)
+    {
+        for (auto& o : mScene->objects) 
+        {
+            o.reset(nullptr);
+        }
     }
 
     mScene.reset(nullptr);
