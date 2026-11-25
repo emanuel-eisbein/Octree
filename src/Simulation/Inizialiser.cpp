@@ -2,6 +2,9 @@
 #include "Simulation/Structures.h"
 #include "Gpu/BufferFactory.h"
 #include <atomic>
+#include <cassert>
+#include <cmath>
+#include <stdexcept>
 #include <vulkan/vulkan_core.h>
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
@@ -25,6 +28,7 @@ void Initializer::genNormalDistribution()
     const float rMax2 = boxDim * boxDim * 0.25;
 
     mParameter->box.store(box, std::memory_order_relaxed);
+    mAtoms.clear();
     mAtoms.reserve(nAtoms);
 
     for (int i = 0; i < nAtoms; ++i) 
@@ -53,9 +57,17 @@ void Initializer::genNormalDistribution()
 
 Initializer::GpuAtoms Initializer::createAtomsBuffer()
 {
-    const auto  nAtoms = mParameter->nAtoms.load(std::memory_order_relaxed);
-    const VkDeviceSize size = nAtoms * sizeof(Atom);
-    auto factory = mEngine->bufferFactory(); 
+    assert(mEngine != nullptr);
+    assert(mEngine->hasComputeQueue());
+    assert(mAtoms.size() > 0);
+
+    // Die tatsaechliche Vektorgroesse ist massgeblich, nicht der Parameter:
+    // genNormalDistribution() hat genau diese Anzahl Atome erzeugt. Ein
+    // spaeter geaendertes nAtoms darf den Upload nicht auseinanderlaufen
+    // lassen.
+    const VkDeviceSize size = VkDeviceSize(mAtoms.size()) * sizeof(Atom);
+
+    auto* factory = mEngine->bufferFactory();
 
     GpuAtoms staging;
     GpuAtoms target;
@@ -87,15 +99,23 @@ Initializer::GpuAtoms Initializer::createAtomsBuffer()
         throw std::runtime_error("Initializer: could not create the device buffer");
     }
 
-    // 3. Kopieren. Schlaegt das fehl, ist das Ziel halb fertig und wird
-    //    ebenfalls freigegeben - sonst blieben Buffer und Speicher zurueck.
+    // 3. Kopieren. Der Staging-Buffer wurde per memcpy geschrieben, deshalb
+    //    HOST_WRITE als Quelle. Das Ziel wird anschliessend im Compute-Shader
+    //    gelesen und geschrieben - die Barrier muss deshalb bis
+    //    COMPUTE_SHADER reichen (nicht bis VERTEX_INPUT wie bei Mesh-Daten).
+    //    Der Transfer laeuft auf der Compute-Queue und braucht daher einen
+    //    Command-Pool derselben Queue-Familie.
     if (!factory->copyBuffer
     (
         staging.buffer, 
         target.buffer, 
         size, 
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, 
-        mEngine->computeQueue()
+        VK_PIPELINE_STAGE_HOST_BIT,
+        VK_ACCESS_HOST_WRITE_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+        mEngine->computeQueue(),
+        mEngine->computeQueueFamilyIndex()
     ))
     {
         factory->destroyBuffer(&staging);

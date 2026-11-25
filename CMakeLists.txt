@@ -149,7 +149,9 @@ set(SHADER_NAMES
     renderPNTC.frag
     renderPN.vert
     renderPN.frag
+    renderInstance.vert
     sum.comp
+    publish.comp
 )
 
 set(SPIRV_FILES "")

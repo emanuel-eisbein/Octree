@@ -87,4 +87,24 @@ struct RenderPNTCVertex
 };
 // ---------------------------------------------------------------------------------------------------------------------
 
+// Ein Eintrag im Instanz-Buffer. Die Simulation schreibt ihn auf der GPU
+// (publish.comp) aus Simulation::Output; der Renderer liest ihn als zweiten
+// Vertex-Buffer mit VK_VERTEX_INPUT_RATE_INSTANCE.
+//
+// Achtung: Die Felder muessen exakt zu Simulation::Output passen (drei dicht
+// gepackte vec3 = 36 Byte). Die Offsets stehen hier als Konstanten, damit
+// PipelineFactory und Shader dieselbe Annahme benutzen.
+struct RenderInstanceVertex
+{
+    // Offset  0
+    float position[3];
+
+    // Offset 12
+    float velocity[3];
+
+    // Offset 24
+    float acceleration[3];
+};
+// ---------------------------------------------------------------------------------------------------------------------
+
 } // namespace Gpu::Graphics -------------------------------------------------------------------------------------------

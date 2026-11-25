@@ -26,6 +26,12 @@ struct GeometryDiscriptor
 
     int param{0};
     //------------------------------------------------------------------------------------------------------------------
+
+    // true: Die Pipeline erwartet zusaetzlich einen Instanz-Buffer
+    // (Binding 1, VK_VERTEX_INPUT_RATE_INSTANCE) mit RenderInstanceVertex-
+    // Daten. Das Mesh selbst bleibt im normalen Vertex-Format.
+    bool instanced{false};
+    //------------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
 

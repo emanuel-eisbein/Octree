@@ -23,13 +23,16 @@ allgemeinen Konzepte der Grafikprogrammierung.
 7. [Kapitel 1.3: Texturen](#kapitel-13-texturen)
 8. [Kapitel 2: Ab in die dritte Dimension (Bauplan)](#kapitel-2-ab-in-die-dritte-dimension-bauplan)
 9. [Kapitel 3: Compute-Shader (Bauplan)](#kapitel-3-compute-shader-bauplan)
-10. [Anhang: Resize, Farbraum, Fehlersuche](#anhang-resize-farbraum-fehlersuche)
+10. [Kapitel 4: Compute in der Praxis – Push-Constants und Dispatch-Architektur](#kapitel-4-compute-in-der-praxis--push-constants-und-dispatch-architektur)
+11. [Anhang: Resize, Farbraum, Fehlersuche](#anhang-resize-farbraum-fehlersuche)
 
 **Status:** Kapitel 0–1.3 sind vollständig implementiert und auf diesem System
 (AMD Radeon, RADV/Mesa) gebaut, gestartet und per Screenshot geprüft – inklusive
 Resize und ohne Warnungen des Vulkan-Validation-Layers. Kapitel 2 und 3 sind
 bewusst als Bauplan formuliert: Sie beschreiben die nächsten Schritte, ohne
-Code zu behaupten, der nicht verifiziert wurde.
+Code zu behaupten, der nicht verifiziert wurde. Kapitel 4.1 beschreibt das
+implementierte Push-Constant-Layout der Simulation; der
+Dispatch-Architekturvorschlag in 4.2 ist ein Plan und noch nicht umgesetzt.
 
 Der lauffähige Stand dieses Tutorials liegt im Unterverzeichnis
 [`tutorial/`](../tutorial/README.md) – als eigenständiges CMake-Projekt, getrennt
@@ -2189,6 +2192,244 @@ Da `QVulkanWindow` pro Frame nur einen Grafik-Command-Buffer liefert, lohnt
 sich für Compute ein eigener Command-Buffer aus `graphicsCommandPool()`, der
 vor dem Frame submittet und per Fence abgewartet wird – das Muster ist
 dasselbe wie beim Textur-Upload in Kapitel 1.3.
+
+---
+
+## Kapitel 4: Compute in der Praxis – Push-Constants und Dispatch-Architektur
+
+Dieses Kapitel hält den aktuellen Stand der Simulation fest: das Layout der
+Push-Constants für `publish.comp` und einen Vorschlag, wie mehrere
+Compute-Dispatches organisiert werden, ohne dass jeder Aufruf dieselben
+150 Zeilen Boilerplate mitschleppt.
+
+### 4.1 Push-Constants: Box und Anzahl
+
+`publish.comp` kopiert pro Atom `pos`, `vel` und `acc` in den Output-Buffer.
+Zusätzlich braucht der Shader die Simulationsbox und die Atomzahl. Beides geht
+als Push-Constant mit – 16 Byte, kein zusätzlicher Uniform-Buffer.
+
+Der GLSL-Block:
+
+```glsl
+layout(push_constant) uniform PushConstants
+{
+    vec3 box;    // Offset  0
+    uint count;  // Offset 12
+} pc;
+```
+
+**Warum diese Reihenfolge?** In std430 hat ein `vec3` ein 16-Byte-Alignment,
+belegt aber nur 12 Byte. Steht es am Anfang, passt `count` direkt dahinter bei
+Offset 12; der Block ist 16 Byte groß. Stünde `count` zuerst, müsste die Box
+wegen des Alignments bei Offset 16 beginnen – der Block wäre 28 Byte groß und
+zwischen beiden Feldern läge unsichtbares Padding.
+
+Am kompilierten SPIR-V lässt sich das prüfen:
+
+```bash
+spirv-dis build/shaders/publish.comp.spv | grep 'OpMemberDecorate %_struct_19'
+# OpMemberDecorate %_struct_19 0 Offset 0
+# OpMemberDecorate %_struct_19 1 Offset 12
+```
+
+Die Pipeline deklariert den Range mit derselben Größe:
+
+```cpp
+mPublishPipeline = mEngine->pipelineFactory()->createComputePipeline
+(
+    mEngine->renderShaderDir() + "publish.comp.spv",
+    bindings,
+    2,
+    sizeof(Math::vec3) + sizeof(uint32_t)   // 16 Byte
+);
+```
+
+Gepusht wird in derselben Reihenfolge, ohne Padding-Struct:
+
+```cpp
+vkCmdPushConstants
+(
+    commandBuffer,
+    mPublishPipeline->layout(),
+    VK_SHADER_STAGE_COMPUTE_BIT,
+    0,
+    sizeof(box),
+    &box
+);
+
+vkCmdPushConstants
+(
+    commandBuffer,
+    mPublishPipeline->layout(),
+    VK_SHADER_STAGE_COMPUTE_BIT,
+    sizeof(box),          // 12
+    sizeof(mAtomCount),   // 4
+    &mAtomCount
+);
+```
+
+`sizeof(box)` ist 12, also landet `count` exakt bei Offset 12. Der deklarierte
+Push-Range muss beide Felder abdecken, deshalb 16 Byte und nicht nur
+`sizeof(uint32_t)`.
+
+**Merksatz:** Die Reihenfolge im GLSL-Block ist das Layout. Wer `vec3` und
+`float`/`uint` kombiniert, stellt den `vec3` nach vorn – dann bleibt der Block
+dicht und es braucht kein Padding.
+
+### 4.2 Der Copy-Dispatch ist zu groß
+
+`Simulator::puplishOutPut()` ist rund 160 Zeilen lang. Simulationsspezifisch
+sind davon nur wenige:
+
+- Box und Atomzahl holen,
+- zwei Buffer in das Descriptor-Set schreiben,
+- `vkCmdDispatch` mit der Gruppenzahl aufrufen.
+
+Der Rest ist bei jedem Dispatch identisch:
+
+1. Validieren (Device, Pipeline, Buffer vorhanden).
+2. `VkDescriptorBufferInfo` und `VkWriteDescriptorSet` aufbauen.
+3. Command-Pool auf der richtigen Queue-Familie anlegen.
+4. Command-Buffer allozieren, `vkBeginCommandBuffer`.
+5. Pipeline und Descriptor-Set binden, Push-Constants setzen, dispatchen.
+6. `vkEndCommandBuffer`, `vkQueueSubmit`, `vkQueueWaitIdle`.
+7. Pool wieder zerstören.
+
+Das ist der Grund, warum die Funktion so lang wirkt: **Wie** ein Dispatch
+abläuft, ist mit **was** berechnet wird, vermischt. Die Pipeline-Erzeugung
+selbst ist dagegen schon kompakt und muss nicht angefasst werden.
+
+#### Zielbild: drei kleine Bausteine
+
+Keine generische Engine, keine Reflection, kein neues Framework – nur drei
+Bausteine, die den immer gleichen Ablauf einmal kapseln.
+
+**A) `ComputePipeline` bindet Buffer selbst**
+
+Statt in jedem Job `VkDescriptorBufferInfo` und `VkWriteDescriptorSet` von Hand
+zu bauen, bekommt die Pipeline eine kleine Methode:
+
+```cpp
+// Gpu/Pipeline/ComputePipeline.h
+bool setStorageBuffer(uint32_t binding, VkBuffer buffer);
+```
+
+Sie merkt sich die Buffer pro Binding und schreibt das Descriptor-Set nur dann
+neu, wenn sich etwas geändert hat. Dafür muss die Klasse das `VkDevice` (oder
+den `Engine*`) aus dem Konstruktor behalten. Der Aufrufer sagt danach nur noch,
+*welcher* Buffer an *welchem* Binding liegt.
+
+**B) `ComputeDispatcher` kapselt Pool, Command-Buffer und Submit**
+
+Ein Objekt pro Queue-Familie, einmal angelegt und wiederverwendet:
+
+```cpp
+// Gpu/ComputeDispatcher.h
+class ComputeDispatcher
+{
+    public:
+        ComputeDispatcher(VkDevice device, uint32_t queueFamilyIndex);
+        ~ComputeDispatcher();
+
+        bool begin();
+        void bind(const ComputePipeline& pipeline);
+        void push(const void* data, uint32_t size);
+        void dispatch(uint32_t groupCountX,
+                      uint32_t groupCountY = 1,
+                      uint32_t groupCountZ = 1);
+        bool submitAndWait(VkQueue queue);
+};
+```
+
+Der Pool bleibt bestehen; pro Dispatch wird nur der Command-Buffer
+zurückgesetzt. `bind()` setzt den Push-Offset auf 0, `push()` hängt an und
+zählt ihn weiter. Damit verschwinden die Schritte 3, 4 und 7 aus jedem Job.
+
+**C) Mehrere Dispatches bündeln**
+
+Wenn es nicht bei einem Copy bleibt, ist der wichtigste Hebel: **ein
+Command-Buffer, viele Dispatches, ein Submit, ein Fence**.
+
+```cpp
+dispatcher.begin();
+
+dispatcher.bind(publishPipeline);
+dispatcher.push(&publishConstants, sizeof(publishConstants));
+dispatcher.dispatch(groupCount);
+
+dispatcher.bind(integratePipeline);
+dispatcher.push(&integrateConstants, sizeof(integrateConstants));
+dispatcher.dispatch(groupCount);
+
+dispatcher.submitAndWait(computeQueue);
+```
+
+Zwischen den Dispatches braucht es nur dann eine Barrier, wenn ein Shader
+liest, was der vorherige geschrieben hat – nicht pauschal nach jedem Job.
+
+#### Beispiel: `puplishOutPut()` danach
+
+Der simulationsspezifische Teil bleibt, der Boilerplate verschwindet:
+
+```cpp
+bool Simulator::puplishOutPut()
+{
+    const Math::vec3 box = mParameter->box.load(std::memory_order_relaxed);
+
+    if (mPublishPipeline == nullptr ||
+        mAtoms.buffer == VK_NULL_HANDLE ||
+        mOutput.buffer == VK_NULL_HANDLE ||
+        mAtomCount == 0)
+    {
+        return false;
+    }
+
+    mPublishPipeline->setStorageBuffer(0, mAtoms.buffer);
+    mPublishPipeline->setStorageBuffer(1, mOutput.buffer);
+
+    const uint32_t groups = (mAtomCount + kLocalSize - 1) / kLocalSize;
+
+    mDispatcher.begin();
+    mDispatcher.bind(*mPublishPipeline);
+    mDispatcher.push(&box, sizeof(box));
+    mDispatcher.push(&mAtomCount, sizeof(mAtomCount));
+    mDispatcher.dispatch(groups);
+
+    return mDispatcher.submitAndWait(mEngine->computeQueue());
+}
+```
+
+Das ist der ganze Job. Pool, Command-Buffer, Binden, Submit und Aufräumen leben
+einmalig im Dispatcher; die Buffer-Zuordnung lebt in der Pipeline.
+
+#### Lebensdauer und Besitz
+
+- `ComputeDispatcher` gehört dem `Simulator` (oder später der `VulkanEngine`,
+  wenn mehrere Systeme ihn brauchen) und lebt so lange wie das Device.
+- Die `ComputePipeline` muss länger leben als jeder Job; sie gehört weiterhin
+  der `PipelineFactory`.
+- Das Descriptor-Set gehört der Pipeline. `setStorageBuffer()` schreibt es neu,
+  legt es aber nicht pro Dispatch neu an.
+- Der Command-Pool gehört dem Dispatcher und wird erst in dessen Destruktor
+  zerstört.
+
+#### Wann man *nicht* abstrahieren sollte
+
+- Bei genau einem Dispatch und absehbar keinem zweiten: die langen 160 Zeilen
+  sind dann ehrlicher als eine Abstraktion, die nur einen Aufrufer hat.
+- Keine `VkWriteDescriptorSet`-Reflection und keine generische „Render
+  Graph“-Schicht. Die drei Bausteine decken den Bedarf der Simulation ab.
+- Barrieren bleiben explizit. Ein Dispatcher, der automatisch synchronisiert,
+  versteckt genau die Stelle, an der man später Fehler sucht.
+
+#### Migrationsreihenfolge
+
+1. `ComputePipeline::setStorageBuffer()` ergänzen – klein, sofort nutzbar.
+2. `ComputeDispatcher` aus dem bestehenden Code herausziehen und
+   `puplishOutPut()` darauf umstellen.
+3. Erst wenn ein zweiter oder dritter Dispatch dazukommt: Jobs in einem
+   Command-Buffer bündeln und nur einmal submitten.
+4. Barrieren pro Abhängigkeit setzen, nicht pro Dispatch.
 
 ---
 

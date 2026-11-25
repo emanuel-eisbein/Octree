@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Gpu/Buffer.h"
 #include "Simulation/Parameter.h"
 
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <vulkan/vulkan_core.h>
 
@@ -18,13 +20,12 @@ namespace Gpu::Pipeline
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-// Kleine Compute-Simulation auf einem eigenen Thread.
+// Compute-Simulation auf einem eigenen Thread.
 //
-// Der Thread summiert 1024 Floats mit einem Compute-Shader (sum.comp) und
-// liest das Ergebnis ueber einen host-sichtbaren Buffer zurueck. Die
-// Vulkan-Ressourcen (Pipeline, Buffer, Descriptor-Set, Command-Buffer, Fence)
-// werden in init() auf dem aufrufenden (GUI-)Thread angelegt, also bevor der
-// Worker startet.
+// Der Thread erzeugt die Atome, laedt sie in einen Storage-Buffer und kopiert
+// sie anschliessend mit publish.comp auf der GPU in den Output-Buffer. Der
+// Output-Buffer gehoert der Scene und wird dort als Instanz-Buffer fuer das
+// Rendering benutzt - die Daten verlassen die GPU also nicht.
 //
 // Queue-Zugriff: Die Simulation submitted ausschliesslich auf der eigenen
 // Compute-Queue aus VulkanEngine. Graphics- und Compute-Queue sind getrennt,
@@ -36,13 +37,12 @@ class Simulator
 
     public:
 
-        static constexpr uint32_t kElementCount  = 1024;
-        static constexpr uint32_t kLocalSize     = 64;
-        static constexpr uint32_t kGroupCount    = kElementCount / kLocalSize;
-        static constexpr uint32_t kSleepMillis   = 100;
+        static constexpr uint32_t kLocalSize = 64;
         //--------------------------------------------------------------------------------------------------------------
 
-        Simulator(Parameter* param, VulkanEngine* engine);
+        // outputBuffer kommt von der Scene und bleibt dort im Besitz. Der
+        // Simulator merkt sich nur die Handles und schreibt per Compute hinein.
+        Simulator(Parameter* param, VulkanEngine* engine, const Gpu::Buffer& outputBuffer);
         ~Simulator();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -58,14 +58,29 @@ class Simulator
         void stop();
         //--------------------------------------------------------------------------------------------------------------
 
+        // Nicht besitzender Handle auf den Instanz-Buffer der Scene.
+        Gpu::Buffer output() const {return mOutput;}
+        uint32_t    outputCount() const;
+        //--------------------------------------------------------------------------------------------------------------
+
     private:
 
         void run();
+        bool createPublishPipeline();
+        bool puplishOutPut();
         //--------------------------------------------------------------------------------------------------------------
 
         std::thread     mThread{};
         Parameter*      mParameter{nullptr};
         VulkanEngine*   mEngine{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        Gpu::Buffer     mAtoms{};   // gehoert dem Simulator
+        Gpu::Buffer     mOutput{};  // gehoert der Scene
+        uint32_t        mAtomCount{0};
+        //--------------------------------------------------------------------------------------------------------------
+
+        std::unique_ptr<ComputePipeline> mPublishPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 };
 

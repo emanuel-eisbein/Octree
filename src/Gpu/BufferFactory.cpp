@@ -86,7 +86,9 @@ bool BufferFactory::createBuffer
     VkMemoryPropertyFlags memoryProperties, 
     Buffer* out,
     const void* data, 
-    VkDeviceSize dataSize
+    VkDeviceSize dataSize,
+    const uint32_t* queueFamilyIndices,
+    uint32_t queueFamilyIndexCount
 ){
     if (!isValid() || out == nullptr) return false;
 
@@ -123,6 +125,17 @@ bool BufferFactory::createBuffer
     bufferInfo.size = size;
     bufferInfo.usage = usage;
     bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+    // Buffer, die von mehreren Queue-Familien benutzt werden, laufen im
+    // CONCURRENT-Modus. Dann entfaellt der Ownership-Transfer zwischen
+    // Compute- und Graphics-Queue. Die Indizes muessen eindeutig sein; der
+    // Aufrufer prueft das (gleiche Familie -> EXCLUSIVE benutzen).
+    if (queueFamilyIndices != nullptr && queueFamilyIndexCount > 0)
+    {
+        bufferInfo.sharingMode           = VK_SHARING_MODE_CONCURRENT;
+        bufferInfo.queueFamilyIndexCount = queueFamilyIndexCount;
+        bufferInfo.pQueueFamilyIndices   = queueFamilyIndices;
+    }
 
     VkResult result = vkCreateBuffer(mDevice, &bufferInfo, nullptr, &out->buffer);
     if (result != VK_SUCCESS)
@@ -222,11 +235,15 @@ bool BufferFactory::createBuffer
 
 bool BufferFactory::copyBuffer
 (
-    VkBuffer source, 
-    VkBuffer destination, 
-    VkDeviceSize size, 
-    VkAccessFlags dstAccessMask,
-    VkQueue queue
+    VkBuffer               source,
+    VkBuffer               destination,
+    VkDeviceSize           size,
+    VkPipelineStageFlags   srcStageMask,
+    VkAccessFlags          srcAccessMask,
+    VkPipelineStageFlags   dstStageMask,
+    VkAccessFlags          dstAccessMask,
+    VkQueue                queue,
+    uint32_t               queueFamilyIndex
 )
 {
     if
@@ -236,85 +253,156 @@ bool BufferFactory::copyBuffer
         || destination == VK_NULL_HANDLE
         || queue == VK_NULL_HANDLE
         || size == 0
+        || srcStageMask == 0
+        || dstStageMask == 0
+        || queueFamilyIndex == VK_QUEUE_FAMILY_IGNORED
     )
     {
         return false;
     }
 
+    // Der Command-Pool muss zur Familie der Queue gehoeren, auf der submitted
+    // wird. Der Pool von QVulkanWindow liegt auf der Graphics-Familie und darf
+    // fuer die Compute-Queue nicht benutzt werden, wenn beide Familien
+    // unterschiedlich sind. Ein temporaerer Pool ist hier ausreichend: Uploads
+    // passieren nur bei der Initialisierung, nicht pro Frame.
+    VkCommandPoolCreateInfo poolInfo = {};
+    poolInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    poolInfo.flags            = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    poolInfo.queueFamilyIndex = queueFamilyIndex;
+
+    VkCommandPool commandPool = VK_NULL_HANDLE;
+
+    if (vkCreateCommandPool(mDevice, &poolInfo, nullptr, &commandPool) != VK_SUCCESS)
+    {
+        fprintf(stderr, "copyBuffer: could not create a command pool for queue family %u\n", queueFamilyIndex);
+        return false;
+    }
+
+    // Gibt den temporaeren Pool auf allen Pfaden wieder frei.
+    auto releasePool = [this, &commandPool]()
+    {
+        if (commandPool != VK_NULL_HANDLE)
+        {
+            vkDestroyCommandPool(mDevice, commandPool, nullptr);
+            commandPool = VK_NULL_HANDLE;
+        }
+    };
+
     VkCommandBufferAllocateInfo allocInfo = {};
-    allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocInfo.commandPool = mEngine->commandPool();
-    allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocInfo.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    allocInfo.commandPool        = commandPool;
+    allocInfo.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocInfo.commandBufferCount = 1;
 
     VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-    if
-    (
-        vkAllocateCommandBuffers
-        (
-            mDevice, 
-            &allocInfo, 
-            &commandBuffer
-        ) != VK_SUCCESS
-    )
+
+    if (vkAllocateCommandBuffers(mDevice, &allocInfo, &commandBuffer) != VK_SUCCESS)
     {
+        releasePool();
         return false;
     }
 
     VkCommandBufferBeginInfo beginInfo = {};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(commandBuffer, &beginInfo);
+
+    if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS)
+    {
+        releasePool();
+        return false;
+    }
+
+    // 1. Die Quelle fuer den Transfer lesbar machen. Bei einem host-sichtbaren
+    //    Staging-Buffer ist das HOST_WRITE -> TRANSFER_READ. Ohne diese Barriere
+    //    darf der Transfer die per memcpy geschriebenen Daten nicht lesen,
+    //    auch wenn der Speicher host-kohaerent ist.
+    VkBufferMemoryBarrier sourceBarrier = {};
+    sourceBarrier.sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    sourceBarrier.srcAccessMask       = srcAccessMask;
+    sourceBarrier.dstAccessMask       = VK_ACCESS_TRANSFER_READ_BIT;
+    sourceBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    sourceBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    sourceBarrier.buffer              = source;
+    sourceBarrier.offset              = 0;
+    sourceBarrier.size                = size;
+
+    vkCmdPipelineBarrier
+    (
+        commandBuffer,
+        srcStageMask,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0,
+        0,
+        nullptr,
+        1,
+        &sourceBarrier,
+        0,
+        nullptr
+    );
 
     VkBufferCopy region = {};
     region.size = size;
     vkCmdCopyBuffer(commandBuffer, source, destination, 1, &region);
 
-    // Kopie -> spaetere Verwendung sichtbar machen. Das Ziel-Stage ist immer
-    // VERTEX_INPUT, denn dort werden sowohl Vertex- als auch Index-Daten
-    // gelesen. Welcher Zugriff genau folgt, sagt der Aufrufer ueber
-    // dstAccessMask: VERTEX_ATTRIBUTE_READ fuer Vertex-Buffer, INDEX_READ fuer
-    // Index-Buffer. Mit dem falschen Mask fehlt die Freigabe fuer den
-    // jeweiligen Lesezugriff.
-    VkBufferMemoryBarrier barrier = {};
-    barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.dstAccessMask = dstAccessMask;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.buffer = destination;
-    barrier.offset = 0;
-    barrier.size = size;
+    // 2. Das Ziel fuer die spaetere Verwendung sichtbar machen. Das Ziel-Stage
+    //    kommt vom Aufrufer: VERTEX_INPUT fuer Mesh-Buffer, COMPUTE_SHADER fuer
+    //    Storage-Buffer.
+    VkBufferMemoryBarrier destinationBarrier = {};
+    destinationBarrier.sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    destinationBarrier.srcAccessMask       = VK_ACCESS_TRANSFER_WRITE_BIT;
+    destinationBarrier.dstAccessMask       = dstAccessMask;
+    destinationBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    destinationBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    destinationBarrier.buffer              = destination;
+    destinationBarrier.offset              = 0;
+    destinationBarrier.size                = size;
+
     vkCmdPipelineBarrier
     (
         commandBuffer,
         VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+        dstStageMask,
         0,
         0,
         nullptr,
         1,
-        &barrier,
+        &destinationBarrier,
         0,
         nullptr
     );
 
-    vkEndCommandBuffer(commandBuffer);
+    if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
+    {
+        releasePool();
+        return false;
+    }
 
     VkSubmitInfo submitInfo = {};
-    submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &commandBuffer;
-    vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
-    vkQueueWaitIdle(queue);
+    submitInfo.sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submitInfo.commandBufferCount   = 1;
+    submitInfo.pCommandBuffers      = &commandBuffer;
 
-    vkFreeCommandBuffers
-    (
-        mDevice,
-        mEngine->commandPool(),
-        1,
-        &commandBuffer
-    );
+    VkResult result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
+
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
+        releasePool();
+        return false;
+    }
+
+    result = vkQueueWaitIdle(queue);
+
+    if (result != VK_SUCCESS)
+    {
+        fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
+        releasePool();
+        return false;
+    }
+
+    // Der Pool gibt den Command-Buffer mit frei.
+    releasePool();
 
     return true;
 }

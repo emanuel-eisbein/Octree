@@ -38,6 +38,12 @@ class BufferFactory
         // destroyBuffer() freigegeben werden, sonst gehen seine Handles
         // verloren. data != nullptr fuellt den Buffer direkt per vkMapMemory
         // (nur bei HOST_VISIBLE sinnvoll).
+        //
+        // queueFamilyIndices/queueFamilyIndexCount > 0 erzeugt den Buffer mit
+        // VK_SHARING_MODE_CONCURRENT fuer diese Familien. Das ist fuer Buffer
+        // noetig, die von der Compute- und der Graphics-Queue benutzt werden
+        // (z. B. der Instanz-Buffer): Sonst muesste vor jedem Wechsel ein
+        // Ownership-Transfer her. Ohne Angabe bleibt es bei EXCLUSIVE.
         bool createBuffer
         (
             VkDeviceSize size, 
@@ -45,22 +51,38 @@ class BufferFactory
             VkMemoryPropertyFlags memoryProperties, 
             Buffer* out,
             const void* data = nullptr, 
-            VkDeviceSize dataSize = 0
+            VkDeviceSize dataSize = 0,
+            const uint32_t* queueFamilyIndices = nullptr,
+            uint32_t queueFamilyIndexCount = 0
         );
         //--------------------------------------------------------------------------------------------------------------
 
-        // Kopiert per Einmal-Command-Buffer und wartet, bis die Kopie fertig
-        // ist. dstAccessMask beschreibt, wie der Ziel-Buffer danach gelesen
-        // wird: VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT fuer Vertex-Buffer,
-        // VK_ACCESS_INDEX_READ_BIT fuer Index-Buffer. Der Wert landet in der
-        // Barrier, die die Kopie fuer den nachfolgenden Draw sichtbar macht.
+        // Kopiert source nach destination und wartet, bis die Kopie fertig ist.
+        //
+        // Die Methode ist nicht auf Grafik-Buffer festgelegt: srcStageMask/
+        // srcAccessMask beschreiben, wodurch die Quelldaten vorher verfuegbar
+        // wurden (bei einem per memcpy gefuellten Staging-Buffer z. B.
+        // VK_PIPELINE_STAGE_HOST_BIT / VK_ACCESS_HOST_WRITE_BIT). dstStageMask/
+        // dstAccessMask beschreiben, wie der Ziel-Buffer danach benutzt wird -
+        // fuer Compute also z. B. VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT mit
+        // VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT.
+        //
+        // queueFamilyIndex muss zur uebergebenen Queue passen. Die Methode legt
+        // fuer den Transfer einen temporaeren Command-Pool dieser Familie an
+        // und gibt ihn danach wieder frei; dadurch funktioniert sie auch mit
+        // der Compute-Queue, die eine andere Familie als die Graphics-Queue
+        // haben kann.
         bool copyBuffer
         (
-            VkBuffer source, 
-            VkBuffer destination, 
-            VkDeviceSize size,
-            VkAccessFlags dstAccessMask,
-            VkQueue queue
+            VkBuffer               source,
+            VkBuffer               destination,
+            VkDeviceSize           size,
+            VkPipelineStageFlags   srcStageMask,
+            VkAccessFlags          srcAccessMask,
+            VkPipelineStageFlags   dstStageMask,
+            VkAccessFlags          dstAccessMask,
+            VkQueue                queue,
+            uint32_t               queueFamilyIndex
         );
         //--------------------------------------------------------------------------------------------------------------
         

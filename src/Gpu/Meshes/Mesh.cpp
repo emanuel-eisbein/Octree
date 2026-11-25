@@ -3,6 +3,7 @@
 #include "Gpu/VulkanEngine.h"
 #include "Gpu/BufferFactory.h"
 
+#include <cassert>
 #include <stdexcept>
 
 using namespace Gpu::Meshes;
@@ -41,16 +42,10 @@ void Mesh::uploadBuffer
         throw std::runtime_error("Mesh: invalid buffer upload request");
     }
 
-    if (mEngine == nullptr || !mEngine->isValid())
-    {
-        throw std::runtime_error("Mesh: no valid engine");
-    }
+    assert(mEngine != nullptr);
+    assert(mEngine->isValid());
 
     BufferFactory* factory = mEngine->bufferFactory();
-    if (factory == nullptr || !factory->isValid())
-    {
-        throw std::runtime_error("Mesh: no valid buffer factory");
-    }
 
     // 1. Staging-Buffer: host-sichtbar, nur als Zwischenstation.
     Buffer staging;
@@ -83,12 +78,19 @@ void Mesh::uploadBuffer
 
     // 3. Kopieren. Schlaegt das fehl, ist das Ziel halb fertig und wird
     //    ebenfalls freigegeben - sonst blieben Buffer und Speicher zurueck.
+    //    Der Staging-Buffer wurde per memcpy geschrieben, deshalb HOST_WRITE
+    //    als Quelle; das Ziel wird im Vertex-Input gelesen.
     if (!factory->copyBuffer
     (
         staging.buffer, 
         target->buffer, 
-        size, dstAccess, 
-        mEngine->graphicsQueue()
+        size,
+        VK_PIPELINE_STAGE_HOST_BIT,
+        VK_ACCESS_HOST_WRITE_BIT,
+        VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+        dstAccess,
+        mEngine->graphicsQueue(),
+        mEngine->graphicsQueueFamilyIndex()
     ))
     {
         factory->destroyBuffer(&staging);

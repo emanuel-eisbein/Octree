@@ -40,6 +40,45 @@ void VulkanRenderer::startNextFrame()
     // presented wird er, sobald frameReady() aufgerufen wurde.
     VkCommandBuffer commandBuffer = mWindow->currentCommandBuffer();
 
+    // Instanced-Rendering: Binding 0 liefert die Mesh-Vertices, Binding 1 pro
+    // Instanz einen RenderInstanceVertex aus dem Output-Buffer der Simulation.
+    const bool instanced =
+        (mScene != nullptr) &&
+        (mScene->instances.buffer != VK_NULL_HANDLE) &&
+        (mScene->instanceCount > 0);
+
+    // Die Compute-Queue hat den Instanz-Buffer zuletzt geschrieben. Der Host
+    // hat auf vkQueueWaitIdle gewartet; diese Barrier macht die Daten
+    // zusaetzlich fuer den Vertex-Input sichtbar. Sie muss VOR dem Renderpass
+    // stehen: QVulkanWindows Default-Renderpass hat keine Self-Dependency,
+    // deshalb sind Buffer-Barrieren innerhalb eines Subpasses nicht erlaubt.
+    if (instanced)
+    {
+        VkBufferMemoryBarrier instanceBarrier = {};
+        instanceBarrier.sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        instanceBarrier.srcAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+        instanceBarrier.dstAccessMask       = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+        instanceBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        instanceBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        instanceBarrier.buffer              = mScene->instances.buffer;
+        instanceBarrier.offset              = 0;
+        instanceBarrier.size                = VK_WHOLE_SIZE;
+
+        mDeviceFunctions->vkCmdPipelineBarrier
+        (
+            commandBuffer,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+            0,
+            0,
+            nullptr,
+            1,
+            &instanceBarrier,
+            0,
+            nullptr
+        );
+    }
+
     // Der Default-Renderpass hat zwei Attachments (Farbe + Depth/Stencil),
     // bei Multisampling drei.
     VkClearValue clearValues[3] = {};
@@ -87,11 +126,16 @@ void VulkanRenderer::startNextFrame()
             const bool textured = object->hasTexture();
             const auto pipeline = mScene->pipeline.get();
 
+            // Die Modellmatrix enthaelt die Rotation aus dem Controller und
+            // den Skalierungsfaktor, der die Atompositionen in den sichtbaren
+            // Bereich bringt. Die Instanz-Position wird im Vertex-Shader
+            // addiert und damit ebenfalls skaliert.
+            const Math::mat4 model = object->objectMatrix();// * Math::scale(mScene->instanceScale);
+
             const Math::mat4& pvMat = mScene->perspectivView;// * object->objectMatrix();
 
             mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
 
-            VkDeviceSize offset     = 0;
             uint         pushOffset = 0;
             uint         pushSize   = 0;
  
@@ -121,7 +165,7 @@ void VulkanRenderer::startNextFrame()
                 VK_SHADER_STAGE_VERTEX_BIT,
                 pushOffset,
                 pushSize,
-                &object->objectMatrix()
+                &model
             );
             pushOffset += pushSize;
 
@@ -152,36 +196,49 @@ void VulkanRenderer::startNextFrame()
                 );
             }
 
-            // Indiziert: Der Index-Buffer bestimmt, welche Vertices die Dreiecke
-            // des Wuerfels bilden. Er wird vor dem Draw gebunden.
-            mDeviceFunctions->vkCmdBindVertexBuffers
-            (
-                commandBuffer, 
-                0, 
-                1, 
-                object->mesh()->vertexBuffer(), 
-                &offset
-            );
- 
-            mDeviceFunctions->vkCmdBindIndexBuffer
-            (
-                commandBuffer, 
-                object->mesh()->indexBuffer(), 
-                0, 
-                VK_INDEX_TYPE_UINT16
-            );
- 
-            // Index-Anzahl und Topologie kommen ebenfalls vom Mesh, 1 Instanz,
-            // erster Index 0, Vertex-Offset 0, erste Instanz 0.
-            mDeviceFunctions->vkCmdDrawIndexed
-            (
-                commandBuffer,
-                object->mesh()->indexCount(),
-                1,
-                0,
-                0,
-                0
-            );
+            // Ohne gueltige Instanzdaten wird nichts gezeichnet - die
+            // Pipeline erwartet Binding 1.
+            if (instanced)
+            {
+                // Indiziert: Der Index-Buffer bestimmt, welche Vertices die
+                // Dreiecke der Kugel bilden. Er wird vor dem Draw gebunden.
+                VkBuffer vertexBuffers[2] =
+                {
+                    *object->mesh()->vertexBuffer(),
+                    mScene->instances.buffer
+                };
+
+                VkDeviceSize offsets[2] = { 0, 0 };
+
+                mDeviceFunctions->vkCmdBindVertexBuffers
+                (
+                    commandBuffer,
+                    0,
+                    2,
+                    vertexBuffers,
+                    offsets
+                );
+
+                mDeviceFunctions->vkCmdBindIndexBuffer
+                (
+                    commandBuffer,
+                    object->mesh()->indexBuffer(),
+                    0,
+                    VK_INDEX_TYPE_UINT16
+                );
+
+                // Eine Kugel pro Atom: instanceCount kommt aus der Scene,
+                // erster Index 0, Vertex-Offset 0, erste Instanz 0.
+                mDeviceFunctions->vkCmdDrawIndexed
+                (
+                    commandBuffer,
+                    object->mesh()->indexCount(),
+                    mScene->instanceCount,
+                    0,
+                    0,
+                    0
+                );
+            }
         }
     }
 

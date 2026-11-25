@@ -69,13 +69,16 @@ class PipelineFactory
         // shaderDir ist das Verzeichnis mit den .spv-Dateien und endet mit
         // einem '/'. Bei einem Fehler bleibt nichts zurueck; der Rueckgabewert
         // ist dann nullptr.
+        // instanced = true legt zusaetzlich Binding 1 (Instanz-Rate) mit den
+        // RenderInstanceVertex-Attributen an und benutzt den Instanz-Shader.
         RenderPipelinePtr createRenderPipeline
         (
             const std::string& shaderDir,
             VkRenderPass renderPass,
             VkSampleCountFlagBits samples,
             VertexFormat format,
-            uint32_t sizePushConstants[2]
+            uint32_t sizePushConstants[2],
+            bool instanced = false
         );
         //--------------------------------------------------------------------------------------------------------------
 
@@ -120,6 +123,10 @@ class PipelineFactory
             uint32_t                                 attributeCount = 0;
             VertexFormat                             format = VertexFormat::NoVertex;
             bool                                     withTexture = false;
+            // Instanced-Rendering: Binding 1 beschreibt den Instanz-Buffer,
+            // der pro Instanz um instanceStride Bytes weiterrueckt.
+            bool                                     instanced = false;
+            VkDeviceSize                             instanceStride = 0;
             // PNTC nutzt Push-Constants fuer Objekt- und View-Matrix; dann
             // muss das Pipeline-Layout den passenden Range deklarieren.
             uint32_t                                 sizePushConstants[2];

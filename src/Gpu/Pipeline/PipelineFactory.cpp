@@ -14,17 +14,18 @@ namespace {
 using VertexFormat = Graphics::VertexFormat;
 //----------------------------------------------------------------------------------------------------------------------
 
-// Ein Attribut fuer das Vertex-Layout anlegen. Binding ist immer 0; die
-// Attribute unterscheiden sich nur in Location, Format und Offset.
+// Ein Attribut fuer das Vertex-Layout anlegen. binding sagt, aus welchem
+// Vertex-Buffer das Attribut kommt: 0 = Mesh (pro Vertex), 1 = Instanzen.
 VkVertexInputAttributeDescription makeAttribute
 (
     uint32_t location,
     VkFormat format,
-    size_t offset
+    size_t offset,
+    uint32_t binding = 0
 ){
     VkVertexInputAttributeDescription attribute = {};
     attribute.location = location;
-    attribute.binding  = 0;
+    attribute.binding  = binding;
     attribute.format   = format;
     attribute.offset   = uint32_t(offset);
     return attribute;
@@ -52,7 +53,8 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
     VertexFormat format,
-    uint32_t sizePushConstants[2]
+    uint32_t sizePushConstants[2],
+    bool instanced
 ){
     if (!isValid())
     {
@@ -69,7 +71,8 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
         return nullptr;
     }
 
-    VkVertexInputAttributeDescription attributes[4] = {};
+    // Platz fuer Mesh-Attribute plus die drei Instanz-Attribute.
+    VkVertexInputAttributeDescription attributes[8] = {};
     VertexInput vertexInput;
 
     vertexInput.sizePushConstants[0] = sizePushConstants[0];
@@ -82,7 +85,8 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
     {
         case VertexFormat::RenderPNVertex:
         {
-            using Vertex = Graphics::RenderPNVertex;
+            using Vertex   = Graphics::RenderPNVertex;
+            using Instance = Graphics::RenderInstanceVertex;
 
             attributes[0] = makeAttribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, position));
             attributes[1] = makeAttribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal));
@@ -92,10 +96,25 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.attributeCount = 2;
             vertexInput.format         = VertexFormat::RenderPNVertex;
             vertexInput.withTexture    = false;
+            vertexInput.instanced      = false;
+
+            if (instanced)
+            {
+                // Binding 1: ein RenderInstanceVertex pro Instanz. Der Shader
+                // liest vorerst nur die Position (Location 3); Geschwindigkeit
+                // und Beschleunigung stehen im Buffer fuer spaetere Auswertung
+                // bereit, werden aber nicht als Attribut deklariert - sonst
+                // meldet die Validierung ungenutzte Attribute.
+                attributes[2] = makeAttribute(3, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Instance, position), 1);
+
+                vertexInput.attributeCount = 3;
+                vertexInput.instanced      = true;
+                vertexInput.instanceStride = sizeof(Instance);
+            }
 
             return create
             (
-                shaderDir + "renderPN.vert.spv",
+                shaderDir + (instanced ? "renderInstance.vert.spv" : "renderPN.vert.spv"),
                 shaderDir + "renderPN.frag.spv",
                 renderPass,
                 samples,
@@ -358,16 +377,28 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::create
 
     // Vertex-Layout: Binding 0 ist der Vertex-Buffer, stride der Abstand
     // zwischen zwei Vertices. "per Vertex" heisst: die GPU rueckt nach jedem
-    // Vertex um stride Bytes weiter.
-    VkVertexInputBindingDescription binding = {};
-    binding.binding   = 0;
-    binding.stride    = vertexInput.vertexStride;
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    // Vertex um stride Bytes weiter. Beim Instanced-Rendering kommt Binding 1
+    // hinzu: Es rueckt erst nach einer kompletten Instanz weiter, alle
+    // Vertices einer Instanz sehen also denselben Instanz-Datensatz.
+    VkVertexInputBindingDescription bindings[2] = {};
+    bindings[0].binding   = 0;
+    bindings[0].stride    = vertexInput.vertexStride;
+    bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+    uint32_t bindingCount = 1;
+
+    if (vertexInput.instanced)
+    {
+        bindings[1].binding   = 1;
+        bindings[1].stride    = vertexInput.instanceStride;
+        bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+        bindingCount = 2;
+    }
 
     VkPipelineVertexInputStateCreateInfo vertexInputState = {};
     vertexInputState.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInputState.vertexBindingDescriptionCount   = 1;
-    vertexInputState.pVertexBindingDescriptions      = &binding;
+    vertexInputState.vertexBindingDescriptionCount   = bindingCount;
+    vertexInputState.pVertexBindingDescriptions      = bindings;
     vertexInputState.vertexAttributeDescriptionCount = vertexInput.attributeCount;
     vertexInputState.pVertexAttributeDescriptions    = vertexInput.attributes;
 
