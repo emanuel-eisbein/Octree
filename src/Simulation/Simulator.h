@@ -29,7 +29,7 @@ namespace Simulation { //-------------------------------------------------------
 // Queue-Zugriff: Die Simulation submitted ausschliesslich auf der eigenen
 // Compute-Queue aus VulkanEngine. Graphics- und Compute-Queue sind getrennt,
 // deshalb braucht es keine gemeinsame Sperre mit dem Renderer.
-class Simulatior
+class Simulator
 {
     using VulkanEngine    = Gpu::VulkanEngine;
     using ComputePipeline = Gpu::Pipeline::ComputePipeline;
@@ -42,14 +42,14 @@ class Simulatior
         static constexpr uint32_t kSleepMillis   = 100;
         //--------------------------------------------------------------------------------------------------------------
 
-        Simulatior(Parameter* param, VulkanEngine* engine);
-        ~Simulatior();
+        Simulator(Parameter* param, VulkanEngine* engine);
+        ~Simulator();
         //--------------------------------------------------------------------------------------------------------------
 
-        Simulatior(const Simulatior&)             = delete;
-        Simulatior(Simulatior&&)                  = delete;
-        Simulatior& operator =(const Simulatior&) = delete;
-        Simulatior& operator =(Simulatior&&)      = delete;
+        Simulator(const Simulator&)             = delete;
+        Simulator(Simulator&&)                  = delete;
+        Simulator& operator =(const Simulator&) = delete;
+        Simulator& operator =(Simulator&&)      = delete;
         //--------------------------------------------------------------------------------------------------------------
 
         // Startet bzw. stoppt den Worker-Thread. stop() wartet, bis der Thread

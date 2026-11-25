@@ -32,7 +32,7 @@ class CustomSlider: public QWidget
             const int scale = 1000;
 
             auto* layout = new QVBoxLayout(this);
-            layout->setContentsMargins(0, 0, 0, 0);
+            layout->setContentsMargins(0, 4, 0, 4);
             layout->setSpacing(8);
             layout->addWidget(label);
             label->setAlignment(Qt::AlignCenter);
@@ -49,6 +49,7 @@ class CustomSlider: public QWidget
             slider->setRange(int(spinBox->minimum() * scale), int(spinBox->maximum() * scale));
             slider->setValue(int(spinBox->value() * scale));
             spinBox->setDecimals(3);
+            spinBox->setFixedWidth(100);
 
             connect
             (

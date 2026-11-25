@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Gui/Controler/TransformController.h"
-#include "Simulation/Simulatior.h"
+#include "Simulation/Simulator.h"
 
 
 #include <QVulkanWindow>
@@ -40,7 +40,7 @@ class VulkanWindow : public QVulkanWindow
     using Scene     = Graphics::Scene;
     using ScenePtr  = std::unique_ptr<Scene>;
     using Transform = Gui::Controler::TransformController;
-    using SimPtr    = std::unique_ptr<Simulation::Simulatior>;
+    using SimPtr    = std::unique_ptr<Simulation::Simulator>;
     
     public:
 

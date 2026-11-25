@@ -1,10 +1,12 @@
-#include "Simulatior.h"
+#include "Simulator.h"
+#include "Simulation/Inizialiser.h"
+#include "Gpu/BufferFactory.h"
 
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <thread>
-
 
 using namespace Simulation;
 using namespace Gpu;
@@ -13,21 +15,21 @@ namespace {
 
 } // namespace ---------------------------------------------------------------------------------------------------------
 
-Simulatior::Simulatior(Parameter* param, VulkanEngine* engine)
+Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     : mParameter(param)
     , mEngine(engine)
 {
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-Simulatior::~Simulatior()
+Simulator::~Simulator()
 {
     // Erst den Worker anhalten; danach greift niemand mehr auf die Handles zu.
     stop();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void Simulatior::start()
+void Simulator::start()
 {
     if (mParameter == nullptr)
     {
@@ -36,11 +38,11 @@ void Simulatior::start()
 
     // hier warten bis wert geschrieben wurde
     mParameter->isRunning.store(true, std::memory_order_release);
-    mThread  = std::thread(&Simulatior::run, this);
+    mThread  = std::thread(&Simulator::run, this);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void Simulatior::stop()
+void Simulator::stop()
 {
     if (mParameter != nullptr)
     {
@@ -57,10 +59,21 @@ void Simulatior::stop()
 
 
 
-void Simulatior::run()
+void Simulator::run()
 {
     // hier wirklich warten bis der wert gelesen wurde
     bool isRunning = mParameter->isRunning.load(std::memory_order_acquire);
+    bool isInitzialsed = mParameter->isInitzialsed.load(std::memory_order_relaxed);
+
+    if (!isInitzialsed)
+    {
+        Initializer initer(mParameter, mEngine);
+        initer.genNormalDistribution();
+        auto atoms = initer.createAtomsBuffer();
+        auto* factory = mEngine->bufferFactory();
+
+        factory->destroyBuffer(&atoms);
+    }
 
     while (isRunning)
     {

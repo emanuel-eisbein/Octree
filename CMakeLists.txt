@@ -34,7 +34,8 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Gui/MainControlPanel.cpp"
     "${SOURCE_DIR}/Gui/LightView.cpp"
     "${SOURCE_DIR}/Math/Math.cpp"
-    "${SOURCE_DIR}/Simulation/Simulatior.cpp"
+    "${SOURCE_DIR}/Simulation/Simulator.cpp"
+    "${SOURCE_DIR}/Simulation/Inizialiser.cpp"
     "${SOURCE_DIR}/main.cpp"
 )
 
@@ -67,8 +68,10 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gui/GuiParameter.h"
     "${SOURCE_DIR}/Gui/LightView.h"
     "${SOURCE_DIR}/Math/Math.h"
-    "${SOURCE_DIR}/Simulation/Simulatior.h"
+    "${SOURCE_DIR}/Simulation/Simulator.h"
+    "${SOURCE_DIR}/Simulation/Inizialiser.h"
     "${SOURCE_DIR}/Simulation/Parameter.h"
+    "${SOURCE_DIR}/Simulation/Structures.h"
 )
 
 # libraies
@@ -232,4 +235,5 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Widgets
     Qt6::Gui
     Vulkan::Vulkan
+    atomic
 )

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Math/Math.h"
 #include <atomic>
 
 
@@ -7,7 +8,11 @@ namespace Simulation { //-------------------------------------------------------
 
 struct Parameter
 {
-    std::atomic<bool> isRunning{false};
+    std::atomic<bool>       isRunning{false};
+    std::atomic<bool>       isInitzialsed{false};
+    std::atomic<unsigned>   nAtoms{1024};
+    std::atomic<float>      freelength{10};
+    std::atomic<Math::vec3> box{{1.f, 1.f, 1.f}};
 };
 //----------------------------------------------------------------------------------------------------------------------
 

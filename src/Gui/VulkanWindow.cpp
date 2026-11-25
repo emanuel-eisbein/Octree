@@ -18,7 +18,6 @@
 #include <cstdio>
 #include <memory>
 
-
 using namespace Gui;
 
 VulkanWindow::VulkanWindow(MainWindow* mainWindow) : mMainWindow(mainWindow)
@@ -120,7 +119,7 @@ bool VulkanWindow::initEngine()
     // Vulkan-Ressourcen hier auf dem GUI-Thread an; erst start() startet den
     // Worker.
     assert(mMainWindow != nullptr);
-    mSimulation = std::make_unique<Simulation::Simulatior>(&mMainWindow->guiParameter()->simulationParam, mEngine.get());
+    mSimulation = std::make_unique<Simulation::Simulator>(&mMainWindow->guiParameter()->simulationParam, mEngine.get());
 
     return true;
 }
