@@ -136,9 +136,6 @@ void VulkanRenderer::startNextFrame()
 
             mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
 
-            uint         pushOffset = 0;
-            uint         pushSize   = 0;
- 
             // Viewport und Scissor sind dynamisch, deshalb werden sie pro Frame
             // gesetzt (Fenstergroesse kann sich aendern).
             VkViewport viewport = { 0, 0, float(size.width()), float(size.height()), 0.0f, 1.0f };
@@ -146,37 +143,56 @@ void VulkanRenderer::startNextFrame()
             mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
             mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-            pushSize = sizeof(Math::mat4);
-            mDeviceFunctions->vkCmdPushConstants
-            (
-                commandBuffer,
-                pipeline->layout(),
-                VK_SHADER_STAGE_VERTEX_BIT,
-                pushOffset,
-                pushSize,
-                &pvMat 
-            );
-            pushOffset += pushSize;
+            // Push-Constants: pv (0), model (64), Licht (128), scale (208).
+            // Der Fragment-Block belegt 128..207; scale liegt dahinter, damit
+            // der Block auf einer 16-Byte-Grenze bleibt (kein Padding).
+            const uint32_t matrixSize  = sizeof(Math::mat4);
+            const uint32_t lightOffset = matrixSize * 2;              // 128
+            const uint32_t lightSize   = sizeof(*(mScene->light));    // 80
+            const uint32_t scaleOffset = lightOffset + lightSize;     // 208
+            const float    scale       = mScene->instanceScale;
 
             mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
                 pipeline->layout(),
                 VK_SHADER_STAGE_VERTEX_BIT,
-                pushOffset,
-                pushSize,
+                0,
+                matrixSize,
+                &pvMat
+            );
+
+            mDeviceFunctions->vkCmdPushConstants
+            (
+                commandBuffer,
+                pipeline->layout(),
+                VK_SHADER_STAGE_VERTEX_BIT,
+                matrixSize,
+                matrixSize,
                 &model
             );
-            pushOffset += pushSize;
 
-            pushSize = sizeof(*(mScene->light));
             mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
                 pipeline->layout(),
-                VK_SHADER_STAGE_FRAGMENT_BIT,
-                pushOffset,
-                pushSize,
+                VK_SHADER_STAGE_VERTEX_BIT,
+                scaleOffset,
+                sizeof(scale),
+                &scale
+            );
+
+            // Das Licht liegt im Bereich 128..207, den auch der Vertex-Range
+            // (0..211) abdeckt. Bei ueberlappenden Ranges muss der Push alle
+            // Stages der ueberlappenden Range nennen, sonst meldet die
+            // Validierung VUID-vkCmdPushConstants-offset-01796.
+            mDeviceFunctions->vkCmdPushConstants
+            (
+                commandBuffer,
+                pipeline->layout(),
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                lightOffset,
+                lightSize,
                 mScene->light
             );
 

@@ -54,7 +54,8 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
     VkSampleCountFlagBits samples,
     VertexFormat format,
     uint32_t sizePushConstants[2],
-    bool instanced
+    bool instanced,
+    uint32_t fragmentOffset
 ){
     if (!isValid())
     {
@@ -77,6 +78,7 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
 
     vertexInput.sizePushConstants[0] = sizePushConstants[0];
     vertexInput.sizePushConstants[1] = sizePushConstants[1];
+    vertexInput.fragmentOffset       = fragmentOffset;
 
     // Je Format passende Shader und Attribut-Beschreibung waehlen. Die
     // Offsets kommen aus den Vertex-Strukturen in Vertices.h, damit Layout
@@ -453,18 +455,25 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::create
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
-    // Der PNTC-Vertex-Shader bekommt Objekt- und View-Projektions-Matrix als
-    // Push-Constants. Der Range muss im Layout stehen, sonst schlaegt
-    // vkCmdPushConstants zur Laufzeit (bzw. die Validierung) an. 128 Byte ist
-    // genau das Minimum, das Vulkan garantiert.
-    //VkPushConstantRange pushRange = {};
+    // Der Vertex-Shader bekommt Matrizen und Scale als Push-Constants, der
+    // Fragment-Shader die Lichtdaten. Beide Ranges muessen im Layout stehen,
+    // sonst schlaegt vkCmdPushConstants zur Laufzeit (bzw. die Validierung)
+    // an. Die Ranges duerfen sich im Offset ueberschneiden, solange sie
+    // unterschiedliche Stages haben; der Vertex-Range deckt deshalb auch den
+    // Bereich des Fragment-Blocks ab, wenn scale dahinter liegt.
     VkPushConstantRange pushRanges[2]{};
     pushRanges[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pushRanges[0].offset     = 0;
     pushRanges[0].size       = vertexInput.sizePushConstants[0];
 
+    // Ohne expliziten Offset beginnt der Fragment-Block direkt hinter dem
+    // Vertex-Block (bisheriges Verhalten).
+    const uint32_t fragmentOffset = vertexInput.fragmentOffset > 0
+        ? vertexInput.fragmentOffset
+        : vertexInput.sizePushConstants[0];
+
     pushRanges[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    pushRanges[1].offset     = vertexInput.sizePushConstants[0];
+    pushRanges[1].offset     = fragmentOffset;
     pushRanges[1].size       = vertexInput.sizePushConstants[1];
 
     layoutInfo.pushConstantRangeCount = 2;

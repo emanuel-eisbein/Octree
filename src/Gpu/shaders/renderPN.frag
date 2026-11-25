@@ -10,6 +10,9 @@ layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vWorldPosition;
 layout(location = 0) out vec4 fragColor;
 
+// Der Block beginnt bei Offset 128 und ist mit 5x (vec3 + float) exakt 80 Byte
+// gross: Jede vec3 liegt auf einer 16-Byte-Grenze, der folgende float fuellt
+// die Luecke. Die Vertex-Stufe legt ihren scale-Wert dahinter bei Offset 208.
 layout(push_constant) uniform PushConstants
 {
     layout(offset = 128)

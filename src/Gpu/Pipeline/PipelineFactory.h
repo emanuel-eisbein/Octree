@@ -71,6 +71,11 @@ class PipelineFactory
         // ist dann nullptr.
         // instanced = true legt zusaetzlich Binding 1 (Instanz-Rate) mit den
         // RenderInstanceVertex-Attributen an und benutzt den Instanz-Shader.
+        //
+        // fragmentOffset ist der Start des Fragment-Push-Blocks. 0 bedeutet
+        // "direkt hinter dem Vertex-Block" (sizePushConstants[0]). Ein eigener
+        // Offset ist noetig, wenn der Vertex-Block ueber den Fragment-Block
+        // hinausragt (z. B. scale hinter den Lichtdaten).
         RenderPipelinePtr createRenderPipeline
         (
             const std::string& shaderDir,
@@ -78,7 +83,8 @@ class PipelineFactory
             VkSampleCountFlagBits samples,
             VertexFormat format,
             uint32_t sizePushConstants[2],
-            bool instanced = false
+            bool instanced = false,
+            uint32_t fragmentOffset = 0
         );
         //--------------------------------------------------------------------------------------------------------------
 
@@ -130,6 +136,8 @@ class PipelineFactory
             // PNTC nutzt Push-Constants fuer Objekt- und View-Matrix; dann
             // muss das Pipeline-Layout den passenden Range deklarieren.
             uint32_t                                 sizePushConstants[2];
+            // Start des Fragment-Blocks; 0 = direkt hinter dem Vertex-Block.
+            uint32_t                                 fragmentOffset = 0;
         };
         //--------------------------------------------------------------------------------------------------------------
 

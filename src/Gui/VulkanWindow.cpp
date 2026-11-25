@@ -474,9 +474,15 @@ void VulkanWindow::buildScene()
 
     mScene->instanceCount = nAtoms;
 
+    // Push-Constants: pv (0), model (64), Licht (128..207), scale (208).
+    // Der Vertex-Range reicht bis 212, weil scale hinter dem Fragment-Block
+    // liegt; der Fragment-Block bleibt dadurch 16-Byte-aligned (kein Padding).
+    const uint32_t matrixBytes = sizeof(Math::mat4) * 2;   // 128
+    const uint32_t lightBytes  = sizeof(Scene::Light);     // 80
+
     unsigned push[2];
-    push[0] = sizeof(Math::mat4) * 2;
-    push[1] = sizeof(Scene::Light);
+    push[0] = matrixBytes + lightBytes + sizeof(float);    // 212
+    push[1] = lightBytes;                                  // 80
 
     mScene->pipeline = mEngine->pipelineFactory()->createRenderPipeline
     (
@@ -485,7 +491,8 @@ void VulkanWindow::buildScene()
         mEngine->sampleCountFlagBits(),
         descriptor.vertexType,
         push,
-        descriptor.instanced
+        descriptor.instanced,
+        matrixBytes                                        // Fragment-Offset 128
     );
 
     if (!mScene->pipeline)
@@ -519,9 +526,10 @@ void VulkanWindow::draw()
         // Teilchenzahl und der freien Weglange abhaengt. Der Faktor bringt die
         // Box in den sichtbaren Bereich um den Ursprung.
         //mScene->instanceScale = 1.f / simulation.freelength.load(std::memory_order_relaxed);
-        //const float extent = std::max({ box.x, box.y, box.z });
+        const auto box     = simulation.box.load(std::memory_order_relaxed);
+        const float extent = std::max({ box.x, box.y, box.z });
 
-        //mScene->instanceScale = (extent > 0.0f) ? (3.0f / extent) : 1.0f;
+        mScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
     }
 
     mRenderer->setScene(mScene.get());

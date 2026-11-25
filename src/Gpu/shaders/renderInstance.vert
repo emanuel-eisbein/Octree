@@ -12,14 +12,18 @@
 // Bewegungsdarstellung bereit. Die Position verschiebt die Kugel an den
 // Atomort.
 
-// Push-Constants: zwei Matrizen (128 Byte), wie bei renderPN.vert.
-// rot enthaelt hier Rotation und den Skalierungsfaktor, der die Atom-
-// positionen in den sichtbaren Bereich bringt.
+// Push-Constants: zwei Matrizen (128 Byte) und der Kugelradius.
+//
+// Der Fragment-Block (renderPN.frag) beginnt bei Offset 128 und ist 80 Byte
+// gross. scale liegt deshalb dahinter bei Offset 208: So bleibt der
+// Fragment-Block auf einer 16-Byte-Grenze und es entsteht keine Luecke.
 layout(push_constant) uniform PushConstants
 {
-    mat4 pv;
-    mat4 rot;
-    float scale;
+    mat4 pv;     // Offset   0
+    mat4 rot;    // Offset  64
+
+    layout(offset = 208)
+    float scale; // Offset 208
 } pc;
 
 layout(location = 0) in vec3 aPosition;
