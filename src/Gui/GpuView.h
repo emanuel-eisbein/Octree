@@ -8,6 +8,7 @@ namespace Gui {
 
 class VulkanWindow;
 class MainControlPanel;
+class MainWindow;
 
 // Widget, das ein QVulkanWindow einbettet.
 //
@@ -25,7 +26,7 @@ class GpuView : public QWidget
         explicit GpuView
         (
             QVulkanInstance*  instance,
-            MainControlPanel* controlPanel,
+            MainWindow*       mainWindow,
             QWidget*          parent = nullptr
         );
         ~GpuView();
@@ -41,6 +42,7 @@ class GpuView : public QWidget
     private:
 
         VulkanWindow* mVulkanWindow{nullptr};
+        MainWindow*   mMainWindow{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -33,7 +33,14 @@ class MainWindow : public QMainWindow
         MainWindow& operator = (MainWindow&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
-        GpuView* gpuView() const {return mGpuView;}
+        GpuView*      gpuView()      const {return mGpuView;}
+        GuiParameter* guiParameter()       {return &mGui;}
+        //--------------------------------------------------------------------------------------------------------------
+
+    signals:
+
+        // true = Start, false = Stop. Kommt vom Start/Stop-Button.
+        void simulationToggled(bool running);
         //--------------------------------------------------------------------------------------------------------------
 
     private:

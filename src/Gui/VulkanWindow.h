@@ -28,7 +28,7 @@ namespace Gpu
 
 namespace Gui {
 
-class MainControlPanel;
+class MainWindow;
 
 // QVulkanWindow-Subklasse: liefert den Renderer und stoesst beim Resize nur den
 // naechsten Frame an. Swapchain, Present und das Neubauen der Swapchain bei
@@ -44,7 +44,7 @@ class VulkanWindow : public QVulkanWindow
     
     public:
 
-        VulkanWindow(MainControlPanel* controlPanel);
+        VulkanWindow(MainWindow* mainwindow);
         ~VulkanWindow();
         bool initEngine();
         void releaseEngine();
@@ -113,7 +113,7 @@ class VulkanWindow : public QVulkanWindow
         // (Validierungswarnung VUID-vkAcquireNextImageKHR-semaphore-01779).
         QTimer            mRenderTimer;
         Transform         mTransform;
-        MainControlPanel* mControlPanel{nullptr};
+        MainWindow*       mMainWindow{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

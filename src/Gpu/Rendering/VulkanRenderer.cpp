@@ -8,8 +8,7 @@
 #include <QVulkanDeviceFunctions>
 
 #include <cstdio>
-#include <glm/gtc/matrix_transform.hpp>
-#include <qlogging.h>
+
 
 namespace {
 
@@ -126,7 +125,7 @@ void VulkanRenderer::startNextFrame()
             );
             pushOffset += pushSize;
 
-            pushSize = sizeof(mScene->light);
+            pushSize = sizeof(*(mScene->light));
             mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
@@ -134,7 +133,7 @@ void VulkanRenderer::startNextFrame()
                 VK_SHADER_STAGE_FRAGMENT_BIT,
                 pushOffset,
                 pushSize,
-                &mScene->light
+                mScene->light
             );
 
             if (textured)

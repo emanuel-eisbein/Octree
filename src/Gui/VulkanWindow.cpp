@@ -1,6 +1,6 @@
 #include "VulkanWindow.h"
 
-#include "Gui/MainControlPanel.h"
+#include "Gui/MainWindow.h"
 #include "Gui/GuiParameter.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include "Gpu/VulkanEngine.h"
@@ -21,7 +21,7 @@
 
 using namespace Gui;
 
-VulkanWindow::VulkanWindow(MainControlPanel* controlPanel) : mControlPanel(controlPanel)
+VulkanWindow::VulkanWindow(MainWindow* mainWindow) : mMainWindow(mainWindow)
 {
     // Qt legt beim Erzeugen des Devices von sich aus nur die Graphics-Queue
     // an. Der Modifier laeuft genau zwischen "Queue-Familie waehlen" und
@@ -53,7 +53,7 @@ VulkanWindow::VulkanWindow(MainControlPanel* controlPanel) : mControlPanel(contr
 
     mRenderTimer.start();
 
-    connect(mControlPanel, &MainControlPanel::simulationToggled, this, [this](bool running)
+    connect(mMainWindow, &MainWindow::simulationToggled, this, [this](bool running)
     {
         startStopSimulation(running);
     });
@@ -119,8 +119,8 @@ bool VulkanWindow::initEngine()
     // Compute-Simulation: eigene Queue, eigener Thread. init() legt die
     // Vulkan-Ressourcen hier auf dem GUI-Thread an; erst start() startet den
     // Worker.
-    assert(mControlPanel != nullptr);
-    mSimulation = std::make_unique<Simulation::Simulatior>(&mControlPanel->guiParameter()->simulationParam, mEngine.get());
+    assert(mMainWindow != nullptr);
+    mSimulation = std::make_unique<Simulation::Simulatior>(&mMainWindow->guiParameter()->simulationParam, mEngine.get());
 
     return true;
 }
@@ -367,6 +367,7 @@ void VulkanWindow::buildScene()
     mScene->objects.push_back(mEngine->createRenderObject(descriptor));
     mScene->objects.back()->setObjectMatrix(mTransform.rotMatrix());
     mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
+    mScene->light = &mMainWindow->guiParameter()->lightParam;
 
     unsigned push[2];
     push[0] = sizeof(Math::mat4) * 2;

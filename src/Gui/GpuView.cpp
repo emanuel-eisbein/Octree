@@ -1,6 +1,6 @@
 #include "GpuView.h"
 #include "Gui/VulkanWindow.h"
-#include "Gui/MainControlPanel.h"
+#include "Gui/MainWindow.h"
 
 #include <QPalette>
 #include <QVBoxLayout>
@@ -11,15 +11,16 @@ using namespace Gui;
 GpuView::GpuView
 (
     QVulkanInstance*  instance,
-    MainControlPanel* controlPanel,
+    MainWindow*       mainWindow,
     QWidget*          parent
 )
     : QWidget(parent)
+    , mMainWindow(mainWindow)
 {
     Q_ASSERT(instance);
-    Q_ASSERT(controlPanel);
+    Q_ASSERT(mainWindow);
 
-    mVulkanWindow = new Gui::VulkanWindow(controlPanel);
+    mVulkanWindow = new Gui::VulkanWindow(mainWindow);
     mVulkanWindow->setVulkanInstance(instance);   
 
     // Der Container steuert Geometrie und Sichtbarkeit des QWindow.

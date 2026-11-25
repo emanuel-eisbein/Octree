@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "Gui/GpuView.h"
 #include "Gui/MainControlPanel.h"
+#include "Gui/LightView.h"
 
 #include <QHBoxLayout>
 #include <QWidget>
@@ -28,7 +29,14 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     maincontrolPannel->setFixedWidth(300);
     mSidePanels.push_back(maincontrolPannel);
 
-    auto* ligthControlPannel = new QWidget(central);
+    // Der Button ist ein Toggle: gedrueckt = Simulation laeuft, losgelassen =
+    // gestoppt. Der Text zeigt jeweils die naechste Aktion.
+    connect(maincontrolPannel, &MainControlPanel::simulationToggled, this, [this](bool running)
+    {
+        emit simulationToggled(running);
+    });
+
+    auto* ligthControlPannel = new LightView(&mGui.lightParam, this);
     ligthControlPannel->setFixedWidth(300);
     mSidePanels.push_back(ligthControlPannel);
 
@@ -38,7 +46,7 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     // Das ControlPanel wird explizit uebergeben - frueher wurde hier der
     // Widget-Parent faelschlich zu MainWindow* gecastet, was zu einem
     // Nullpointer beim Zugriff auf mainControlPanel() fuehrte.
-    mGpuView = new GpuView(instance, maincontrolPannel, central);
+    mGpuView = new GpuView(instance, this, central);
     mGpuView->setMinimumSize(800, 600);
     mGpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
