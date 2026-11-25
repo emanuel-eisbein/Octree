@@ -24,7 +24,7 @@ class RenderPipeline
         using Type = Graphics::VertexFormat;
         //--------------------------------------------------------------------------------------------------------------
 
-        explicit RenderPipeline(PipelineFactory* parent = nullptr, unsigned sizePushConst = 0);
+        explicit RenderPipeline(PipelineFactory* parent, const unsigned sizePushConst[2]);
         ~RenderPipeline();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -44,7 +44,7 @@ class RenderPipeline
         VkPipeline            mPipeline{VK_NULL_HANDLE};
         VkPipelineLayout      mLayout{VK_NULL_HANDLE};
         PipelineFactory*      mFactory{nullptr};
-        unsigned              mPushConstantsSize{0};
+        unsigned              mPushConstantsSize[2];
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

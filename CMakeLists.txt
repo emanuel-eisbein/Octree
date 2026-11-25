@@ -63,6 +63,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gui/MainWindow.h"
     "${SOURCE_DIR}/Gui/VulkanWindow.h"
     "${SOURCE_DIR}/Gui/MainControlPanel.h"
+    "${SOURCE_DIR}/Gui/GuiParameter.h"
     "${SOURCE_DIR}/Math/Math.h"
     "${SOURCE_DIR}/Simulation/Simulatior.h"
     "${SOURCE_DIR}/Simulation/Parameter.h"

@@ -1,5 +1,6 @@
 
 #include "MainControlPanel.h"
+#include "Gui/GuiParameter.h"
 
 #include <QVBoxLayout>
 #include <QPushButton>
@@ -8,7 +9,7 @@
 
 namespace Gui { //------------------------------------------------------------------------------------------------------
 
-MainControlPanel::MainControlPanel(QWidget* parent) : QWidget(parent)
+MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget(parent), mGuiParameter(gui)
 {
     mStartButton = new QPushButton(this);
     mStartButton->setText("Start");
@@ -42,7 +43,7 @@ MainControlPanel::~MainControlPanel()
 
 void MainControlPanel::update()
 {
-    bool isRunning = mSimulationParameter.isRunning.load(std::memory_order_release);
+    bool isRunning = mGuiParameter->simulationParam.isRunning.load(std::memory_order_release);
     if(isRunning)
     {
         mStartButton->setText("Stop");

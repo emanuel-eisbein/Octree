@@ -75,7 +75,7 @@ class PipelineFactory
             VkRenderPass renderPass,
             VkSampleCountFlagBits samples,
             VertexFormat format,
-            uint32_t sizePushConstants
+            uint32_t sizePushConstants[2]
         );
         //--------------------------------------------------------------------------------------------------------------
 
@@ -122,7 +122,7 @@ class PipelineFactory
             bool                                     withTexture = false;
             // PNTC nutzt Push-Constants fuer Objekt- und View-Matrix; dann
             // muss das Pipeline-Layout den passenden Range deklarieren.
-            uint32_t                                 sizePushConstants = 0;
+            uint32_t                                 sizePushConstants[2];
         };
         //--------------------------------------------------------------------------------------------------------------
 

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "Simulation/Parameter.h"
-
 #include <QWidget>
 
 class QPushButton;
 
 namespace Gui {
+
+class GuiParameter;
 
 // Widget, das ein QVulkanWindow einbettet.
 //
@@ -17,11 +17,9 @@ class MainControlPanel : public QWidget
 {
     Q_OBJECT
 
-    using SimulationParameter = Simulation::Parameter;
-
     public:
 
-        explicit MainControlPanel(QWidget* parent = nullptr);
+        explicit MainControlPanel(GuiParameter* gui, QWidget* parent = nullptr);
         ~MainControlPanel();
         MainControlPanel(const MainControlPanel&) = delete;
         MainControlPanel(MainControlPanel&&) = delete;
@@ -29,7 +27,7 @@ class MainControlPanel : public QWidget
         MainControlPanel& operator = (MainControlPanel&&) = delete;
         //--------------------------------------------------------------------------------------------------------------
 
-        SimulationParameter* simulationParameter() {return &mSimulationParameter;}
+        GuiParameter* guiParameter() {return mGuiParameter;}
         void update();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -41,7 +39,7 @@ class MainControlPanel : public QWidget
 
     private:
 
-        SimulationParameter mSimulationParameter;
+        GuiParameter* mGuiParameter{nullptr};
         QPushButton* mStartButton{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };

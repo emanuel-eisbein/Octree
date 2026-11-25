@@ -52,7 +52,7 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
     VkRenderPass renderPass,
     VkSampleCountFlagBits samples,
     VertexFormat format,
-    uint32_t sizePushConstants
+    uint32_t sizePushConstants[2]
 ){
     if (!isValid())
     {
@@ -72,7 +72,8 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
     VkVertexInputAttributeDescription attributes[4] = {};
     VertexInput vertexInput;
 
-    vertexInput.sizePushConstants = sizePushConstants;
+    vertexInput.sizePushConstants[0] = sizePushConstants[0];
+    vertexInput.sizePushConstants[1] = sizePushConstants[1];
 
     // Je Format passende Shader und Attribut-Beschreibung waehlen. Die
     // Offsets kommen aus den Vertex-Strukturen in Vertices.h, damit Layout
@@ -425,16 +426,19 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::create
     // Push-Constants. Der Range muss im Layout stehen, sonst schlaegt
     // vkCmdPushConstants zur Laufzeit (bzw. die Validierung) an. 128 Byte ist
     // genau das Minimum, das Vulkan garantiert.
-    VkPushConstantRange pushRange = {};
-    pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    pushRange.offset     = 0;
-    pushRange.size       = vertexInput.sizePushConstants;
+    //VkPushConstantRange pushRange = {};
+    VkPushConstantRange pushRanges[2]{};
+    pushRanges[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+    pushRanges[0].offset     = 0;
+    pushRanges[0].size       = vertexInput.sizePushConstants[0];
 
-    if (pushRange.size > 0)
-    {
-        layoutInfo.pushConstantRangeCount = 1;
-        layoutInfo.pPushConstantRanges    = &pushRange;
-    }
+    pushRanges[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    pushRanges[1].offset     = vertexInput.sizePushConstants[0];
+    pushRanges[1].size       = vertexInput.sizePushConstants[1];
+
+    layoutInfo.pushConstantRangeCount = 2;
+    layoutInfo.pPushConstantRanges    = pushRanges;
+
 
     if (vertexInput.withTexture)
     {

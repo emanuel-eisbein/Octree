@@ -4,10 +4,11 @@
 
 using namespace Gpu::Pipeline;
 
-RenderPipeline::RenderPipeline(PipelineFactory* parent, unsigned sizePushConst)
-    : mFactory(parent)
-    , mPushConstantsSize(sizePushConst)
+RenderPipeline::RenderPipeline(PipelineFactory* parent, const unsigned sizePushConst[2])
+    : mFactory(parent)  
 {
+    mPushConstantsSize[0] = sizePushConst[0];
+    mPushConstantsSize[1] = sizePushConst[1];
 }
 //----------------------------------------------------------------------------------------------------------------------
 

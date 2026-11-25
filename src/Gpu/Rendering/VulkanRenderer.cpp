@@ -92,7 +92,9 @@ void VulkanRenderer::startNextFrame()
 
             mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
 
-            VkDeviceSize offset = 0;
+            VkDeviceSize offset     = 0;
+            uint         pushOffset = 0;
+            uint         pushSize   = 0;
  
             // Viewport und Scissor sind dynamisch, deshalb werden sie pro Frame
             // gesetzt (Fenstergroesse kann sich aendern).
@@ -101,24 +103,38 @@ void VulkanRenderer::startNextFrame()
             mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
             mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
+            pushSize = sizeof(Math::mat4);
             mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
                 pipeline->layout(),
                 VK_SHADER_STAGE_VERTEX_BIT,
-                0,
-                sizeof(Math::mat4),
+                pushOffset,
+                pushSize,
                 &pvMat 
             );
+            pushOffset += pushSize;
 
             mDeviceFunctions->vkCmdPushConstants
             (
                 commandBuffer,
                 pipeline->layout(),
                 VK_SHADER_STAGE_VERTEX_BIT,
-                sizeof(Math::mat4),
-                sizeof(Math::mat4),
+                pushOffset,
+                pushSize,
                 &object->objectMatrix()
+            );
+            pushOffset += pushSize;
+
+            pushSize = sizeof(mScene->light);
+            mDeviceFunctions->vkCmdPushConstants
+            (
+                commandBuffer,
+                pipeline->layout(),
+                VK_SHADER_STAGE_FRAGMENT_BIT,
+                pushOffset,
+                pushSize,
+                &mScene->light
             );
 
             if (textured)

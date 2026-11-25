@@ -1,6 +1,7 @@
 #include "VulkanWindow.h"
 
 #include "Gui/MainControlPanel.h"
+#include "Gui/GuiParameter.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include "Gpu/VulkanEngine.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
@@ -119,7 +120,7 @@ bool VulkanWindow::initEngine()
     // Vulkan-Ressourcen hier auf dem GUI-Thread an; erst start() startet den
     // Worker.
     assert(mControlPanel != nullptr);
-    mSimulation = std::make_unique<Simulation::Simulatior>(mControlPanel->simulationParameter(), mEngine.get());
+    mSimulation = std::make_unique<Simulation::Simulatior>(&mControlPanel->guiParameter()->simulationParam, mEngine.get());
 
     return true;
 }
@@ -367,13 +368,17 @@ void VulkanWindow::buildScene()
     mScene->objects.back()->setObjectMatrix(mTransform.rotMatrix());
     mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
 
+    unsigned push[2];
+    push[0] = sizeof(Math::mat4) * 2;
+    push[1] = sizeof(Scene::Light);
+
     mScene->pipeline = mEngine->pipelineFactory()->createRenderPipeline
     (
         mEngine->renderShaderDir(),
         mEngine->renderPass(),
         mEngine->sampleCountFlagBits(),
         descriptor.vertexType,
-        sizeof(Math::mat4) * 2
+        push
     );
 
     if (!mScene->pipeline)

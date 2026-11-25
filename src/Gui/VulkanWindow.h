@@ -37,7 +37,8 @@ class VulkanWindow : public QVulkanWindow
 {
     using Renderer  = Gpu::Rendering::VulkanRenderer;
     using EnginePtr = std::unique_ptr<Gpu::VulkanEngine>;
-    using ScenePtr  = std::unique_ptr<Graphics::Scene>;
+    using Scene     = Graphics::Scene;
+    using ScenePtr  = std::unique_ptr<Scene>;
     using Transform = Gui::Controler::TransformController;
     using SimPtr    = std::unique_ptr<Simulation::Simulatior>;
     

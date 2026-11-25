@@ -24,7 +24,7 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    auto* maincontrolPannel = new MainControlPanel(central);
+    auto* maincontrolPannel = new MainControlPanel(&mGui, central);
     maincontrolPannel->setFixedWidth(300);
     mSidePanels.push_back(maincontrolPannel);
 

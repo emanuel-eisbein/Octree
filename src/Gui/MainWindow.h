@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Gui/GuiParameter.h"
+#include "Gui/MainControlPanel.h"
 #include <QMainWindow>
 
 #include <vector>
@@ -51,6 +53,7 @@ class MainWindow : public QMainWindow
         QWidget*   mCurrendPannel{nullptr};
         QLayout*   mMainLayout{nullptr};
         SidePanels mSidePanels;
+        GuiParameter mGui{};
         bool       mSidePanelVisable{true};
         //--------------------------------------------------------------------------------------------------------------
 };
