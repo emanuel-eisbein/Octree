@@ -1,11 +1,27 @@
 #include "Inizialiser.h"
+#include "Math/Math.h"
 #include "Simulation/Structures.h"
 #include "Gpu/BufferFactory.h"
+
 #include <atomic>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <vulkan/vulkan_core.h>
+
+namespace { //----------------------------------------------------------------------------------------------------------
+
+unsigned getOctant(const Math::vec3& vec, const Math::vec3& center = Math::vec3{0})
+{
+    return  (vec.x >= center.x)      |
+            (vec.y >= center.y) << 1 |
+            (vec.z >= center.z) << 2 ;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+} // namespace ---------------------------------------------------------------------------------------------------------
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
@@ -52,6 +68,54 @@ void Initializer::genNormalDistribution()
 
         mAtoms.push_back(atom);
     }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Initializer::sortAtoms()
+{
+    const uint32_t OCTANT_OFFSET_BIT = 29;
+    const uint32_t OCTANT_MASK = 0b111 << OCTANT_OFFSET_BIT;
+    const uint32_t INDEX_MASK = ~OCTANT_MASK;
+
+    auto box = mParameter->box.load(std::memory_order_relaxed);
+    Branch branch{};
+    auto center = Math::vec3{0,0,0};
+    std::vector<uint32_t> nextId(mAtoms.size());
+
+    for (auto& a : mAtoms) 
+    {
+        auto o = getOctant(a.pos);
+        a.parent = o;
+
+        ++branch.atomsSize[o];
+    }
+
+    mBranches.push_back(branch);
+
+    uint32_t atomOffset = 0;
+    uint32_t iter[8]{};
+
+    for (unsigned o = 0; o < 8; ++o) 
+    {
+        auto size = mBranches[0].atomsSize[o];
+        iter[o] = atomOffset;
+        atomOffset += size;
+    }
+    
+    for (int i = 0; i < mAtoms.size(); ++i) 
+    {
+        auto  o  = mAtoms[i].parent;
+        nextId[iter[o]] = i;
+        ++iter[o];        
+    }
+
+    for (int i = 0; i < mAtoms.size(); ++i) 
+    {
+        auto pos = mAtoms[nextId[i]].pos;
+        //printf("%14.7f %14.7f %14.7f\n", pos.x, pos.y, pos.z);
+    }
+
+    //branch.BoxOffset = -box * 0.5f;
 }
 //----------------------------------------------------------------------------------------------------------------------
 

@@ -172,6 +172,8 @@ void Simulator::run()
         }
 
         mParameter->isInitzialsed.store(true, std::memory_order_release);
+
+        initer.sortAtoms();
     }
 
     while (isRunning)

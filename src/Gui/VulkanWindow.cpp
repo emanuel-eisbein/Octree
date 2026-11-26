@@ -204,13 +204,13 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 
     if (event->buttons() & Qt::LeftButton)
     {
-        mTransform.rotY(delta.x() * 0.02f / M_PI);
-        mTransform.rotX(delta.y() * 0.02f / M_PI);
+        mTransform.rotY(delta.x() * 0.01f / M_PI);
+        mTransform.rotX(delta.y() * 0.01f / M_PI);
     }
 
     if (event->buttons() & Qt::RightButton)
     {
-        mTransform.rotZ(delta.x() * 0.05f / M_PI);
+        mTransform.rotZ(delta.x() * 0.01f / M_PI);
     }
 
     for (auto &o : mScene->objects) 
@@ -225,7 +225,7 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 void VulkanWindow::wheelEvent(QWheelEvent* event)
 {
     const QSize size   = swapChainImageSize();
-    const float delta  = -event->angleDelta().y() * M_PI * 0.025 / 120;
+    const float delta  = -event->angleDelta().y() * M_PI * 0.01 / 120;
     const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()): 1.0f;
 
     mFovy = std::clamp(mFovy + delta, 0.01f, M_PIf -0.01f);
