@@ -218,6 +218,36 @@ void ComputeContext::dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void ComputeContext::computeBarrier()
+{
+    if (!mIsRecording)
+    {
+        return;
+    }
+
+    // Globale Speicherbarriere innerhalb der Compute-Stage. Sie deckt alle
+    // Storage-Buffer ab, die in diesem Command-Buffer beschrieben wurden.
+    VkMemoryBarrier barrier = {};
+    barrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+
+    vkCmdPipelineBarrier
+    (
+        mCommandBuffer,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        1,
+        &barrier,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 bool ComputeContext::submitAndWait()
 {
     if (!mIsValid || !mIsRecording)

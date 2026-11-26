@@ -1,0 +1,121 @@
+#version 450
+
+// Erster Pass des GPU-Oktree-Sorts: Identitaetspermutation, Wurzelknoten,
+// Branch 0 und die Zaehler. Der Host schreibt nur die Push-Constants; alle
+// Bufferinhalte entstehen auf der GPU.
+#define LOCAL_SIZE 64
+layout(local_size_x = LOCAL_SIZE) in;
+
+// Muss exakt zu Simulation::Branch passen (88 Byte, alle Mitglieder Skalare).
+struct BranchData
+{
+    float minX;
+    float minY;
+    float minZ;
+    uint  atomsOffset;
+    uint  atomsSize[8];
+    uint  branchesOffset;
+    uint  branchSize[8];
+    uint  parent;
+};
+
+// Muss exakt zu OctreeNode in Inizialiser.cpp passen (40 Byte).
+struct NodeData
+{
+    uint  branch;
+    uint  begin;
+    uint  end;
+    uint  depth;
+    float minX;
+    float minY;
+    float minZ;
+    float sizeX;
+    float sizeY;
+    float sizeZ;
+};
+
+// Muss exakt zu OctreeCounters in Inizialiser.cpp passen (16 Byte).
+struct Counters
+{
+    uint branchAlloc;
+    uint levelCount;
+    uint nextCount;
+    uint pad;
+};
+
+// Set 0, Binding 0: order[i] ist der Atomindex an Position i.
+layout(set = 0, binding = 0) writeonly buffer Orders
+{
+    uint order[];
+} orderBuffer;
+
+// Set 0, Binding 1: Oktree-Branches.
+layout(set = 0, binding = 1) writeonly buffer Branches
+{
+    BranchData branches[];
+} branchBuffer;
+
+// Set 0, Binding 2: aktive Knoten der aktuellen Ebene.
+layout(set = 0, binding = 2) writeonly buffer Frontiers
+{
+    NodeData nodes[];
+} frontierBuffer;
+
+// Set 0, Binding 3: globale Zaehler fuer Branch- und Frontier-Vergabe.
+layout(set = 0, binding = 3) writeonly buffer CounterBuffer
+{
+    Counters counters;
+} counterBuffer;
+
+// Alle Mitglieder sind Skalare, damit das std430-Layout dicht gepackt ist
+// und exakt zu OctreeInitPush in Inizialiser.cpp passt (28 Byte).
+layout(push_constant) uniform PushConstants
+{
+    float rootMinX;
+    float rootMinY;
+    float rootMinZ;
+    float boxX;
+    float boxY;
+    float boxZ;
+    uint  count;
+} pc;
+// ---------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint i = gl_GlobalInvocationID.x;
+
+    if (i < pc.count)
+    {
+        orderBuffer.order[i] = i;
+    }
+
+    // Nur eine Invocation legt die Wurzel und die Zaehler an.
+    if (i != 0)
+    {
+        return;
+    }
+
+    branchBuffer.branches[0].minX        = pc.rootMinX;
+    branchBuffer.branches[0].minY        = pc.rootMinY;
+    branchBuffer.branches[0].minZ        = pc.rootMinZ;
+    branchBuffer.branches[0].atomsOffset = 0;
+    branchBuffer.branches[0].parent      = 0;
+
+    frontierBuffer.nodes[0].branch = 0;
+    frontierBuffer.nodes[0].begin  = 0;
+    frontierBuffer.nodes[0].end    = pc.count;
+    frontierBuffer.nodes[0].depth  = 0;
+    frontierBuffer.nodes[0].minX   = pc.rootMinX;
+    frontierBuffer.nodes[0].minY   = pc.rootMinY;
+    frontierBuffer.nodes[0].minZ   = pc.rootMinZ;
+    frontierBuffer.nodes[0].sizeX  = pc.boxX;
+    frontierBuffer.nodes[0].sizeY  = pc.boxY;
+    frontierBuffer.nodes[0].sizeZ  = pc.boxZ;
+
+    counterBuffer.counters.branchAlloc = 1;
+    counterBuffer.counters.levelCount  = 1;
+    counterBuffer.counters.nextCount   = 0;
+    counterBuffer.counters.pad         = 0;
+}
+// ---------------------------------------------------------------------------------------------------------------------

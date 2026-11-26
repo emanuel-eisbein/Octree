@@ -38,9 +38,10 @@ Simulator::~Simulator()
     // Erst den Worker anhalten; danach greift niemand mehr auf die Handles zu.
     stop();
 
-    // Nur mAtoms gehoert dem Simulator. mOutput gehoert der Scene und wird
-    // dort freigegeben.
+    // mAtoms und mBranches gehoeren dem Simulator. mOutput gehoert der Scene
+    // und wird dort freigegeben.
     mEngine->bufferFactory()->destroyBuffer(&mAtoms);
+    mEngine->bufferFactory()->destroyBuffer(&mBranches);
 
     // Die Pipeline muss vor der Engine zerstoert werden. Der unique_ptr macht
     // das automatisch; die Factory lebt zu diesem Zeitpunkt noch, weil
@@ -130,7 +131,7 @@ void Simulator::run()
         {
             initer.genNormalDistribution();
             mAtoms     = initer.createAtomsBuffer();
-            mAtomCount = mParameter->nAtoms.load(std::memory_order_relaxed);
+            mAtomCount = initer.atomCount();
         }
         catch (const std::exception& error)
         {
@@ -139,8 +140,20 @@ void Simulator::run()
             return;
         }
 
-        // Atome -> Output auf der GPU kopieren. Der Output-Buffer ist damit
-        // als Instanz-Buffer fuer den Renderer bereit.
+        // Sortieren und Oktree-Bau komplett auf der GPU. Der Atom-Buffer
+        // wird dabei in-place umsortiert; es gibt keinen Readback.
+        mBranches = initer.sortAtomsOnGpu(mAtoms);
+
+        if (mBranches.buffer == VK_NULL_HANDLE)
+        {
+            fprintf(stderr, "Simulator: GPU octree sort failed\n");
+            mParameter->isRunning.store(false, std::memory_order_release);
+            return;
+        }
+
+        // Atome -> Output auf der GPU kopieren. Weil vorher sortiert wurde,
+        // stimmt die Reihenfolge im Instanz-Buffer mit den Branch-Ranges
+        // im Oktree ueberein.
         if (!puplishOutPut())
         {
             mParameter->isRunning.store(false, std::memory_order_release);
@@ -148,8 +161,6 @@ void Simulator::run()
         }
 
         mParameter->isInitzialsed.store(true, std::memory_order_release);
-
-        initer.sortAtoms();
     }
 
     while (isRunning)

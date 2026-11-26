@@ -23,10 +23,12 @@ namespace Simulation { //-------------------------------------------------------
 
 // Compute-Simulation auf einem eigenen Thread.
 //
-// Der Thread erzeugt die Atome, laedt sie in einen Storage-Buffer und kopiert
-// sie anschliessend mit publish.comp auf der GPU in den Output-Buffer. Der
-// Output-Buffer gehoert der Scene und wird dort als Instanz-Buffer fuer das
-// Rendering benutzt - die Daten verlassen die GPU also nicht.
+// Der Thread erzeugt die Atome und laedt sie in einen Storage-Buffer.
+// Anschliessend sortiert sortAtomsOnGpu() die Atome und baut den Oktree
+// komplett auf der GPU; publish.comp kopiert die sortierten Atome in den
+// Output-Buffer. Der Output-Buffer gehoert der Scene und wird dort als
+// Instanz-Buffer fuer das Rendering benutzt - die Daten verlassen die GPU
+// also nicht.
 //
 // Queue-Zugriff: Die Simulation submitted ausschliesslich auf der eigenen
 // Compute-Queue aus VulkanEngine. Graphics- und Compute-Queue sind getrennt,
@@ -78,8 +80,9 @@ class Simulator
         ComputeContext* mCompute{nullptr};   // gehoert der VulkanEngine
         //--------------------------------------------------------------------------------------------------------------
 
-        Gpu::Buffer     mAtoms{};   // gehoert dem Simulator
-        Gpu::Buffer     mOutput{};  // gehoert der Scene
+        Gpu::Buffer     mAtoms{};    // gehoert dem Simulator
+        Gpu::Buffer     mBranches{}; // gehoert dem Simulator, entsteht auf der GPU
+        Gpu::Buffer     mOutput{};   // gehoert der Scene
         uint32_t        mAtomCount{0};
         //--------------------------------------------------------------------------------------------------------------
 

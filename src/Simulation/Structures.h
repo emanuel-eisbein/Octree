@@ -38,6 +38,7 @@ struct Output
 // dasselbe Speicherlayout. glm::vec3 ist ohne GLM_FORCE_DEFAULT_ALIGNED_GENTYPES
 // dicht gepackt (drei Floats), deshalb sind die Groessen fest.
 static_assert(sizeof(Atom)   == 40, "Simulation::Atom must match publish.comp (std430, 40 bytes)");
+static_assert(sizeof(Branch) == 88, "Simulation::Branch must match octreeLevel.comp (std430, 88 bytes)");
 static_assert(sizeof(Output) == 36, "Simulation::Output must match RenderInstanceVertex (36 bytes)");
 //----------------------------------------------------------------------------------------------------------------------
 

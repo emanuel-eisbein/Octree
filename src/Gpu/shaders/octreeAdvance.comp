@@ -1,0 +1,29 @@
+#version 450
+
+// Schaltet die Frontier weiter: Die im Level-Pass gesammelten Kindknoten
+// werden zur aktuellen Ebene, der naechste Zaehler beginnt wieder bei 0.
+// Ein eigener Dispatch ist noetig, weil der Level-Pass mehrere Workgroups
+// hat und erst nach deren Ende alle Kindknoten feststehen.
+layout(local_size_x = 1) in;
+
+// Muss exakt zu OctreeCounters in Inizialiser.cpp passen (16 Byte).
+struct Counters
+{
+    uint branchAlloc;
+    uint levelCount;
+    uint nextCount;
+    uint pad;
+};
+
+layout(set = 0, binding = 0) buffer CounterBuffer
+{
+    Counters counters;
+} counterBuffer;
+// ---------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    counterBuffer.counters.levelCount = counterBuffer.counters.nextCount;
+    counterBuffer.counters.nextCount  = 0;
+}
+// ---------------------------------------------------------------------------------------------------------------------

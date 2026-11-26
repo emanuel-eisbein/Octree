@@ -477,7 +477,7 @@ void VulkanWindow::buildScene()
     {
         throw std::runtime_error("VulkanWindow: could not create the instance buffer");
     }
-
+    
     // Vor dem ersten Publish alle Instanzen auf den Ursprung setzen. Sonst
     // wuerde der Renderer undefinierte Positionsdaten zeichnen. Nach dem
     // Start der Simulation ueberschreibt publish.comp den Inhalt.

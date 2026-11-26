@@ -154,6 +154,10 @@ set(SHADER_NAMES
     renderInstance.vert
     sum.comp
     publish.comp
+    octreeInit.comp
+    octreeLevel.comp
+    octreeAdvance.comp
+    octreePermute.comp
 )
 
 set(SPIRV_FILES "")

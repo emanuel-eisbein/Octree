@@ -74,6 +74,13 @@ class ComputeContext
         void dispatch(uint32_t groupCountX, uint32_t groupCountY = 1, uint32_t groupCountZ = 1);
         //--------------------------------------------------------------------------------------------------------------
 
+        // Macht Schreibzugriffe vorheriger Compute-Dispatches fuer spaetere
+        // Compute-Dispatches sichtbar. Notwendig, wenn mehrere Passes in
+        // getrennten Submits laufen und der naechste Pass die Ergebnisse des
+        // vorherigen liest (z. B. beim GPU-Oktree-Sort).
+        void computeBarrier();
+        //--------------------------------------------------------------------------------------------------------------
+
         // Beendet den Command-Buffer, submitted ihn und wartet auf den Fence.
         bool submitAndWait();
         //--------------------------------------------------------------------------------------------------------------
