@@ -31,10 +31,9 @@ layout(push_constant) uniform PushConstants
 
 void main()
 {
-    // Kamera sitzt fest bei (0,0,4), Blick entlang -Z (siehe
-    // TransformController: mZoom = 4). Der Blickvektor zeigt pro Fragment von
-    // der Oberfläche zur Kamera.
-    const vec3 cameraPosition = vec3(0.0f, 0.0f, 4.0f);
+    // Kamera kommt als Push-Constant (Default 0,0,4; Blick entlang -Z). Der
+    // Blickvektor zeigt pro Fragment von der Oberfläche zur Kamera.
+    const vec3 cameraPosition = pc.cameraPosition;
 
     // 2. Normalen und Materialfarbe
     vec3 N = normalize(vNormal);
@@ -62,8 +61,15 @@ void main()
 
     vec3 specular = spec * pc.specularStrength * pc.lightColor;
 
-    // 6. Final color
-    vec3 finalColor = (ambient + diffuse + specular) * pc.lightStrength;
+    // 6. Tiefenwirkung: weiter hinten liegende Kugeln werden dunkler. Der
+    // Abstand zur Kamera waechst nach hinten; der Bereich 2..6 deckt die
+    // normalisierten Atompositionen (etwa -1..1) bei Kamera-z = 4 ab.
+    const float cameraDistance = length(cameraPosition - vWorldPosition);
+    const float depth          = clamp((cameraDistance - 2.0f) / 4.0f, 0.0f, 1.0f);
+    const float depthShade     = mix(1.0f, 0.35f, depth);
+
+    // 7. Final color
+    vec3 finalColor = (ambient + diffuse + specular) * pc.lightStrength * depthShade;
     finalColor = clamp(finalColor, 0.0f, 1.0f);
 
     fragColor = vec4(finalColor, 1.0);

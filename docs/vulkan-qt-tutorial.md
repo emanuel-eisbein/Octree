@@ -31,8 +31,9 @@ allgemeinen Konzepte der Grafikprogrammierung.
 Resize und ohne Warnungen des Vulkan-Validation-Layers. Kapitel 2 und 3 sind
 bewusst als Bauplan formuliert: Sie beschreiben die nächsten Schritte, ohne
 Code zu behaupten, der nicht verifiziert wurde. Kapitel 4.1 beschreibt das
-implementierte Push-Constant-Layout der Simulation; der
-Dispatch-Architekturvorschlag in 4.2 ist ein Plan und noch nicht umgesetzt.
+implementierte Push-Constant-Layout der Simulation. Der Dispatch-Boilerplate
+aus 4.2 ist inzwischen in `Gpu::ComputeContext` gekapselt; das Bündeln mehrerer
+Dispatches pro Command-Buffer ist dort noch ein Plan.
 
 Der lauffähige Stand dieses Tutorials liegt im Unterverzeichnis
 [`tutorial/`](../tutorial/README.md) – als eigenständiges CMake-Projekt, getrennt
@@ -2298,6 +2299,16 @@ Der Rest ist bei jedem Dispatch identisch:
 Das ist der Grund, warum die Funktion so lang wirkt: **Wie** ein Dispatch
 abläuft, ist mit **was** berechnet wird, vermischt. Die Pipeline-Erzeugung
 selbst ist dagegen schon kompakt und muss nicht angefasst werden.
+
+**Stand der Umsetzung:** Der Boilerplate steckt jetzt in `Gpu::ComputeContext`
+(`src/Gpu/ComputeContext.h`). Der Context besitzt Command-Pool, Command-Buffer
+und Fence, schreibt Storage-Buffer in das Descriptor-Set und kapselt
+`begin()`, `bind()`, `push()`, `dispatch()` und `submitAndWait()`. Der unten
+skizzierte `ComputeDispatcher` heißt in der Umsetzung also `ComputeContext` und
+deckt die Bausteine A und B ab. `puplishOutPut()` enthält nur noch die
+simulationsspezifischen Zeilen; Pool und Command-Buffer werden nicht mehr pro
+Dispatch neu angelegt. Das Bündeln mehrerer Dispatches (Baustein C) bleibt der
+nächste Schritt.
 
 #### Zielbild: drei kleine Bausteine
 

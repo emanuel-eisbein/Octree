@@ -21,7 +21,13 @@ GpuView::GpuView
     Q_ASSERT(mainWindow);
 
     mVulkanWindow = new Gui::VulkanWindow(mainWindow);
-    mVulkanWindow->setVulkanInstance(instance);   
+    mVulkanWindow->setVulkanInstance(instance);
+
+    // MSAA 4x wie in der Metal-Variante. Der Aufruf muss nach
+    // setVulkanInstance() und vor dem Zeigen des Fensters passieren:
+    // QVulkanWindow fragt die unterstuetzten Sample-Counts am Physical Device
+    // ab, und das ist erst mit gesetzter Instance verfuegbar.
+    mVulkanWindow->setSampleCount(4);
 
     // Der Container steuert Geometrie und Sichtbarkeit des QWindow.
     auto* container = QWidget::createWindowContainer(mVulkanWindow, this);

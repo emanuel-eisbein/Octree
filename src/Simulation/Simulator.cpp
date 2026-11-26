@@ -2,6 +2,7 @@
 #include "Simulation/Inizialiser.h"
 #include "Simulation/Structures.h"
 #include "Gpu/BufferFactory.h"
+#include "Gpu/ComputeContext.h"
 #include "Gpu/Pipeline/ComputePipeline.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/VulkanEngine.h"
@@ -11,39 +12,14 @@
 #include <cstdio>
 #include <exception>
 #include <thread>
-#include <vulkan/vulkan_core.h>
 
 using namespace Simulation;
 using namespace Gpu;
 
-namespace {
-
-// Legt einen kurzlebigen Command-Pool auf der angegebenen Queue-Familie an.
-// Der Pool von QVulkanWindow gehoert zur Graphics-Familie und darf fuer die
-// Compute-Queue nicht benutzt werden, wenn beide Familien getrennt sind.
-VkCommandPool createTransientPool(VkDevice device, uint32_t queueFamilyIndex)
-{
-    VkCommandPoolCreateInfo poolInfo = {};
-    poolInfo.sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    poolInfo.flags            = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-    poolInfo.queueFamilyIndex = queueFamilyIndex;
-
-    VkCommandPool pool = VK_NULL_HANDLE;
-
-    if (vkCreateCommandPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
-    {
-        fprintf(stderr, "Simulator: could not create a command pool for queue family %u\n", queueFamilyIndex);
-        return VK_NULL_HANDLE;
-    }
-
-    return pool;
-}
-
-} // namespace ---------------------------------------------------------------------------------------------------------
-
 Simulator::Simulator(Parameter* param, VulkanEngine* engine, const Gpu::Buffer& outputBuffer)
     : mParameter(param)
     , mEngine(engine)
+    , mCompute((engine != nullptr) ? engine->computeContext() : nullptr)
     , mOutput(outputBuffer)
 {
     // Die Publish-Pipeline wird hier auf dem aufrufenden (GUI-)Thread angelegt,
@@ -191,12 +167,11 @@ void Simulator::run()
 
 bool Simulator::puplishOutPut()
 {
-    auto box = mParameter->box.load(std::memory_order_relaxed);
-    // fuer instanz rendering kopieren
-    // mAtoms -> mOutput
-    if (mEngine == nullptr || !mEngine->isValid() || !mEngine->hasComputeQueue())
+    const Math::vec3 box = mParameter->box.load(std::memory_order_relaxed);
+
+    if (mCompute == nullptr || !mCompute->isValid())
     {
-        fprintf(stderr, "Simulator: no compute queue for publishing\n");
+        fprintf(stderr, "Simulator: no compute context for publishing\n");
         return false;
     }
 
@@ -212,139 +187,37 @@ bool Simulator::puplishOutPut()
         return false;
     }
 
-    VkDevice device = mEngine->device();
-
-    // Descriptor-Set mit den aktuellen Buffern verbinden.
-    VkDescriptorBufferInfo atomInfo = {};
-    atomInfo.buffer = mAtoms.buffer;
-    atomInfo.offset = 0;
-    atomInfo.range  = VK_WHOLE_SIZE;
-
-    VkDescriptorBufferInfo outputInfo = {};
-    outputInfo.buffer = mOutput.buffer;
-    outputInfo.offset = 0;
-    outputInfo.range  = VK_WHOLE_SIZE;
-
-    VkWriteDescriptorSet writes[2] = {};
-
-    writes[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[0].dstSet          = mPublishPipeline->descriptorSet();
-    writes[0].dstBinding      = 0;
-    writes[0].descriptorCount = 1;
-    writes[0].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    writes[0].pBufferInfo     = &atomInfo;
-
-    writes[1].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    writes[1].dstSet          = mPublishPipeline->descriptorSet();
-    writes[1].dstBinding      = 1;
-    writes[1].descriptorCount = 1;
-    writes[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    writes[1].pBufferInfo     = &outputInfo;
-
-    vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
-
-    // Command-Pool und -Buffer auf der Compute-Familie.
-    VkCommandPool pool = createTransientPool(device, mEngine->computeQueueFamilyIndex());
-
-    if (pool == VK_NULL_HANDLE)
+    // Set 0, Binding 0 = Atome, Binding 1 = Output. Die Descriptor-Sets werden
+    // hier geschrieben, nicht pro Frame; der Context kennt nur das Device.
+    if (!mCompute->setStorageBuffer(*mPublishPipeline, 0, mAtoms.buffer) ||
+        !mCompute->setStorageBuffer(*mPublishPipeline, 1, mOutput.buffer))
     {
+        fprintf(stderr, "Simulator: could not bind the publish buffers\n");
         return false;
     }
-
-    VkCommandBufferAllocateInfo allocInfo = {};
-    allocInfo.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocInfo.commandPool        = pool;
-    allocInfo.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    allocInfo.commandBufferCount = 1;
-
-    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-
-    if (vkAllocateCommandBuffers(device, &allocInfo, &commandBuffer) != VK_SUCCESS)
-    {
-        fprintf(stderr, "Simulator: could not allocate the publish command buffer\n");
-        vkDestroyCommandPool(device, pool, nullptr);
-        return false;
-    }
-
-    VkCommandBufferBeginInfo beginInfo = {};
-    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-    if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS)
-    {
-        vkDestroyCommandPool(device, pool, nullptr);
-        return false;
-    }
-
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, mPublishPipeline->pipeline());
-
-    VkDescriptorSet descriptorSet = mPublishPipeline->descriptorSet();
-
-    vkCmdBindDescriptorSets
-    (
-        commandBuffer,
-        VK_PIPELINE_BIND_POINT_COMPUTE,
-        mPublishPipeline->layout(),
-        0,
-        1,
-        &descriptorSet,
-        0,
-        nullptr
-    );
-
-    // Box zuerst (Offset 0), count direkt dahinter (Offset 12). Durch die
-    // Reihenfolge im Shader passt das 16-Byte-Alignment ohne Padding-Struct.
-    vkCmdPushConstants
-    (
-        commandBuffer,
-        mPublishPipeline->layout(),
-        VK_SHADER_STAGE_COMPUTE_BIT,
-        0,
-        sizeof(box),
-        &box
-    );
-
-    vkCmdPushConstants
-    (
-        commandBuffer,
-        mPublishPipeline->layout(),
-        VK_SHADER_STAGE_COMPUTE_BIT,
-        sizeof(box),
-        sizeof(mAtomCount),
-        &mAtomCount
-    );
 
     const uint32_t groupCount = (mAtomCount + kLocalSize - 1) / kLocalSize;
-    vkCmdDispatch(commandBuffer, groupCount, 1, 1);
 
-    // Keine Barrier hier: Die reine Compute-Familie unterstuetzt die
-    // VERTEX_INPUT-Stage nicht. Der Host wartet unten per vkQueueWaitIdle;
-    // die Sichtbarmachung fuer den Vertex-Input passiert im Renderer auf der
-    // Graphics-Queue (siehe VulkanRenderer::startNextFrame).
-    if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
+    if (!mCompute->begin())
     {
-        vkDestroyCommandPool(device, pool, nullptr);
         return false;
     }
 
-    VkSubmitInfo submitInfo = {};
-    submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers    = &commandBuffer;
+    mCompute->bind(*mPublishPipeline);
 
-    VkResult result = vkQueueSubmit(mEngine->computeQueue(), 1, &submitInfo, VK_NULL_HANDLE);
+    // Box zuerst (Offset 0), count direkt dahinter (Offset 12). push() zaehlt
+    // den Offset selbst weiter; die Reihenfolge entspricht dem Shader.
+    mCompute->push(&box, sizeof(box));
+    mCompute->push(&mAtomCount, sizeof(mAtomCount));
+    mCompute->dispatch(groupCount);
 
-    if (result == VK_SUCCESS)
+    // Keine Barrier hier: Die reine Compute-Familie unterstuetzt die
+    // VERTEX_INPUT-Stage nicht. Der Host wartet im Context per Fence; die
+    // Sichtbarmachung fuer den Vertex-Input passiert im Renderer auf der
+    // Graphics-Queue (siehe VulkanRenderer::startNextFrame).
+    if (!mCompute->submitAndWait())
     {
-        result = vkQueueWaitIdle(mEngine->computeQueue());
-    }
-
-    // Der Pool gibt den Command-Buffer mit frei.
-    vkDestroyCommandPool(device, pool, nullptr);
-
-    if (result != VK_SUCCESS)
-    {
-        fprintf(stderr, "Simulator: publishing failed: %d\n", int(result));
+        fprintf(stderr, "Simulator: publishing failed\n");
         return false;
     }
 

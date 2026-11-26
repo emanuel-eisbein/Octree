@@ -1,5 +1,6 @@
 #include "VulkanEngine.h"
 
+#include "Gpu/ComputeContext.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/BufferFactory.h"
 #include "Graphics/RenderObject.h"
@@ -45,6 +46,24 @@ VulkanEngine::VulkanEngine
         return;
     }
 
+    // Compute-Ressourcen (Pool, Command-Buffer, Fence) liegen gebuendelt im
+    // ComputeContext. Die Queue selbst bleibt Eigentum des Devices.
+    if (mComputeQueue != VK_NULL_HANDLE)
+    {
+        mComputeContext = std::make_unique<ComputeContext>
+        (
+            mDevice,
+            mComputeQueue,
+            mComputeQueueFamilyIndex
+        );
+
+        if (!mComputeContext->isValid())
+        {
+            fprintf(stderr, "VulkanEngine: compute context is not available\n");
+            mComputeContext.reset(nullptr);
+        }
+    }
+
     mPipelineFactory = std::make_unique<Pipeline::PipelineFactory>(this);
     if (!mPipelineFactory->isValid()) 
     {
@@ -79,6 +98,10 @@ VulkanEngine::VulkanEngine
 
 VulkanEngine::~VulkanEngine()
 {
+    // Der Context besitzt Pool, Command-Buffer und Fence und muss freigegeben
+    // werden, solange das Device noch lebt.
+    mComputeContext.reset(nullptr);
+
     if(mBufferFactory != nullptr)
     {
         mBufferFactory.reset(nullptr);

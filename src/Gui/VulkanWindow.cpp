@@ -115,6 +115,13 @@ bool VulkanWindow::initEngine()
         return false;
     }
 
+    fprintf
+    (
+        stdout,
+        "VulkanWindow: MSAA sample count = %u\n",
+        uint32_t(sampleCountFlagBits())
+    );
+
     buildScene();
 
     // Compute-Simulation: eigene Queue, eigener Thread. Die Pipeline wird hier
@@ -247,6 +254,48 @@ void VulkanWindow::requestComputeQueue
     if (queueFamilies == nullptr || queueFamilyCount == 0)
     {
         return;
+    }
+
+    // Transfer-Queue pruefen: Eine eigene Queue lohnt sich nur, wenn es eine
+    // reine Transfer-Familie gibt und waehrend des Renderns asynchron
+    // hochgeladen wird. Hier passiert das nur bei der Initialisierung, und die
+    // vorhandenen Familien koennen bereits TRANSFER. Deshalb wird keine
+    // dritte Queue angefordert; die Meldung haelt die Entscheidung sichtbar.
+    bool     hasDedicatedTransferFamily = false;
+    uint32_t transferFamily             = 0;
+
+    for (uint32_t i = 0; i < queueFamilyCount; ++i)
+    {
+        const VkQueueFamilyProperties& family = queueFamilies[i];
+        const bool transferOnly =
+            ((family.queueFlags & VK_QUEUE_TRANSFER_BIT) != 0) &&
+            ((family.queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) &&
+            ((family.queueFlags & VK_QUEUE_COMPUTE_BIT) == 0);
+
+        if (transferOnly && family.queueCount > 0)
+        {
+            hasDedicatedTransferFamily = true;
+            transferFamily             = i;
+            break;
+        }
+    }
+
+    if (hasDedicatedTransferFamily)
+    {
+        fprintf
+        (
+            stdout,
+            "VulkanWindow: dedicated transfer family %u available, not requested (no asynchronous uploads)\n",
+            transferFamily
+        );
+    }
+    else
+    {
+        fprintf
+        (
+            stdout,
+            "VulkanWindow: no dedicated transfer queue family, transfers use graphics/compute queues\n"
+        );
     }
 
     // VkDeviceQueueCreateInfo speichert nur einen Zeiger auf die Priorities.

@@ -25,6 +25,7 @@ namespace Pipeline
 }
 
 class BufferFactory;
+class ComputeContext;
 
 class VulkanEngine
 {
@@ -91,6 +92,11 @@ class VulkanEngine
         bool             hasComputeQueue()         const noexcept {return mComputeQueue != VK_NULL_HANDLE;}
         //--------------------------------------------------------------------------------------------------------------
 
+        // Buendelt Command-Pool, Command-Buffer und Fence fuer Compute-Jobs.
+        // nullptr, wenn keine Compute-Queue vorhanden ist.
+        ComputeContext*  computeContext()          const noexcept {return mComputeContext.get();}
+        //--------------------------------------------------------------------------------------------------------------
+
         VkRenderPass          renderPass()          const noexcept  {return mRenderPass;}
         VkSampleCountFlagBits sampleCountFlagBits() const noexcept  {return mSampleCountFlagBits;}
         const std::string&    renderShaderDir()     const noexcept  {return mRenderShaderDir;}
@@ -123,6 +129,7 @@ class VulkanEngine
 
         PipelineFactoryPtr mPipelineFactory{nullptr};
         BufferFactoryPtr   mBufferFactory{nullptr};
+        std::unique_ptr<ComputeContext> mComputeContext{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

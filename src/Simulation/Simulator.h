@@ -11,6 +11,7 @@
 namespace Gpu
 {
     class VulkanEngine;
+    class ComputeContext;
 }
 
 namespace Gpu::Pipeline
@@ -34,6 +35,7 @@ class Simulator
 {
     using VulkanEngine    = Gpu::VulkanEngine;
     using ComputePipeline = Gpu::Pipeline::ComputePipeline;
+    using ComputeContext  = Gpu::ComputeContext;
 
     public:
 
@@ -73,6 +75,7 @@ class Simulator
         std::thread     mThread{};
         Parameter*      mParameter{nullptr};
         VulkanEngine*   mEngine{nullptr};
+        ComputeContext* mCompute{nullptr};   // gehoert der VulkanEngine
         //--------------------------------------------------------------------------------------------------------------
 
         Gpu::Buffer     mAtoms{};   // gehoert dem Simulator
