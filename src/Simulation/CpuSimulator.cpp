@@ -5,6 +5,7 @@
 #include "Simulation/Structures.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
@@ -35,6 +36,47 @@ unsigned octant(const Math::vec3& a, const Math::vec3& b)
     return  (a.x >= b.x)        |
             (a.y >= b.y) << 1u  |
             (a.z >= b.z) << 2u;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+Math::vec3 calculatePeriodicDistance(const Math::vec3& a, const Math::vec3& b, const Math::vec3& box)
+{
+    Math::vec3 halfBox = box * 0.5f;
+    Math::vec3 x = b - a;
+
+    // Branchless: Wähle box.x, wenn Bedingung wahr ist, sonst 0
+    if (x.x < -halfBox.x) x.x += box.x;
+    if (x.y < -halfBox.y) x.y += box.y;
+    if (x.z < -halfBox.z) x.z += box.z;
+
+    if (x.x >= halfBox.x) x.x -= box.x;
+    if (x.y >= halfBox.y) x.y -= box.y;
+    if (x.z >= halfBox.z) x.z -= box.z;
+
+    return x;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+
+Math::vec4 enerGrad(const Math::vec3& x)
+{
+    const float r2 = dot(x,x) + 1e-10f;
+
+    // U = 4 (1 / r^2 - 1 / r)
+    // grad(U) = 4 ( -r / r^4 + r / r^3)
+
+    float invR  = 1.f / sqrt(r2);   
+    float invR3 = invR * invR * invR; 
+    float invR4 = invR3 * invR;       
+
+    float factor = (-2.f * invR4 + invR3) * 4;
+
+    // factor 1/2 is included, because the erngery is one half at this atom and one half at the other
+    float ePot   = (1.f / r2 - invR) * 2;
+    
+    Math::vec3 acc = x * factor;
+
+    return {acc.x, acc.y, acc.z, ePot};
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -91,6 +133,9 @@ void CpuSimulator::run()
         inizialise();
         mParameter->isInitzialsed.store(true, std::memory_order_release);
     }
+
+    mTheta = mParameter->theta.load(std::memory_order_relaxed);
+    mBox   = mParameter->box.load(std::memory_order_relaxed);
 
     while (isRunning)
     {
@@ -185,7 +230,7 @@ void CpuSimulator::buildTree()
         root.boxOffset = rootMin;
         root.box = box;
         root.atomsOffset = 0;
-        root.parent = -1;
+        root.parent = IndexMask;
         root.atomsSize[0] = mAtoms.size();
         std::fill(root.atomsSize + 1, root.atomsSize + 8, 0);
         std::fill(root.branchIds, root.branchIds + 8, IndexMask);
@@ -366,10 +411,95 @@ void CpuSimulator::calculateCenterOfMass()
 
 void CpuSimulator::step()
 {
-    //auto start = std::chrono::steady_clock::now();
+    auto start = std::chrono::steady_clock::now();
     calculateCenterOfMass();
-    //auto end = std::chrono::steady_clock::now();
-    //printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+    auto end = std::chrono::steady_clock::now();
+    printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+    start = std::chrono::steady_clock::now();
+    for (auto& a : mAtoms) calculateAcceleration(a);
+    end = std::chrono::steady_clock::now();
+    printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::calculateAcceleration(Atom& atom)
+{
+    uint32_t rootIdx  = atom.parent & IndexMask;
+    uint32_t rootOct  = octantToNumber(atom.parent);
+
+    const Branch*  root     = &mBranches[rootIdx];
+    const Branch*  wBranch  = root;
+    const float thetaSquare = mTheta * mTheta;
+
+    atom.acc = {0.f, 0.f, 0.f};
+    
+    uint32_t oct = 0;
+    uint32_t offset = root->atomsOffset;
+    
+    while (wBranch != nullptr)
+    {
+        for (; oct < 8; ++oct)
+        {
+            // scip the own leaf
+            if (wBranch == root && oct == rootOct) 
+            {
+                offset += wBranch->atomsSize[oct];
+                continue;
+            }
+
+            // scip, if the leaf is empty
+            if (wBranch->atomsSize[oct] == 0) continue;
+
+            bool isBranch = wBranch->atomsSize[oct] > 1;
+            const Branch* childBranch = isBranch ? &mBranches[wBranch->branchIds[oct]] : nullptr;
+
+            const Math::vec3 rOther = isBranch ? childBranch->com : mAtoms[offset].pos;  
+            const Math::vec3 r      = calculatePeriodicDistance(atom.pos, rOther, mBox);
+
+            const float tet2 = isBranch ? Math::dot(childBranch->box, childBranch->box) / Math::dot(r, r) : 0;
+            const float wait = atom.mass * (isBranch ? childBranch->mass : mAtoms[offset].mass);
+            
+            if (tet2 > thetaSquare)
+            {
+                // Abstieg in den Baum
+                wBranch = childBranch;
+                oct = 0;
+                offset = wBranch->atomsOffset;
+                break;
+            }
+
+            Math::vec4 eGrad = enerGrad(r) * wait;
+            offset += wBranch->atomsSize[oct];
+        }
+
+        // we are in a child node and jumb to the had of the outer loop.
+        if (oct < 8) continue;
+
+        // we are at the end and we go one order higher
+        if (wBranch == root)
+        {
+            rootIdx = root->parent & IndexMask;
+            rootOct = octantToNumber(root->parent);
+
+            root    = rootIdx != IndexMask ? &mBranches[rootIdx] : nullptr;
+            wBranch = root;
+
+            // we start at 0
+            oct     = 0;
+            if(wBranch != nullptr) offset = wBranch->atomsOffset;
+        }
+        // only the currend working branch is at the end and have to go up.
+        else 
+        {
+            uint32_t idx = wBranch->parent & IndexMask;
+
+            // we start at the next octant
+            oct      = octantToNumber(wBranch->parent) + 1;
+            wBranch  = idx != IndexMask ? &mBranches[idx] : nullptr;
+        }
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
