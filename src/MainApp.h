@@ -2,6 +2,7 @@
 
 #include "Gpu/VulkanEngine.h"
 #include <QObject>
+#include <QTimer>
 #include <QVulkanInstance>
 
 #include <memory>
@@ -69,6 +70,12 @@ class MainApp: public QObject
         void onVulkanAboutToRelease();
         //-------------------------------------------------------------------------------------------------------------- 
 
+        // Prueft, ob die Simulation ihre Instanzdaten veroeffentlicht hat, und
+        // meldet dann die Simulationsszene an das Fenster. Laeuft nur, solange
+        // die Initialisierung noch aussteht.
+        void updateActiveScene();
+        //-------------------------------------------------------------------------------------------------------------- 
+
     private:
 
         ScenePtr buildDefaultScene();
@@ -83,8 +90,14 @@ class MainApp: public QObject
         WindowPtr          mWindow;        
         Scenes             mScenes;
         SimPtr             mSimulation;
+        QTimer             mSceneTimer;
         GpuEngine*         mEngine{nullptr};
         Gui::VulkanWindow* mVulkanWindow{nullptr};
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        // Nicht besitzende Zeiger; mScenes besitzt die Szenen.
+        Graphics::Scene*   mDefaultScene{nullptr};
+        Graphics::Scene*   mSimulationScene{nullptr};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -138,10 +138,8 @@ bool VulkanWindow::initEngine()
 void VulkanWindow::releaseEngine()
 {
     // Die Szenen gehoeren MainApp und werden dort vor dem Fenster zerstoert.
-    // Hier werden nur noch die Zeiger geloest und die Engine freigegeben.
-    mScene           = nullptr;
-    mDefaultScene    = nullptr;
-    mSimulationScene = nullptr;
+    // Hier werden nur noch der Zeiger geloest und die Engine freigegeben.
+    mScene = nullptr;
     mEngine.reset(nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -154,9 +152,7 @@ void VulkanWindow::prepareForDeviceRelease()
         mRenderer->setScene(nullptr);
     }
 
-    mScene           = nullptr;
-    mDefaultScene    = nullptr;
-    mSimulationScene = nullptr;
+    mScene = nullptr;
 
     // MainApp gibt Simulator und Szenen frei, solange Engine und Device noch
     // leben. Der Aufruf erfolgt synchron.
@@ -164,11 +160,9 @@ void VulkanWindow::prepareForDeviceRelease()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void VulkanWindow::setScenes(Scene* defaultScene, Scene* simulationScene)
+void VulkanWindow::setScene(Scene* scene)
 {
-    mDefaultScene    = defaultScene;
-    mSimulationScene = simulationScene;
-    mScene           = defaultScene;
+    mScene = scene;
 
     if (mScene != nullptr)
     {
@@ -198,8 +192,6 @@ QVulkanWindowRenderer* VulkanWindow::createRenderer()
 
 void VulkanWindow::resizeEvent(QResizeEvent* event)
 {
-    updatePerspective(mDefaultScene);
-    updatePerspective(mSimulationScene);
     updatePerspective(mScene);
     QVulkanWindow::resizeEvent(event);
 }
@@ -269,8 +261,6 @@ void VulkanWindow::wheelEvent(QWheelEvent* event)
 
     mFovy = std::clamp(mFovy + delta, 0.01f, M_PIf -0.01f);
 
-    updatePerspective(mDefaultScene);
-    updatePerspective(mSimulationScene);
     updatePerspective(mScene);
 
     QVulkanWindow::wheelEvent(event);
@@ -455,18 +445,18 @@ void VulkanWindow::draw()
         return;
     }
 
-    // Bis die Simulation ihre Instanzdaten veroeffentlicht hat, wird die
-    // Default-Szene gezeichnet. Es wird nicht auf den Worker-Thread gewartet.
-    Scene* active = mDefaultScene;
-
-    if (mSimulationScene != nullptr && mMainWindow != nullptr)
+    if (mScene != nullptr)
     {
-        auto& simulation = mMainWindow->guiParameter()->simulationParam;
+        updatePerspective(mScene);
 
-        if (simulation.isInitzialsed.load(std::memory_order_relaxed))
+        // Bei der Simulationsszene kommen Anzahl und Groesse aus den
+        // Simulationsparametern. Die Szene selbst bleibt derselbe Zeiger;
+        // MainApp entscheidet, wann sie aktiv wird.
+        if (mScene->instanced && mMainWindow != nullptr)
         {
-            const uint32_t count = simulation.nAtoms.load(std::memory_order_relaxed);
-            mSimulationScene->instanceCount = count;
+            auto& simulation = mMainWindow->guiParameter()->simulationParam;
+
+            mScene->instanceCount = simulation.nAtoms.load(std::memory_order_relaxed);
 
             // Die Atompositionen liegen in einer Box, deren Kantenlaenge von
             // der Teilchenzahl und der freien Weglange abhaengt. Der Faktor
@@ -474,20 +464,8 @@ void VulkanWindow::draw()
             const auto  box    = simulation.box.load(std::memory_order_relaxed);
             const float extent = std::max({ box.x, box.y, box.z });
 
-            mSimulationScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
-
-            if (count > 0)
-            {
-                active = mSimulationScene;
-            }
+            mScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
         }
-    }
-
-    mScene = active;
-
-    if (mScene != nullptr)
-    {
-        updatePerspective(mScene);
 
         for (auto& object : mScene->objects)
         {

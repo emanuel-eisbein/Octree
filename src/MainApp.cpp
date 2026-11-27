@@ -16,7 +16,6 @@
 #include <atomic>
 #include <cstdio>
 #include <stdexcept>
-#include <string>
 
 namespace {
 
@@ -117,6 +116,12 @@ MainApp::MainApp(QObject* parent) : QObject(parent)
         this,
         &MainApp::onSimulationToggled
     );
+
+    // Die Simulation initialisiert im Worker. Sobald die Instanzdaten
+    // veroeffentlicht sind, meldet MainApp die Simulationsszene an das
+    // Fenster. Der Timer laeuft nur, solange diese Umschaltung aussteht.
+    mSceneTimer.setInterval(100);
+    connect(&mSceneTimer, &QTimer::timeout, this, &MainApp::updateActiveScene);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -175,17 +180,22 @@ void MainApp::onVulkanIsReady(MainApp::GpuEngine* engine)
 
     // Die Rohzeiger bleiben gueltig, wenn die unique_ptr in den Vektor
     // wandern: verschoben wird der Zeiger, nicht das Scene-Objekt.
-    mVulkanWindow->setScenes(defaultScene.get(), simulationScene.get());
-
     if (defaultScene != nullptr)
     {
+        mDefaultScene = defaultScene.get();
         mScenes.push_back(std::move(defaultScene));
     }
 
     if (simulationScene != nullptr)
     {
+        mSimulationScene = simulationScene.get();
         mScenes.push_back(std::move(simulationScene));
     }
+
+    // Zunaechst die Default-Szene zeichnen. Sobald die Simulation ihre
+    // Instanzdaten veroeffentlicht hat, meldet updateActiveScene() die
+    // Simulationsszene.
+    mVulkanWindow->setScene((mDefaultScene != nullptr) ? mDefaultScene : mSimulationScene);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -195,6 +205,8 @@ void MainApp::onVulkanAboutToRelease()
     // Pipeline), dann die Szenen (Meshes, Texturen, Render-Pipelines und
     // Instanz-Buffer). Alles muss verschwinden, solange Engine und Device
     // noch leben.
+    mSceneTimer.stop();
+
     if (mSimulation != nullptr)
     {
         mSimulation->stop();
@@ -202,7 +214,9 @@ void MainApp::onVulkanAboutToRelease()
     }
 
     mScenes.clear();
-    mEngine = nullptr;
+    mDefaultScene    = nullptr;
+    mSimulationScene = nullptr;
+    mEngine          = nullptr;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -216,11 +230,54 @@ void MainApp::onSimulationToggled(bool running)
     if (running)
     {
         mSimulation->start();
+
+        // Die Instanzdaten entstehen im Worker; der Timer schaltet um, sobald
+        // sie bereitstehen.
+        mSceneTimer.start();
     }
     else
     {
         mSimulation->stop();
+
+        // Falls die Initialisierung erst waehrend stop() fertig wurde, jetzt
+        // noch umschalten. Danach ist kein Polling mehr noetig.
+        updateActiveScene();
+        mSceneTimer.stop();
     }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void MainApp::updateActiveScene()
+{
+    if (mSimulationScene == nullptr || mWindow == nullptr || mVulkanWindow == nullptr)
+    {
+        mSceneTimer.stop();
+        return;
+    }
+
+    auto& simulation = mWindow->guiParameter()->simulationParam;
+
+    if (!simulation.isInitzialsed.load(std::memory_order_acquire))
+    {
+        return;
+    }
+
+    const uint32_t count = simulation.nAtoms.load(std::memory_order_relaxed);
+
+    if (count == 0)
+    {
+        return;
+    }
+
+    mSimulationScene->instanceCount = count;
+
+    const auto  box    = simulation.box.load(std::memory_order_relaxed);
+    const float extent = std::max({ box.x, box.y, box.z });
+
+    mSimulationScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
+
+    mVulkanWindow->setScene(mSimulationScene);
+    mSceneTimer.stop();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
