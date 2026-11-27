@@ -1,0 +1,376 @@
+#include "CpuSimulator.h"
+
+#include "Math/Math.h"
+#include "Simulation/Parameter.h"
+#include "Simulation/Structures.h"
+
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <vector>
+
+
+namespace { //----------------------------------------------------------------------------------------------------------
+
+static constexpr const uint32_t OctantOffsetBitNumber = 8 * sizeof(uint32_t) - 3;
+static constexpr const uint32_t OctantMask = 0b111 << OctantOffsetBitNumber;
+static constexpr const uint32_t IndexMask = ~OctantMask; 
+//---------------------------------------------------------------------------------------------------------------------- 
+
+static constexpr auto numberToOctant(uint32_t data)
+{
+    return data << OctantOffsetBitNumber;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+static constexpr auto octantToNumber(uint32_t data)
+{
+    return data >> OctantOffsetBitNumber;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+unsigned octant(const Math::vec3& a, const Math::vec3& b)
+{
+    return  (a.x >= b.x)        |
+            (a.y >= b.y) << 1u  |
+            (a.z >= b.z) << 2u;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+} // namespace ---------------------------------------------------------------------------------------------------------
+
+namespace Simulation { //-----------------------------------------------------------------------------------------------
+
+CpuSimulator::CpuSimulator(Parameter* param) 
+: mParameter(param)
+, mRandom(std::random_device{}())
+{
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+CpuSimulator::~CpuSimulator()
+{
+    // Erst den Worker anhalten; danach greift niemand mehr auf die Handles zu.
+    stop();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::start()
+{
+    // Nicht zweimal starten: mThread.joinable() bleibt true, bis stop()
+    // gejoint hat. Ohne diese Pruefung wuerde die Zuweisung an einen bereits
+    // laufenden std::thread std::terminate ausloesen.
+    if (mParameter == nullptr || mThread.joinable()) return;
+
+    // hier warten bis wert geschrieben wurde
+    mParameter->isRunning.store(true, std::memory_order_release);
+    mThread  = std::thread(&CpuSimulator::run, this);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::stop()
+{
+    if (mParameter != nullptr)
+    {
+        mParameter->isRunning.store(false, std::memory_order_release);
+    }
+
+    if (mThread.joinable()) mThread.join();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::run()
+{
+    // hier wirklich warten bis der wert gelesen wurde
+    bool isRunning = mParameter->isRunning.load(std::memory_order_acquire);
+    bool isInitzialsed = mParameter->isInitzialsed.load(std::memory_order_relaxed);
+
+    if (!isInitzialsed)
+    {
+        inizialise();
+        mParameter->isInitzialsed.store(true, std::memory_order_release);
+    }
+
+    while (isRunning)
+    {
+        step();
+
+        // hier nicht blockierend lesen, wenn gerade geschrieben wird weiter machen und beim nächsten mal lesen
+        isRunning = mParameter->isRunning.load(std::memory_order_relaxed);
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::inizialise()
+{
+    auto start = std::chrono::steady_clock::now();
+    genNormalDistribution();
+    auto end = std::chrono::steady_clock::now();
+    printf("genNormalDistribution(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+    
+    start = std::chrono::steady_clock::now();
+    buildTree();
+    end = std::chrono::steady_clock::now();
+    printf("buildTree(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());  
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::genNormalDistribution()
+{
+    using namespace Math;
+
+    const auto  nAtoms = mParameter->nAtoms.load(std::memory_order_relaxed);
+    const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
+    const float boxDim = cbrt(1.f*nAtoms) * freelength;
+    const auto  box = vec3(boxDim, boxDim, boxDim);
+    const float rStandart = 0.5;
+    const float rMax2 = boxDim * boxDim * 0.25;
+
+    mParameter->box.store(box, std::memory_order_relaxed);
+    mAtoms.clear();
+    mAtoms.reserve(nAtoms);
+
+    for (int i = 0; i < nAtoms; ++i) 
+    {
+        Atom atom;
+
+        while (true)
+        {
+            float x = std::normal_distribution<float>(0.f, box.x * rStandart)(mRandom);
+            float y = std::normal_distribution<float>(0.f, box.y * rStandart)(mRandom);
+            float z = std::normal_distribution<float>(0.f, box.z * rStandart)(mRandom);
+
+            vec3 p{x, y, z};
+
+            if( dot(p, p) < rMax2)
+            {
+                atom.pos = p;
+                break;
+            }
+        }
+
+        mAtoms.push_back(atom);
+    }
+
+    printf("Atoms ready!\n");
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::buildTree()
+{
+    if (mAtoms.empty()) return;
+
+    // Die Atome liegen in einer Box um den Ursprung. BoxOffset ist die
+    // minimale Ecke, nicht die Kantenlaenge.
+    const Math::vec3 box     = mParameter->box.load(std::memory_order_relaxed);
+    const Math::vec3 rootMin = box * -0.5f;
+
+    // Phase 1: nur Indizes. order[i] ist der Atomindex, der nach dem Sortieren
+    // an Position i steht. Der Vektor wird levelweise umsortiert; mAtoms bleibt
+    // bis zum Schluss unveraendert.
+    std::vector<uint32_t> order(mAtoms.size());
+    std::vector<uint32_t> nextOrder;
+
+    for (uint32_t i = 0; i < uint32_t(order.size()); ++i) order[i] = i;
+
+    mBranches.clear();
+    mBranches.reserve(mAtoms.size() / 2);
+    mLevels.clear();
+
+    // the root branch
+    {
+        Branch root;
+
+        root.boxOffset = rootMin;
+        root.box = box;
+        root.atomsOffset = 0;
+        root.parent = -1;
+        root.atomsSize[0] = mAtoms.size();
+        std::fill(root.atomsSize + 1, root.atomsSize + 8, 0);
+        std::fill(root.branchIds, root.branchIds + 8, IndexMask);
+        
+        mBranches.push_back(root);
+        mLevels.push_back({0, 1});
+    }
+
+    std::vector<uint32_t> level;
+    std::vector<uint32_t> nextLevel;
+
+    level.push_back(0);
+
+    // Breitensuche: Alle Kinder einer Ebene werden hintereinander angehaengt.
+    // Dadurch liegen die Kinder eines Branches zusammen, und atomsOffset +
+    // Summe von branchSize[0..o-1] ergibt den Kindindex fuer Oktant o.
+    while (!level.empty())
+    {
+        assert(mBranches.size() < mAtoms.size());
+
+        nextLevel.clear();
+        nextLevel.reserve(level.size() * 8);
+
+        for (const auto branchId : level) 
+        {
+            auto branch = mBranches[branchId];
+
+            const auto halfBox = branch.box * 0.5f;
+            const auto center  = branch.boxOffset + halfBox;
+            const auto end = branch.atomsOffset + branch.atomsSize[0];
+            const auto size = branch.atomsSize[0];
+            branch.atomsSize[0] = 0;
+
+            // 1. Atome auf die acht Unteroktanten aufteilen (zaehlen).
+            if (size == 2) 
+            {
+                auto& atomA = mAtoms[order[branch.atomsOffset]];
+                auto& atomB = mAtoms[order[branch.atomsOffset + 1]];
+
+                auto o = octant(atomA.pos, atomB.pos);
+                atomA.parent = numberToOctant(o) | branchId;
+                ++branch.atomsSize[o];
+
+                o = ~o & 7;
+                atomB.parent = numberToOctant(o) | branchId;
+                ++branch.atomsSize[o];
+            }
+            else
+            {
+                for (uint32_t i = branch.atomsOffset; i < end; ++i)
+                {
+                    auto& atom = mAtoms[order[i]];
+ 
+                    const auto o = octant(atom.pos, center);
+                    atom.parent = numberToOctant(o) | branchId;
+ 
+                    ++branch.atomsSize[o];
+                }
+            }
+
+            // 2. Kinder anlegen und offsets bestimmen
+            auto offset = branch.atomsOffset;
+            uint32_t write[8] = {};
+            for (uint32_t o = 0; o < 8; ++o)
+            {
+                const Math::vec3 newBoxOffset = 
+                {
+                    (o & 1u) ? branch.boxOffset.x + halfBox.x : branch.boxOffset.x,
+                    (o & 2u) ? branch.boxOffset.y + halfBox.y : branch.boxOffset.y,
+                    (o & 4u) ? branch.boxOffset.z + halfBox.z : branch.boxOffset.z
+                };
+
+                // ein branch hat min 2 atome
+                if (branch.atomsSize[o] > 1) 
+                {
+                    Branch newBranch;
+                    const uint32_t newBranchId = uint32_t(mBranches.size());
+                    branch.branchIds[o] = newBranchId;
+
+                    newBranch.atomsSize[0] = branch.atomsSize[o];
+                    std::fill(newBranch.atomsSize + 1, newBranch.atomsSize + 8, 0);
+                    std::fill(newBranch.branchIds, newBranch.branchIds + 8, IndexMask);
+                    newBranch.atomsOffset  = offset;
+                    newBranch.boxOffset    = newBoxOffset;
+                    newBranch.box          = halfBox;
+                    newBranch.parent       = numberToOctant(o) | branchId;
+
+                    nextLevel.push_back(newBranchId);
+                    mBranches.push_back(newBranch);
+                }
+
+                write[o] = offset;
+                offset  += branch.atomsSize[o];
+            }
+
+            // umsortieren
+            nextOrder.resize(end - branch.atomsOffset);
+            for (uint32_t i = branch.atomsOffset; i < end; ++i)
+            {
+                const auto aId = order[i];
+                const auto& atom = mAtoms[aId];
+                auto o = octantToNumber(atom.parent);
+                nextOrder[write[o] - branch.atomsOffset] = aId;
+                ++write[o];
+            }
+
+            std::copy(nextOrder.begin(), nextOrder.end(), order.begin() + branch.atomsOffset);
+            mBranches[branchId] = branch;
+        }
+
+        if(nextLevel.size() > 0)
+        {
+            const uint32_t begin = mLevels.back().end;
+            const uint32_t end = begin + nextLevel.size();
+            mLevels.push_back({begin, end});
+        }
+        level.swap(nextLevel);
+    }
+
+    // finales umsortieren
+    Atoms tmpAtoms;
+    tmpAtoms.reserve(mAtoms.size());
+    for (const auto aId : order) tmpAtoms.push_back(mAtoms[aId]);
+    mAtoms.swap(tmpAtoms);
+
+    printf("Tree ready!\n");
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::calculateCenterOfMass()
+{
+    for (int l = mLevels.size() - 1; l >= 0; --l) 
+    {
+        const auto begin = mLevels[l].begin;
+        const auto end = mLevels[l].end;
+
+        for (auto b = begin; b < end; ++b) 
+        {
+            auto& branch = mBranches[b];
+            branch.mass = 0.f;
+            branch.com  = {0.f, 0.f, 0.f};
+            auto aId = branch.atomsOffset;
+
+            for (unsigned o = 0; o < 8; ++o) 
+            {
+                // atoms
+                if (branch.atomsSize[o] == 1) 
+                {
+                    const auto& atom = mAtoms[aId];
+                    branch.mass += atom.mass;
+                    branch.com  += atom.pos;
+
+                    ++aId;
+                    continue;
+                }
+
+                // child branches
+                if (branch.branchIds[o] != IndexMask) 
+                {
+                    const auto& cbranch = mBranches[branch.branchIds[o]];
+                    branch.mass += cbranch.mass;
+                    branch.com  += cbranch.com;
+
+                    aId += branch.atomsSize[o];
+                }
+            }
+
+            if (branch.mass > 0) 
+            {
+                branch.com /= branch.mass;
+            }
+        }
+    }
+
+    //printf("center of mass ready!\n");
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::step()
+{
+    //auto start = std::chrono::steady_clock::now();
+    calculateCenterOfMass();
+    //auto end = std::chrono::steady_clock::now();
+    //printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+} // namespace Simulation ----------------------------------------------------------------------------------------------

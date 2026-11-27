@@ -397,14 +397,18 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
         throw std::runtime_error("MainApp: could not create the instance buffer");
     }
 
+    // TODO wieder einkommentieren wen GpuSimulator fertig ist
     // Der Simulator schreibt spaeter in scene->instances. Er wird hier
     // angelegt, aber erst durch den Start/Stop-Button gestartet.
-    mSimulation = std::make_unique<Simulation::Simulator>
-    (
-        &mWindow->guiParameter()->simulationParam,
-        mEngine,
-        scene->instances
-    );
+    //mSimulation = std::make_unique<Simulation::Simulator>
+    //(
+    //    &mWindow->guiParameter()->simulationParam,
+    //    mEngine,
+    //    scene->instances
+    //);
+
+    // TODO rausnehmen, wenn GpuSimulator fertig ist
+    mSimulation = std::make_unique<Simulation::CpuSimulator>(&mWindow->guiParameter()->simulationParam);
 
     return scene;
 }

@@ -38,6 +38,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Math/Math.cpp"
     "${SOURCE_DIR}/Simulation/Simulator.cpp"
     "${SOURCE_DIR}/Simulation/Inizialiser.cpp"
+    "${SOURCE_DIR}/Simulation/CpuSimulator.cpp"
     "${SOURCE_DIR}/main.cpp"
     "${SOURCE_DIR}/MainApp.cpp"
 )
@@ -76,6 +77,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Simulation/Inizialiser.h"
     "${SOURCE_DIR}/Simulation/Parameter.h"
     "${SOURCE_DIR}/Simulation/Structures.h"
+    "${SOURCE_DIR}/Simulation/CpuSimulator.h"
     "${SOURCE_DIR}/MainApp.h"
 )
 

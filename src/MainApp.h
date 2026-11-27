@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Gpu/VulkanEngine.h"
+#include "Simulation/CpuSimulator.h"
 #include <QObject>
 #include <QTimer>
 #include <QVulkanInstance>
@@ -30,6 +31,7 @@ namespace Gpu
 namespace Simulation
 {
     class Simulator;
+    class CpuSimulator;
 }
 //----------------------------------------------------------------------------------------------------------------------
 class MainApp: public QObject
@@ -39,7 +41,7 @@ class MainApp: public QObject
     using ScenePtr  = std::unique_ptr<Graphics::Scene>;
     using Scenes    = std::vector<ScenePtr>;
     using WindowPtr = std::unique_ptr<Gui::MainWindow>;
-    using SimPtr    = std::unique_ptr<Simulation::Simulator>;
+    using SimPtr    = std::unique_ptr<Simulation::CpuSimulator>;
     using GpuEngine = Gpu::VulkanEngine;
     //------------------------------------------------------------------------------------------------------------------
 
