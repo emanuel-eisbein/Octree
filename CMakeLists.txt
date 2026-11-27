@@ -86,13 +86,16 @@ find_package(Qt6 REQUIRED COMPONENTS
     Widgets
     Gui
 )
-########################################################################################################################
+
+find_package(OpenMP REQUIRED)
 
 # --- Vulkan-Backend ---------------------------------------------------------
 # Qt bringt keinen eigenen Vulkan-Loader mit. Der System-Loader (libvulkan.so
 # bzw. vulkan-1.dll) und die Header kommen aus dem Vulkan-SDK des Systems;
 # find_package liefert beides.
 find_package(Vulkan REQUIRED)
+########################################################################################################################
+
 set(VULKAN_INCLUDE_DIRS "${Vulkan_INCLUDE_DIRS}")
 
 # --- Bilddekodierung ---------------------------------------------------------
@@ -249,4 +252,5 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Gui
     Vulkan::Vulkan
     atomic
+    OpenMP::OpenMP_CXX
 )

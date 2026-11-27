@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <vector>
+#include <omp.h>
 
 
 namespace { //----------------------------------------------------------------------------------------------------------
@@ -176,6 +177,7 @@ void CpuSimulator::genNormalDistribution()
     mAtoms.clear();
     mAtoms.reserve(nAtoms);
 
+    //#pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
     for (int i = 0; i < nAtoms; ++i) 
     {
         Atom atom;
@@ -381,7 +383,7 @@ void CpuSimulator::calculateCenterOfMass()
                 {
                     const auto& atom = mAtoms[aId];
                     branch.mass += atom.mass;
-                    branch.com  += atom.pos;
+                    branch.com  += atom.pos * atom.mass;
 
                     ++aId;
                     continue;
@@ -392,7 +394,7 @@ void CpuSimulator::calculateCenterOfMass()
                 {
                     const auto& cbranch = mBranches[branch.branchIds[o]];
                     branch.mass += cbranch.mass;
-                    branch.com  += cbranch.com;
+                    branch.com  += cbranch.com * cbranch.mass;
 
                     aId += branch.atomsSize[o];
                 }
@@ -417,7 +419,11 @@ void CpuSimulator::step()
     printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
     start = std::chrono::steady_clock::now();
-    for (auto& a : mAtoms) calculateAcceleration(a);
+    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i)
+    {
+        calculateAcceleration(mAtoms[i]);
+    }
     end = std::chrono::steady_clock::now();
     printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
@@ -472,6 +478,9 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
 
             Math::vec4 eGrad = enerGrad(r) * wait;
             offset += wBranch->atomsSize[oct];
+
+            atom.acc  += Math::vec3{eGrad.x, eGrad.y, eGrad.z};
+            atom.epot += eGrad.w;
         }
 
         // we are in a child node and jumb to the had of the outer loop.
@@ -498,6 +507,12 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
             // we start at the next octant
             oct      = octantToNumber(wBranch->parent) + 1;
             wBranch  = idx != IndexMask ? &mBranches[idx] : nullptr;
+            if(wBranch != nullptr) 
+            {
+                offset = wBranch->atomsOffset;
+                if (wBranch != nullptr)
+                for (uint32_t o = 0; o < oct; ++o) offset += wBranch->atomsSize[o];
+            }
         }
     }
 }
