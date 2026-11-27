@@ -9,6 +9,11 @@
 class QVulkanInstance;
 class QAction;
 
+namespace Gpu
+{
+    class VulkanEngine;
+}
+
 namespace Gui {
 
 class GpuView;
@@ -41,6 +46,11 @@ class MainWindow : public QMainWindow
 
         // true = Start, false = Stop. Kommt vom Start/Stop-Button.
         void simulationToggled(bool running);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Wird vom VulkanWindow ueber GpuView weitergereicht, sobald Device
+        // und Engine bereit sind.
+        void vulkanIsReady(Gpu::VulkanEngine* engine);
         //--------------------------------------------------------------------------------------------------------------
 
     private:

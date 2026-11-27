@@ -5,7 +5,7 @@ using namespace Gui::Controler;
 using namespace ::Math;
 
 TransformController::TransformController()
-    : mZoom{4.0f},
+    : mZoom{3.0f},
       mPosition{0.0f, 0.0f, mZoom},
       mDirection{0.0f, 0.0f, -1.0f},
       mUp{0.0f, 1.0f, 0.0f},

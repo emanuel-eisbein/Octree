@@ -50,6 +50,9 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     mGpuView->setMinimumSize(800, 600);
     mGpuView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
+    // Signal-Kette: VulkanWindow -> GpuView -> MainWindow -> MainApp.
+    connect(mGpuView, &GpuView::vulkanIsReady, this, &MainWindow::vulkanIsReady);
+
     layout->addWidget(mGpuView);
     layout->addWidget(maincontrolPannel);
 

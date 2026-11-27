@@ -67,6 +67,13 @@ class VulkanRenderer : public QVulkanWindowRenderer
         void setScene(Scene* scene) {mScene = scene;}
         //--------------------------------------------------------------------------------------------------------------
 
+        // Loest die Rueckverbindung zum Fenster. Das VulkanWindow ruft das in
+        // seinem Destruktor auf: Danach darf releaseResources() nicht mehr auf
+        // Fenster-Mitglieder zugreifen, weil die zu diesem Zeitpunkt bereits
+        // zerstoert sind.
+        void detachWindow() {mWindow = nullptr;}
+        //--------------------------------------------------------------------------------------------------------------
+
     private:
 
         /// @brief a reference pointer to the calling VulkanWindow

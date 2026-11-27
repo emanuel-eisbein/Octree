@@ -1,8 +1,5 @@
-#include "Gui/MainWindow.h"
-
+#include "MainApp.h"
 #include <QApplication>
-#include <QVulkanInstance>
-//#include <QtGui/qtguiglobal.h>
 
 // Qt kann ohne Vulkan-Unterstuetzung gebaut sein. Dann fehlen QVulkanInstance
 // und QVulkanWindow komplett (QT_CONFIG(vulkan) ist 0). Lieber hier mit einer
@@ -21,29 +18,8 @@ int main(int argc, char* argv[])
 
     QApplication app(argc, argv);
 
-    // Die Instance muss alle Fenster ueberleben: hier vor MainWindow anlegen,
-    // dadurch wird sie nach dem Fenster zerstoert.
-    QVulkanInstance instance;
-
-    // Muss zur Shader-Kompilierung passen (glslc --target-env=vulkan1.2).
-    instance.setApiVersion(QVersionNumber(1, 2));
-
-    // Validation-Layer nur aktivieren, wenn er installiert ist; sonst meldet
-    // Qt beim Erzeugen der Instance nur eine Warnung.
-    if (instance.supportedLayers().contains(QByteArrayLiteral("VK_LAYER_KHRONOS_validation")))
-    {
-        instance.setLayers({ QByteArrayLiteral("VK_LAYER_KHRONOS_validation") });
-    }
-        
-    if (!instance.create())
-    {
-        qFatal("Could not create the Vulkan instance (error %d)", int(instance.errorCode()));
-        exit(-1);
-    }
-
-    Gui::MainWindow window(&instance);
-
-    window.show();
+    MainApp mainApp(&app);
+    mainApp.show();
 
     return app.exec();
 }

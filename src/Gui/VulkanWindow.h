@@ -1,8 +1,6 @@
 #pragma once
 
 #include "Gui/Controler/TransformController.h"
-#include "Simulation/Simulator.h"
-
 
 #include <QVulkanWindow>
 #include <QTimer>
@@ -33,14 +31,20 @@ class MainWindow;
 // QVulkanWindow-Subklasse: liefert den Renderer und stoesst beim Resize nur den
 // naechsten Frame an. Swapchain, Present und das Neubauen der Swapchain bei
 // Groessenaenderung erledigt QVulkanWindow selbst.
+//
+// Die Szenen werden nicht mehr hier gebaut. Sobald Device und Engine bereit
+// sind, meldet das Fenster vulkanIsReady(); MainApp erzeugt dann Default- und
+// Simulationsszene und meldet ueber setScene() immer die Szene, die gerade
+// gezeichnet werden soll. Bis die Simulation ihre Instanzdaten veroeffentlicht
+// hat, ist das die Default-Szene (eine einzelne Kugel).
 class VulkanWindow : public QVulkanWindow
 {
+    Q_OBJECT
+
     using Renderer  = Gpu::Rendering::VulkanRenderer;
     using EnginePtr = std::unique_ptr<Gpu::VulkanEngine>;
     using Scene     = Graphics::Scene;
-    using ScenePtr  = std::unique_ptr<Scene>;
     using Transform = Gui::Controler::TransformController;
-    using SimPtr    = std::unique_ptr<Simulation::Simulator>;
     
     public:
 
@@ -49,6 +53,30 @@ class VulkanWindow : public QVulkanWindow
         bool initEngine();
         void releaseEngine();
         const auto* engine() const {return mEngine.get();}
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        // Meldet die aktuell zu zeichnende Szene. Das Fenster besitzt sie
+        // nicht; sie muss vor dem Fenster (bzw. vor der Engine) zerstoert
+        // werden. nullptr ist erlaubt und schaltet die Szene ab.
+        void setScene(Scene* scene);
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        // Loest die Szenen-Zeiger und meldet, dass Device und Engine gleich
+        // abgebaut werden. Der Renderer ruft das vor releaseEngine() auf;
+        // MainApp gibt daraufhin Simulator und Szenen frei.
+        void prepareForDeviceRelease();
+        //-------------------------------------------------------------------------------------------------------------- 
+
+    signals:
+
+        // Device und VulkanEngine sind bereit. Der Zeiger bleibt gueltig,
+        // solange das Fenster lebt.
+        void vulkanIsReady(Gpu::VulkanEngine* engine);
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        // Engine und Device werden gleich zerstoert. Empfaenger muessen jetzt
+        // alle GPU-Ressourcen freigeben, die nicht der Engine gehoeren.
+        void vulkanIsAboutToBeReleased();
         //-------------------------------------------------------------------------------------------------------------- 
 
     protected:
@@ -78,15 +106,17 @@ class VulkanWindow : public QVulkanWindow
         );
         //--------------------------------------------------------------------------------------------------------------
 
-        void buildScene();
+        // Aktualisiert die Projektions-/View-Matrix einer Szene aus der
+        // aktuellen Swapchain-Groesse.
+        void updatePerspective(Scene* scene);
+        //--------------------------------------------------------------------------------------------------------------
+
         void draw();
-        void startStopSimulation(bool running);
         //--------------------------------------------------------------------------------------------------------------
 
         QPointF     mLastMousePosition;
         float       mFovy{M_PI_4};
         Renderer*   mRenderer{nullptr};
-        SimPtr      mSimulation{nullptr};
         EnginePtr   mEngine{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
@@ -97,12 +127,10 @@ class VulkanWindow : public QVulkanWindow
         uint32_t     mComputeQueueIndex{0};
         //--------------------------------------------------------------------------------------------------------------
 
-        // Laeuft der Simulation-Thread? Der Zeiger auf dieses struct geht an
-        // den Simulatior; es muss daher laenger leben als mSimulation.
-        //Simulation::Simulatior::Parameter mSimulationParameter{};
-        //--------------------------------------------------------------------------------------------------------------
-
-        ScenePtr    mScene{nullptr};
+        // Nicht besitzender Zeiger auf die Szene, die MainApp gerade zeichnen
+        // moechte. Der Wechsel zwischen Default- und Simulationsszene passiert
+        // in MainApp.
+        Scene*      mScene{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // QVulkanWindow zeichnet nur auf Anfrage. Waehrend des Ziehens soll
@@ -118,4 +146,4 @@ class VulkanWindow : public QVulkanWindow
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-} // namespace Gpu -----------------------------------------------------------------------------------------------------
+} // namespace Gui -----------------------------------------------------------------------------------------------------

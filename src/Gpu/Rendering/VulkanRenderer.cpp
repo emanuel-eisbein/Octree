@@ -8,6 +8,7 @@
 #include <QVulkanDeviceFunctions>
 
 #include <cstdio>
+#include <qlogging.h>
 
 
 namespace {
@@ -42,8 +43,9 @@ void VulkanRenderer::startNextFrame()
 
     // Instanced-Rendering: Binding 0 liefert die Mesh-Vertices, Binding 1 pro
     // Instanz einen RenderInstanceVertex aus dem Output-Buffer der Simulation.
-    const bool instanced =
+    const bool hasInstanceData =
         (mScene != nullptr) &&
+        (mScene->instanced) &&
         (mScene->instances.buffer != VK_NULL_HANDLE) &&
         (mScene->instanceCount > 0);
 
@@ -52,7 +54,7 @@ void VulkanRenderer::startNextFrame()
     // zusaetzlich fuer den Vertex-Input sichtbar. Sie muss VOR dem Renderpass
     // stehen: QVulkanWindows Default-Renderpass hat keine Self-Dependency,
     // deshalb sind Buffer-Barrieren innerhalb eines Subpasses nicht erlaubt.
-    if (instanced)
+    if (hasInstanceData)
     {
         VkBufferMemoryBarrier instanceBarrier = {};
         instanceBarrier.sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
@@ -116,23 +118,19 @@ void VulkanRenderer::startNextFrame()
     // direkt in diesem Command-Buffer stehen (keine Secondary-Buffer).
     mDeviceFunctions->vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
-    if (mScene != nullptr && mScene->objects.size() > 0) 
+    if (mScene != nullptr && !mScene->objects.empty() && mScene->pipeline != nullptr)
     {
-        // only object 0 at the moment
+        // Vorerst wird nur das erste Objekt gezeichnet.
         const auto& object = mScene->objects[0];
 
-        if (object->isValid() )
+        if (object != nullptr && object->isValid())
         {
             const bool textured = object->hasTexture();
             const auto pipeline = mScene->pipeline.get();
 
-            // Die Modellmatrix enthaelt die Rotation aus dem Controller und
-            // den Skalierungsfaktor, der die Atompositionen in den sichtbaren
-            // Bereich bringt. Die Instanz-Position wird im Vertex-Shader
-            // addiert und damit ebenfalls skaliert.
-            const Math::mat4 model = object->objectMatrix();// * Math::scale(mScene->instanceScale);
-
-            const Math::mat4& pvMat = mScene->perspectivView;// * object->objectMatrix();
+            // Die Modellmatrix enthaelt die Rotation aus dem Controller.
+            const Math::mat4  model = object->objectMatrix();
+            const Math::mat4& pvMat = mScene->perspectivView;
 
             mDeviceFunctions->vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->pipeline());
 
@@ -148,7 +146,7 @@ void VulkanRenderer::startNextFrame()
             // der Block auf einer 16-Byte-Grenze bleibt (kein Padding).
             const uint32_t matrixSize  = sizeof(Math::mat4);
             const uint32_t lightOffset = matrixSize * 2;              // 128
-            const uint32_t lightSize   = sizeof(*(mScene->light));    // 80
+            const uint32_t lightSize   = sizeof(Scene::Light);        // 80
             const uint32_t scaleOffset = lightOffset + lightSize;     // 208
             const float    scale       = mScene->instanceScale;
 
@@ -186,17 +184,20 @@ void VulkanRenderer::startNextFrame()
             // (0..211) abdeckt. Bei ueberlappenden Ranges muss der Push alle
             // Stages der ueberlappenden Range nennen, sonst meldet die
             // Validierung VUID-vkCmdPushConstants-offset-01796.
-            mDeviceFunctions->vkCmdPushConstants
-            (
-                commandBuffer,
-                pipeline->layout(),
-                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                lightOffset,
-                lightSize,
-                mScene->light
-            );
+            if (mScene->light != nullptr)
+            {
+                mDeviceFunctions->vkCmdPushConstants
+                (
+                    commandBuffer,
+                    pipeline->layout(),
+                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                    lightOffset,
+                    lightSize,
+                    mScene->light
+                );
+            }
 
-            if (textured)
+            if (textured && object->texture() != nullptr)
             {
                 VkDescriptorSet descriptorSet = object->texture()->descriptorSet();
                 mDeviceFunctions->vkCmdBindDescriptorSets
@@ -212,27 +213,61 @@ void VulkanRenderer::startNextFrame()
                 );
             }
 
-            // Ohne gueltige Instanzdaten wird nichts gezeichnet - die
-            // Pipeline erwartet Binding 1.
-            if (instanced)
+            if (mScene->instanced)
             {
-                // Indiziert: Der Index-Buffer bestimmt, welche Vertices die
-                // Dreiecke der Kugel bilden. Er wird vor dem Draw gebunden.
-                VkBuffer vertexBuffers[2] =
+                // Eine Kugel pro Atom. Ohne gueltige Instanzdaten wird nichts
+                // gezeichnet - die Pipeline erwartet Binding 1.
+                if (hasInstanceData)
                 {
-                    *object->mesh()->vertexBuffer(),
-                    mScene->instances.buffer
-                };
+                    VkBuffer vertexBuffers[2] =
+                    {
+                        *object->mesh()->vertexBuffer(),
+                        mScene->instances.buffer
+                    };
 
-                VkDeviceSize offsets[2] = { 0, 0 };
+                    VkDeviceSize offsets[2] = { 0, 0 };
+
+                    mDeviceFunctions->vkCmdBindVertexBuffers
+                    (
+                        commandBuffer,
+                        0,
+                        2,
+                        vertexBuffers,
+                        offsets
+                    );
+
+                    mDeviceFunctions->vkCmdBindIndexBuffer
+                    (
+                        commandBuffer,
+                        object->mesh()->indexBuffer(),
+                        0,
+                        VK_INDEX_TYPE_UINT16
+                    );
+
+                    mDeviceFunctions->vkCmdDrawIndexed
+                    (
+                        commandBuffer,
+                        object->mesh()->indexCount(),
+                        mScene->instanceCount,
+                        0,
+                        0,
+                        0
+                    );
+                }
+            }
+            else
+            {
+                // Default-Szene: eine einzelne Kugel ohne Instanz-Buffer.
+                VkBuffer     vertexBuffer = *object->mesh()->vertexBuffer();
+                VkDeviceSize offset       = 0;
 
                 mDeviceFunctions->vkCmdBindVertexBuffers
                 (
                     commandBuffer,
                     0,
-                    2,
-                    vertexBuffers,
-                    offsets
+                    1,
+                    &vertexBuffer,
+                    &offset
                 );
 
                 mDeviceFunctions->vkCmdBindIndexBuffer
@@ -243,13 +278,11 @@ void VulkanRenderer::startNextFrame()
                     VK_INDEX_TYPE_UINT16
                 );
 
-                // Eine Kugel pro Atom: instanceCount kommt aus der Scene,
-                // erster Index 0, Vertex-Offset 0, erste Instanz 0.
                 mDeviceFunctions->vkCmdDrawIndexed
                 (
                     commandBuffer,
                     object->mesh()->indexCount(),
-                    mScene->instanceCount,
+                    1,
                     0,
                     0,
                     0
@@ -287,11 +320,16 @@ void VulkanRenderer::releaseResources()
     // geschlossen). Die Pruefungen in createPipeline()/createTexture() decken
     // diesen Fall ab.
     //
-    // Reihenfolge: Textur, Pipeline, Factory, Mesh. Die Factory muss die
-    // Pipeline ueberleben, weil RenderPipeline::~RenderPipeline() dort ihre
-    // Handles freigibt. Alles muss vor dem Device-Teardown passieren.
-
-    mWindow->releaseEngine();
+    // Reihenfolge: Szenen/Simulation, Engine, Device. Die Szenen und der
+    // Simulator halten Buffer und Pipelines, die ueber die Engine-Factories
+    // freigegeben werden. Wuerde die Engine zuerst sterben, liefe die
+    // Freigabe gegen ein bereits zerstoertes Device.
+    if (mWindow != nullptr)
+    {
+        mWindow->prepareForDeviceRelease();
+        mScene = nullptr;
+        mWindow->releaseEngine();
+    }
 
     mDeviceFunctions = nullptr;
     mDevice          = VK_NULL_HANDLE;

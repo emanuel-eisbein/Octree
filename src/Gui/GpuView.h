@@ -4,6 +4,11 @@
 
 class QVulkanInstance;
 
+namespace Gpu
+{
+    class VulkanEngine;
+}
+
 namespace Gui {
 
 class VulkanWindow;
@@ -37,6 +42,13 @@ class GpuView : public QWidget
         //--------------------------------------------------------------------------------------------------------------
 
         VulkanWindow* vulkanWindow() const { return mVulkanWindow; }
+        //--------------------------------------------------------------------------------------------------------------
+
+    signals:
+
+        // Wird vom eingebetteten VulkanWindow weitergereicht, sobald Device
+        // und Engine bereit sind.
+        void vulkanIsReady(Gpu::VulkanEngine* engine);
         //--------------------------------------------------------------------------------------------------------------
 
     private:

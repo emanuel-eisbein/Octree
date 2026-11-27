@@ -1,9 +1,7 @@
 #include "Simulator.h"
 #include "Simulation/Inizialiser.h"
-#include "Simulation/Structures.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/ComputeContext.h"
-#include "Gpu/Pipeline/ComputePipeline.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/VulkanEngine.h"
 
@@ -39,9 +37,12 @@ Simulator::~Simulator()
     stop();
 
     // mAtoms und mBranches gehoeren dem Simulator. mOutput gehoert der Scene
-    // und wird dort freigegeben.
-    mEngine->bufferFactory()->destroyBuffer(&mAtoms);
-    mEngine->bufferFactory()->destroyBuffer(&mBranches);
+    // und wird dort freigegeben. Die Engine muss beim Abbau noch leben.
+    if (mEngine != nullptr && mEngine->bufferFactory() != nullptr)
+    {
+        mEngine->bufferFactory()->destroyBuffer(&mAtoms);
+        mEngine->bufferFactory()->destroyBuffer(&mBranches);
+    }
 
     // Die Pipeline muss vor der Engine zerstoert werden. Der unique_ptr macht
     // das automatisch; die Factory lebt zu diesem Zeitpunkt noch, weil

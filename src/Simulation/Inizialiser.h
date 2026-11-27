@@ -31,7 +31,7 @@ class Initializer
 
         // CPU-Referenz: sortiert mAtoms und baut mBranches im Hauptspeicher.
         // Der aktive Pfad ist sortAtomsOnGpu().
-        void sortAtoms();
+        //void sortAtoms();
         //--------------------------------------------------------------------------------------------------------------
 
         GpuAtoms createAtomsBuffer();

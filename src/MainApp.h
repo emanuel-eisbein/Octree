@@ -1,0 +1,90 @@
+#pragma once
+
+#include "Gpu/VulkanEngine.h"
+#include <QObject>
+#include <QVulkanInstance>
+
+#include <memory>
+#include <vector>
+
+namespace Gui 
+{
+    class MainWindow;
+    class VulkanWindow;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+namespace Graphics 
+{
+    class Scene;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+namespace Gpu 
+{
+    class VulkanEngine;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+namespace Simulation
+{
+    class Simulator;
+}
+//----------------------------------------------------------------------------------------------------------------------
+class MainApp: public QObject
+{
+    Q_OBJECT
+
+    using ScenePtr  = std::unique_ptr<Graphics::Scene>;
+    using Scenes    = std::vector<ScenePtr>;
+    using WindowPtr = std::unique_ptr<Gui::MainWindow>;
+    using SimPtr    = std::unique_ptr<Simulation::Simulator>;
+    using GpuEngine = Gpu::VulkanEngine;
+    //------------------------------------------------------------------------------------------------------------------
+
+    public:
+
+        MainApp(QObject* parent);
+        ~MainApp();
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        void show();
+        //-------------------------------------------------------------------------------------------------------------- 
+    
+    private slots:
+
+        // Wird vom VulkanWindow ueber GpuView und MainWindow weitergereicht,
+        // sobald Device und Engine bereit sind.
+        void onVulkanIsReady(GpuEngine* engine);
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        // Start/Stop des Simulations-Threads. Der Simulator wird erst beim
+        // Aufbau der Simulationsszene angelegt.
+        void onSimulationToggled(bool running);
+        //-------------------------------------------------------------------------------------------------------------- 
+
+        // Wird vom VulkanWindow gemeldet, bevor Engine und Device zerstoert
+        // werden. Gibt Simulator und Szenen frei, solange die GPU-Handles
+        // noch gueltig sind.
+        void onVulkanAboutToRelease();
+        //-------------------------------------------------------------------------------------------------------------- 
+
+    private:
+
+        ScenePtr buildDefaultScene();
+        ScenePtr buildSimulationScene();
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Reihenfolge ist wichtig: Die Mitglieder werden in umgekehrter
+        // Reihenfolge zerstoert. Die Instance muss das Fenster ueberleben, und
+        // Szenen/Simulation muessen vor dem Fenster (und damit vor Device und
+        // Engine) verschwinden.
+        QVulkanInstance    mInstance;
+        WindowPtr          mWindow;        
+        Scenes             mScenes;
+        SimPtr             mSimulation;
+        GpuEngine*         mEngine{nullptr};
+        Gui::VulkanWindow* mVulkanWindow{nullptr};
+        //-------------------------------------------------------------------------------------------------------------- 
+};
+//----------------------------------------------------------------------------------------------------------------------

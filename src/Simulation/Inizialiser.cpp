@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <functional>
 #include <stdexcept>
 #include <utility>
 #include <vulkan/vulkan_core.h>
@@ -146,6 +145,7 @@ void Initializer::genNormalDistribution()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+/*
 void Initializer::sortAtoms()
 {
     if (mAtoms.empty())
@@ -351,6 +351,7 @@ void Initializer::sortAtoms()
     );
 }
 //----------------------------------------------------------------------------------------------------------------------
+*/
 
 Initializer::GpuAtoms Initializer::sortAtomsOnGpu(const Gpu::Buffer& atoms)
 {
@@ -390,7 +391,7 @@ Initializer::GpuAtoms Initializer::sortAtomsOnGpu(const Gpu::Buffer& atoms)
     // Ueber alle Ebenen: hoechstens atomCount/2 Branches pro Tiefe plus die
     // Wurzel. Der Faktor (kMaxDepth + 1) deckt die Tiefen 0..kMaxDepth ab;
     // die zusaetzliche Eins ist Sicherheitsreserve fuer den Notfall.
-    const uint32_t branchCapacity = 1 + (kMaxDepth + 1) * (atomCount / 2 + 1);
+    const uint32_t branchCapacity = atomCount;
 
     Gpu::Buffer order{};
     Gpu::Buffer scratch{};
@@ -423,12 +424,12 @@ Initializer::GpuAtoms Initializer::sortAtomsOnGpu(const Gpu::Buffer& atoms)
     };
 
     const bool buffersCreated =
-        create(VkDeviceSize(atomCount) * sizeof(uint32_t), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &order) &&
+        create(VkDeviceSize(atomCount) * sizeof(uint32_t), storage, &order) &&
         create(VkDeviceSize(atomCount) * sizeof(uint32_t), storage, &scratch) &&
         create(VkDeviceSize(frontierCapacity) * sizeof(OctreeNode), storage, &frontierA) &&
         create(VkDeviceSize(frontierCapacity) * sizeof(OctreeNode), storage, &frontierB) &&
-        create(sizeof(OctreeCounters), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &counters) &&
-        create(VkDeviceSize(branchCapacity) * sizeof(Branch), storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &branches) &&
+        create(sizeof(OctreeCounters), storage, &counters) &&
+        create(VkDeviceSize(branchCapacity) * sizeof(Branch), storage, &branches) &&
         create
         (
             VkDeviceSize(atomCount) * sizeof(Atom),
@@ -616,57 +617,6 @@ Initializer::GpuAtoms Initializer::sortAtomsOnGpu(const Gpu::Buffer& atoms)
         }
 
         std::swap(current, next);
-    }
-
-    // TEMPORAERE KONTROLLE (wird nach dem Test wieder entfernt): dieselben
-    // Positionen mit dem CPU-Referenzsort bearbeiten.
-    sortAtoms();
-    printf("Initializer: DEBUG CPU branches=%zu\n", mBranches.size());
-
-    // TEMPORAERE KONTROLLE (wird nach dem Test wieder entfernt): Branch-
-    // Anzahl einmalig auf den Host kopieren.
-    {
-        Gpu::Buffer debugCounters{};
-
-        if (factory->createBuffer
-        (
-            sizeof(OctreeCounters),
-            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            &debugCounters
-        ))
-        {
-            factory->copyBuffer
-            (
-                counters.buffer,
-                debugCounters.buffer,
-                sizeof(OctreeCounters),
-                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                VK_ACCESS_SHADER_WRITE_BIT,
-                VK_PIPELINE_STAGE_HOST_BIT,
-                VK_ACCESS_HOST_READ_BIT,
-                mEngine->computeQueue(),
-                mEngine->computeQueueFamilyIndex()
-            );
-
-            void* mapped = nullptr;
-
-            if (vkMapMemory(mEngine->device(), debugCounters.memory, 0, sizeof(OctreeCounters), 0, &mapped) == VK_SUCCESS)
-            {
-                const OctreeCounters result = *static_cast<const OctreeCounters*>(mapped);
-                vkUnmapMemory(mEngine->device(), debugCounters.memory);
-
-                printf
-                (
-                    "Initializer: DEBUG GPU branchAlloc=%u levelCount=%u nextCount=%u\n",
-                    result.branchAlloc,
-                    result.levelCount,
-                    result.nextCount
-                );
-            }
-
-            factory->destroyBuffer(&debugCounters);
-        }
     }
 
     // ---- Letzter Pass: Atome in die endgueltige Reihenfolge bringen --------

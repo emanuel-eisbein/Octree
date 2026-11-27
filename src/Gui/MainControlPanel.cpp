@@ -20,7 +20,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     connect(mStartButton, &QPushButton::toggled, this, [this](bool running)
     {
         mStartButton->setText(running ? "Stop" : "Start");
-        emit simulationToggled(!running);
+        emit simulationToggled(running);
     });
 
     auto* layout = new QVBoxLayout(this);

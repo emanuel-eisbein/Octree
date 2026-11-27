@@ -23,6 +23,9 @@ GpuView::GpuView
     mVulkanWindow = new Gui::VulkanWindow(mainWindow);
     mVulkanWindow->setVulkanInstance(instance);
 
+    // Signal-Kette: VulkanWindow -> GpuView -> MainWindow -> MainApp.
+    connect(mVulkanWindow, &VulkanWindow::vulkanIsReady, this, &GpuView::vulkanIsReady);
+
     // MSAA 4x wie in der Metal-Variante. Der Aufruf muss nach
     // setVulkanInstance() und vor dem Zeigen des Fensters passieren:
     // QVulkanWindow fragt die unterstuetzten Sample-Counts am Physical Device

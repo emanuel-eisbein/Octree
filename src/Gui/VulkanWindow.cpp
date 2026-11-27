@@ -4,24 +4,19 @@
 #include "Gui/GuiParameter.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/BufferFactory.h"
-#include "Gpu/Pipeline/PipelineFactory.h"
 #include "Graphics/RenderObject.h"
 #include "Graphics/Scene.h"
 #include "Math/Math.h"
-#include "Simulation/Structures.h"
 
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QResizeEvent>
+#include <QVulkanFunctions>
 #include <algorithm>
 #include <atomic>
-#include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <memory>
-#include <stdexcept>
-#include <vector>
 
 using namespace Gui;
 
@@ -57,10 +52,7 @@ VulkanWindow::VulkanWindow(MainWindow* mainWindow) : mMainWindow(mainWindow)
 
     mRenderTimer.start();
 
-    connect(mMainWindow, &MainWindow::simulationToggled, this, [this](bool running)
-    {
-        startStopSimulation(running);
-    });
+    // Start/Stop der Simulation uebernimmt MainApp: dort lebt der Simulator.
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -68,10 +60,19 @@ VulkanWindow::~VulkanWindow()
 {
     mRenderTimer.stop();
 
-    // Die Simulation benutzt Vulkan-Handles aus dem Engine und muss deshalb
-    // vor dem Engine-Destruktor gestoppt und zerstoert werden. releaseEngine()
-    // raeumt Simulation, Scene (inkl. Instanz-Buffer) und Engine in der
-    // richtigen Reihenfolge ab.
+    // Szenen und Simulator gehoeren MainApp. Sie muessen verschwinden, solange
+    // Engine und Device noch leben; der Aufruf ist idempotent, falls das
+    // Fenster vorher schon geschlossen wurde.
+    prepareForDeviceRelease();
+
+    // Qt zerstoert den Renderer erst im Basis-Destruktor. Bis dahin sind die
+    // Mitglieder dieses Fensters bereits weg, deshalb loest der Renderer die
+    // Rueckverbindung jetzt.
+    if (mRenderer != nullptr)
+    {
+        mRenderer->detachWindow();
+    }
+
     releaseEngine();
 
     //qt is the owner of mRenderer
@@ -86,7 +87,10 @@ bool VulkanWindow::initEngine()
 
     if (mHasComputeQueue)
     {
-        vkGetDeviceQueue
+        // Qt definiert VK_NO_PROTOTYPES; die globalen vk*-Funktionen sind
+        // deshalb nicht deklariert. QVulkanInstance liefert die aufgeloesten
+        // Funktionszeiger (Device-Funktionen fuer vkGetDeviceQueue).
+        vulkanInstance()->deviceFunctions(device())->vkGetDeviceQueue
         (
             device(),
             mComputeQueueFamilyIndex,
@@ -122,20 +126,10 @@ bool VulkanWindow::initEngine()
         uint32_t(sampleCountFlagBits())
     );
 
-    buildScene();
-
-    // Compute-Simulation: eigene Queue, eigener Thread. Die Pipeline wird hier
-    // auf dem GUI-Thread angelegt; erst start() startet den Worker. Der
-    // Instanz-Buffer gehoert der Scene und wird nur als Handle uebergeben.
-    assert(mMainWindow != nullptr);
-    assert(mScene != nullptr);
-
-    mSimulation = std::make_unique<Simulation::Simulator>
-    (
-        &mMainWindow->guiParameter()->simulationParam,
-        mEngine.get(),
-        mScene->instances
-    );
+    // Szenen und Simulator gehoeren MainApp. Es baut sie jetzt und reicht die
+    // Rohzeiger ueber setScenes() wieder herein. Der Aufruf erfolgt synchron;
+    // nach dem emit ist mScene gesetzt (oder bewusst nullptr).
+    emit vulkanIsReady(mEngine.get());
 
     return true;
 }
@@ -143,32 +137,55 @@ bool VulkanWindow::initEngine()
 
 void VulkanWindow::releaseEngine()
 {
-    // Erst den Simulation-Thread anhalten und ihre Vulkan-Ressourcen
-    // freigeben, dann Scene und Engine.
-    if (mSimulation != nullptr)
+    // Die Szenen gehoeren MainApp und werden dort vor dem Fenster zerstoert.
+    // Hier werden nur noch die Zeiger geloest und die Engine freigegeben.
+    mScene           = nullptr;
+    mDefaultScene    = nullptr;
+    mSimulationScene = nullptr;
+    mEngine.reset(nullptr);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::prepareForDeviceRelease()
+{
+    // Der Renderer darf die Szenen ab jetzt nicht mehr benutzen.
+    if (mRenderer != nullptr)
     {
-        mSimulation->stop();
-        mSimulation.reset(nullptr);
+        mRenderer->setScene(nullptr);
     }
+
+    mScene           = nullptr;
+    mDefaultScene    = nullptr;
+    mSimulationScene = nullptr;
+
+    // MainApp gibt Simulator und Szenen frei, solange Engine und Device noch
+    // leben. Der Aufruf erfolgt synchron.
+    emit vulkanIsAboutToBeReleased();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::setScenes(Scene* defaultScene, Scene* simulationScene)
+{
+    mDefaultScene    = defaultScene;
+    mSimulationScene = simulationScene;
+    mScene           = defaultScene;
 
     if (mScene != nullptr)
     {
-        for (auto& o : mScene->objects) 
-        {
-            o.reset(nullptr);
-        }
+        updatePerspective(mScene);
 
-        // Der Instanz-Buffer gehoert der Scene und wurde nicht ueber ein
-        // RenderObject freigegeben. Er muss weg, solange Device und Factory
-        // noch leben.
-        if (mEngine != nullptr && mEngine->isValid() && mEngine->bufferFactory() != nullptr)
+        for (auto& object : mScene->objects)
         {
-            mEngine->bufferFactory()->destroyBuffer(&mScene->instances);
+            object->setObjectMatrix(mTransform.rotMatrix());
         }
     }
 
-    mScene.reset(nullptr);
-    mEngine.reset(nullptr);
+    if (mRenderer != nullptr)
+    {
+        mRenderer->setScene(mScene);
+    }
+
+    requestUpdate();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -181,11 +198,25 @@ QVulkanWindowRenderer* VulkanWindow::createRenderer()
 
 void VulkanWindow::resizeEvent(QResizeEvent* event)
 {
-    const QSize size = event->size();
-    const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()): 1.0f;
-    mTransform.setPerspective(mFovy, aspect, 0.1f, 100.f);
-    if (mScene != nullptr) mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
+    updatePerspective(mDefaultScene);
+    updatePerspective(mSimulationScene);
+    updatePerspective(mScene);
     QVulkanWindow::resizeEvent(event);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void VulkanWindow::updatePerspective(Scene* scene)
+{
+    if (scene == nullptr)
+    {
+        return;
+    }
+
+    const QSize size   = swapChainImageSize();
+    const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()) : 1.0f;
+
+    mTransform.setPerspective(mFovy, aspect, 0.1f, 100.f);
+    scene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -220,9 +251,12 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
         mTransform.rotZ(delta.x() * 0.01f / M_PI);
     }
 
-    for (auto &o : mScene->objects) 
+    if (mScene != nullptr)
     {
-        o->setObjectMatrix(mTransform.rotMatrix());
+        for (auto &o : mScene->objects) 
+        {
+            o->setObjectMatrix(mTransform.rotMatrix());
+        }
     }
 
     QVulkanWindow::mouseMoveEvent(event);
@@ -231,14 +265,13 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 
 void VulkanWindow::wheelEvent(QWheelEvent* event)
 {
-    const QSize size   = swapChainImageSize();
-    const float delta  = -event->angleDelta().y() * M_PI * 0.01 / 120;
-    const float aspect = (size.height() > 0) ? float(size.width()) / float(size.height()): 1.0f;
+    const float delta = -event->angleDelta().y() * M_PI * 0.01 / 120;
 
     mFovy = std::clamp(mFovy + delta, 0.01f, M_PIf -0.01f);
 
-    mTransform.setPerspective(mFovy, aspect, 0.1f, 100.f);
-    if (mScene != nullptr) mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
+    updatePerspective(mDefaultScene);
+    updatePerspective(mSimulationScene);
+    updatePerspective(mScene);
 
     QVulkanWindow::wheelEvent(event);
 }
@@ -415,187 +448,55 @@ void VulkanWindow::requestComputeQueue
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void VulkanWindow::buildScene()
-{
-    const auto texturePath = QCoreApplication::applicationDirPath() + QStringLiteral("/resources/checker.png");
-    
-    // Das Mesh bleibt im PN-Format; instanced = true ergaenzt die Pipeline um
-    // den Instanz-Buffer (Binding 1) und den Instanz-Shader.
-    Graphics::Geometry::GeometryDiscriptor descriptor = {};
-    descriptor.meshType    = Graphics::Geometry::GeometryDiscriptor::MeshTyp::SphereMesh;
-    descriptor.vertexType  = Graphics::VertexFormat::RenderPNVertex;
-    descriptor.texturePath = texturePath.toStdString();
-    descriptor.param       = 8;
-    descriptor.instanced   = true;
-
-    mScene = std::make_unique<Graphics::Scene>();
-
-    mScene->objects.push_back(mEngine->createRenderObject(descriptor));
-    mScene->objects.back()->setObjectMatrix(mTransform.rotMatrix());
-    mScene->perspectivView = mTransform.projectionMatrix() * mTransform.viewMatrix();
-    mScene->light = &mMainWindow->guiParameter()->lightParam;
-
-    // Instanz-Buffer: ein Output-Eintrag pro Atom. Der Compute-Shader
-    // (publish.comp) schreibt hinein, der Renderer liest ihn als Vertex-
-    // Buffer mit Instanz-Rate. Compute- und Graphics-Queue benutzen denselben
-    // Buffer, deshalb CONCURRENT (kein Ownership-Transfer noetig).
-    const uint32_t nAtoms = mMainWindow->guiParameter()->simulationParam.nAtoms.load(std::memory_order_relaxed);
-
-    if (nAtoms == 0)
-    {
-        throw std::runtime_error("VulkanWindow: the simulation has no atoms");
-    }
-
-    const VkDeviceSize instanceSize = VkDeviceSize(nAtoms) * sizeof(Simulation::Output);
-
-    uint32_t instanceFamilies[2] =
-    {
-        mEngine->graphicsQueueFamilyIndex(),
-        mEngine->computeQueueFamilyIndex()
-    };
-
-    uint32_t instanceFamilyCount = 0;
-
-    if (mEngine->hasComputeQueue() && instanceFamilies[0] != instanceFamilies[1])
-    {
-        instanceFamilyCount = 2;
-    }
-
-    auto* factory = mEngine->bufferFactory();
-
-    if (!factory->createBuffer
-    (
-        instanceSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-        &mScene->instances,
-        nullptr,
-        0,
-        instanceFamilies,
-        instanceFamilyCount
-    ))
-    {
-        throw std::runtime_error("VulkanWindow: could not create the instance buffer");
-    }
-    
-    // Vor dem ersten Publish alle Instanzen auf den Ursprung setzen. Sonst
-    // wuerde der Renderer undefinierte Positionsdaten zeichnen. Nach dem
-    // Start der Simulation ueberschreibt publish.comp den Inhalt.
-    {
-        std::vector<Simulation::Output> zeros(nAtoms);
-        Gpu::Buffer staging = {};
-
-        if (!factory->createBuffer
-        (
-            instanceSize,
-            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            &staging,
-            zeros.data(),
-            instanceSize
-        ))
-        {
-            factory->destroyBuffer(&mScene->instances);
-            throw std::runtime_error("VulkanWindow: could not create the instance staging buffer");
-        }
-
-        const bool copied = factory->copyBuffer
-        (
-            staging.buffer,
-            mScene->instances.buffer,
-            instanceSize,
-            VK_PIPELINE_STAGE_HOST_BIT,
-            VK_ACCESS_HOST_WRITE_BIT,
-            VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
-            VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT,
-            mEngine->graphicsQueue(),
-            mEngine->graphicsQueueFamilyIndex()
-        );
-
-        factory->destroyBuffer(&staging);
-
-        if (!copied)
-        {
-            factory->destroyBuffer(&mScene->instances);
-            throw std::runtime_error("VulkanWindow: could not clear the instance buffer");
-        }
-    }
-
-    mScene->instanceCount = nAtoms;
-
-    // Push-Constants: pv (0), model (64), Licht (128..207), scale (208).
-    // Der Vertex-Range reicht bis 212, weil scale hinter dem Fragment-Block
-    // liegt; der Fragment-Block bleibt dadurch 16-Byte-aligned (kein Padding).
-    const uint32_t matrixBytes = sizeof(Math::mat4) * 2;   // 128
-    const uint32_t lightBytes  = sizeof(Scene::Light);     // 80
-
-    unsigned push[2];
-    push[0] = matrixBytes + lightBytes + sizeof(float);    // 212
-    push[1] = lightBytes;                                  // 80
-
-    mScene->pipeline = mEngine->pipelineFactory()->createRenderPipeline
-    (
-        mEngine->renderShaderDir(),
-        mEngine->renderPass(),
-        mEngine->sampleCountFlagBits(),
-        descriptor.vertexType,
-        push,
-        descriptor.instanced,
-        matrixBytes                                        // Fragment-Offset 128
-    );
-
-    if (!mScene->pipeline)
-    {
-        factory->destroyBuffer(&mScene->instances);
-        throw std::runtime_error
-        (
-            std::string("Could not create the render pipeline for vertex format %d", int(descriptor.vertexType))
-        );
-    }
-}
-//----------------------------------------------------------------------------------------------------------------------
-
 void VulkanWindow::draw()
 {
-    if(mRenderer == nullptr || mScene == nullptr) return;
+    if (mRenderer == nullptr)
+    {
+        return;
+    }
 
-    if (mSimulation != nullptr && mMainWindow != nullptr)
+    // Bis die Simulation ihre Instanzdaten veroeffentlicht hat, wird die
+    // Default-Szene gezeichnet. Es wird nicht auf den Worker-Thread gewartet.
+    Scene* active = mDefaultScene;
+
+    if (mSimulationScene != nullptr && mMainWindow != nullptr)
     {
         auto& simulation = mMainWindow->guiParameter()->simulationParam;
 
-        // Erst wenn publish.comp durchgelaufen ist, stehen gueltige
-        // Instanzdaten im Buffer. Vorher bleibt es bei den genullten
-        // Eintraegen aus buildScene().
         if (simulation.isInitzialsed.load(std::memory_order_relaxed))
         {
-            mScene->instanceCount = simulation.nAtoms.load(std::memory_order_relaxed);
+            const uint32_t count = simulation.nAtoms.load(std::memory_order_relaxed);
+            mSimulationScene->instanceCount = count;
+
+            // Die Atompositionen liegen in einer Box, deren Kantenlaenge von
+            // der Teilchenzahl und der freien Weglange abhaengt. Der Faktor
+            // skaliert den Kugelradius in den sichtbaren Bereich.
+            const auto  box    = simulation.box.load(std::memory_order_relaxed);
+            const float extent = std::max({ box.x, box.y, box.z });
+
+            mSimulationScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
+
+            if (count > 0)
+            {
+                active = mSimulationScene;
+            }
         }
-
-        // Die Atompositionen liegen in einer Box, deren Kantenlaenge von der
-        // Teilchenzahl und der freien Weglange abhaengt. Der Faktor bringt die
-        // Box in den sichtbaren Bereich um den Ursprung.
-        //mScene->instanceScale = 1.f / simulation.freelength.load(std::memory_order_relaxed);
-        const auto box     = simulation.box.load(std::memory_order_relaxed);
-        const float extent = std::max({ box.x, box.y, box.z });
-
-        mScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
     }
 
-    mRenderer->setScene(mScene.get());
+    mScene = active;
+
+    if (mScene != nullptr)
+    {
+        updatePerspective(mScene);
+
+        for (auto& object : mScene->objects)
+        {
+            object->setObjectMatrix(mTransform.rotMatrix());
+        }
+    }
+
+    mRenderer->setScene(mScene);
     requestUpdate();
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void VulkanWindow::startStopSimulation(bool running)
-{
-    if (running) 
-    {
-        mSimulation->stop();
-    }
-    else 
-    {
-        mSimulation->start();
-    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
