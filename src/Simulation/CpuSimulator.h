@@ -28,6 +28,7 @@ class CpuSimulator
     using Atoms    = std::vector<Atom>;
     using Branches = std::vector<Branch>;
     using Levels   = std::vector<Level>;
+    using Floats   = std::vector<float>;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
@@ -55,10 +56,13 @@ class CpuSimulator
         void inizialise();
         void genNormalDistribution();
         void buildTree();
-        void calculateCenterOfMass();
+        void calculateCenterOfMass(const Atoms& atoms);
         void step();
         void calculateAcceleration(Atom& atom);
         void firstIntegral(); 
+        void secondIntegral(); 
+        float reduceMaxError();
+        void integrateVelosseties();
         //--------------------------------------------------------------------------------------------------------------
 
         std::thread     mThread{};
@@ -70,6 +74,7 @@ class CpuSimulator
         Atoms    mNextAtoms;
         Branches mBranches;
         Levels   mLevels;
+        Floats   mErrors;
         //--------------------------------------------------------------------------------------------------------------
 
         // local parameter

@@ -388,7 +388,8 @@ void MetalGravity::updateCenterOfMass(MTL::ComputeCommandEncoder* encoder)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void MetalGravity::reduceMaxError(MTL::ComputeCommandEncoder* encoder) {
+void MetalGravity::reduceMaxError(MTL::ComputeCommandEncoder* encoder) 
+{
     uint32_t count = mNatoms;
 
     // gpu layout

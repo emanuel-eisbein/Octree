@@ -160,6 +160,21 @@ void CpuSimulator::inizialise()
     buildTree();
     end = std::chrono::steady_clock::now();
     printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());  
+
+    start = std::chrono::steady_clock::now();
+    calculateCenterOfMass(mAtoms);
+    end = std::chrono::steady_clock::now();
+    printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+    start = std::chrono::steady_clock::now();
+    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i)
+    {
+        calculateAcceleration(mAtoms[i]);
+    }
+    end = std::chrono::steady_clock::now();
+    printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -358,13 +373,15 @@ void CpuSimulator::buildTree()
     tmpAtoms.reserve(mAtoms.size());
     for (const auto aId : order) tmpAtoms.push_back(mAtoms[aId]);
     mAtoms.swap(tmpAtoms);
+
     mNextAtoms.resize(mAtoms.size());
+    mErrors.resize(mAtoms.size());
 
     printf("Tree ready!\n");
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void CpuSimulator::calculateCenterOfMass()
+void CpuSimulator::calculateCenterOfMass(const Atoms& atoms)
 {
     for (int l = mLevels.size() - 1; l >= 0; --l) 
     {
@@ -383,7 +400,7 @@ void CpuSimulator::calculateCenterOfMass()
                 // atoms
                 if (branch.atomsSize[o] == 1) 
                 {
-                    const auto& atom = mAtoms[aId];
+                    const auto& atom = atoms[aId];
                     branch.mass += atom.mass;
                     branch.com  += atom.pos * atom.mass;
 
@@ -415,24 +432,59 @@ void CpuSimulator::calculateCenterOfMass()
 
 void CpuSimulator::step()
 {
+    const int maxStepps = 100;
+    float oldError      = 1e5f; 
+
     auto start = std::chrono::steady_clock::now();
-    calculateCenterOfMass();
+    firstIntegral();
     auto end = std::chrono::steady_clock::now();
+    printf("firstIntegral():         %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+    start = std::chrono::steady_clock::now();
+    calculateCenterOfMass(mNextAtoms);
+    end = std::chrono::steady_clock::now();
     printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
-    start = std::chrono::steady_clock::now();
-    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
-    for (int i = 0; i < int(mAtoms.size()); ++i)
+    int step = 0;
+    for (; step < maxStepps; ++step)
     {
-        calculateAcceleration(mAtoms[i]);
+        start = std::chrono::steady_clock::now();
+        #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+        for (int i = 0; i < int(mNextAtoms.size()); ++i)
+        {
+            calculateAcceleration(mNextAtoms[i]);
+        }
+        end = std::chrono::steady_clock::now();
+        printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+        start = std::chrono::steady_clock::now();
+        secondIntegral();
+        end = std::chrono::steady_clock::now();
+        printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+        start = std::chrono::steady_clock::now();
+        calculateCenterOfMass(mNextAtoms);
+        end = std::chrono::steady_clock::now();
+        printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+        start = std::chrono::steady_clock::now();
+        auto error = reduceMaxError();
+        end = std::chrono::steady_clock::now();
+        printf("reduceMaxError():        %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+        if( error < 1e-5 || fabs(error - oldError) < 1e-5) break;
+
+        oldError = error;
     }
-    end = std::chrono::steady_clock::now();
-    printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+    //TODO reinsert atoms
 
     start = std::chrono::steady_clock::now();
-    firstIntegral();
+    integrateVelosseties();
     end = std::chrono::steady_clock::now();
-    printf("firstIntegral():         %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+    printf("reduceMaxError():        %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+
+    mAtoms.swap(mNextAtoms);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -533,6 +585,47 @@ void CpuSimulator::firstIntegral()
         Math::vec3 dr = atom.vel * mDt + atom.acc * mDt * mDt * 0.5f;
         mNextAtoms[i] = atom;
         mNextAtoms[i].pos += dr;
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::secondIntegral()
+{
+    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i) 
+    {
+        const Math::vec3 acc  = mAtoms[i].acc / 3.f + mNextAtoms[i].acc / 6.f;
+        const Math::vec3 rOld = mNextAtoms[i].pos;
+
+        Math::vec3 dr = mAtoms[i].vel * mDt + acc * mDt * mDt;
+        mNextAtoms[i].pos = mAtoms[i].pos + dr;
+
+        mErrors[i] = Math::length(mNextAtoms[i].pos - rOld) / mDt;
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+float CpuSimulator::reduceMaxError()
+{
+    float maxError = 0.0f;
+
+    #pragma omp parallel for reduction(max:maxError)
+    for (int i = 0; i < int(mAtoms.size()); ++i)
+    {
+        maxError = std::max(maxError, mErrors[i]);
+    }
+
+    return maxError;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::integrateVelosseties()
+{
+    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i) 
+    {
+        const Math::vec3 acc  = (mAtoms[i].acc + mNextAtoms[i].acc) / 2.f;
+        mNextAtoms[i].vel += acc * mDt;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
