@@ -137,6 +137,7 @@ void CpuSimulator::run()
 
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
     mBox   = mParameter->box.load(std::memory_order_relaxed);
+    mDt    = mParameter->dt.load(std::memory_order_relaxed);
 
     while (isRunning)
     {
@@ -158,7 +159,7 @@ void CpuSimulator::inizialise()
     start = std::chrono::steady_clock::now();
     buildTree();
     end = std::chrono::steady_clock::now();
-    printf("buildTree(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());  
+    printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());  
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -175,10 +176,10 @@ void CpuSimulator::genNormalDistribution()
 
     mParameter->box.store(box, std::memory_order_relaxed);
     mAtoms.clear();
-    mAtoms.reserve(nAtoms);
+    mAtoms.resize(nAtoms);
 
     //#pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
-    for (int i = 0; i < nAtoms; ++i) 
+    for (int i = 0; i < int(nAtoms); ++i) 
     {
         Atom atom;
 
@@ -197,7 +198,7 @@ void CpuSimulator::genNormalDistribution()
             }
         }
 
-        mAtoms.push_back(atom);
+        mAtoms[i] = atom;
     }
 
     printf("Atoms ready!\n");
@@ -357,6 +358,7 @@ void CpuSimulator::buildTree()
     tmpAtoms.reserve(mAtoms.size());
     for (const auto aId : order) tmpAtoms.push_back(mAtoms[aId]);
     mAtoms.swap(tmpAtoms);
+    mNextAtoms.resize(mAtoms.size());
 
     printf("Tree ready!\n");
 }
@@ -427,6 +429,10 @@ void CpuSimulator::step()
     end = std::chrono::steady_clock::now();
     printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
+    start = std::chrono::steady_clock::now();
+    firstIntegral();
+    end = std::chrono::steady_clock::now();
+    printf("firstIntegral():         %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -514,6 +520,19 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
                 for (uint32_t o = 0; o < oct; ++o) offset += wBranch->atomsSize[o];
             }
         }
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::firstIntegral()
+{
+    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i) 
+    {
+        const Atom& atom = mAtoms[i];
+        Math::vec3 dr = atom.vel * mDt + atom.acc * mDt * mDt * 0.5f;
+        mNextAtoms[i] = atom;
+        mNextAtoms[i].pos += dr;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

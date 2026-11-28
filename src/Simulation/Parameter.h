@@ -14,6 +14,7 @@ struct Parameter
     std::atomic<float>      freelength{2};
     std::atomic<Math::vec3> box{{1.f, 1.f, 1.f}};
     std::atomic<float>      theta{0.8};
+    std::atomic<float>      dt{1e-3};
 };
 //----------------------------------------------------------------------------------------------------------------------
 

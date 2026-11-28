@@ -58,6 +58,7 @@ class CpuSimulator
         void calculateCenterOfMass();
         void step();
         void calculateAcceleration(Atom& atom);
+        void firstIntegral(); 
         //--------------------------------------------------------------------------------------------------------------
 
         std::thread     mThread{};
@@ -66,12 +67,14 @@ class CpuSimulator
         //--------------------------------------------------------------------------------------------------------------
 
         Atoms    mAtoms;
+        Atoms    mNextAtoms;
         Branches mBranches;
         Levels   mLevels;
         //--------------------------------------------------------------------------------------------------------------
 
         // local parameter
         float mTheta{0.5};
+        float mDt{1e-3};
         Math::vec3 mBox;
         //--------------------------------------------------------------------------------------------------------------
 };
