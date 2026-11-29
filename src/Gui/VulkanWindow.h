@@ -51,9 +51,14 @@ class VulkanWindow : public QVulkanWindow
 
         VulkanWindow(MainWindow* mainwindow);
         ~VulkanWindow();
+        //-------------------------------------------------------------------------------------------------------------- 
+ 
         bool initEngine();
         void releaseEngine();
+        //-------------------------------------------------------------------------------------------------------------- 
+        
         const auto* engine() const {return mEngine.get();}
+        std::mutex& graphicsQueueMutex();
         //-------------------------------------------------------------------------------------------------------------- 
 
         // Meldet die aktuell zu zeichnende Szene. Das Fenster besitzt sie

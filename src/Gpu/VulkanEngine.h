@@ -6,9 +6,6 @@
 #include <vulkan/vulkan_core.h>
 #include <memory>
 
-
-
-
 //----------------------------------------------------------------------------------------------------------------------
 
 namespace Graphics
@@ -79,7 +76,8 @@ class VulkanEngine
         VkDevice         device()         const noexcept {return mDevice;}
         VkPhysicalDevice physicalDevice() const noexcept {return mPhysicalDevice;}
         VkCommandPool    commandPool()    const noexcept {return mCommandPool;}
-        VkQueue          graphicsQueue()          const noexcept {return mGraphicsQueue;}
+        VkQueue          graphicsQueue()  const noexcept {return mGraphicsQueue;}
+        std::mutex& graphicsQueueMutex()        noexcept {return mGraphicsQueueMutex;}
         uint32_t         graphicsQueueFamilyIndex() const noexcept {return mGraphicsQueueFamilyIndex;}
         //--------------------------------------------------------------------------------------------------------------
 
@@ -112,6 +110,7 @@ class VulkanEngine
         VkDevice         mDevice{VK_NULL_HANDLE}; 
         VkPhysicalDevice mPhysicalDevice{VK_NULL_HANDLE};
         VkCommandPool    mCommandPool{VK_NULL_HANDLE};
+        std::mutex       mGraphicsQueueMutex;
         VkQueue          mGraphicsQueue{VK_NULL_HANDLE};
         uint32_t         mGraphicsQueueFamilyIndex{0};
         VkQueue          mComputeQueue{VK_NULL_HANDLE};

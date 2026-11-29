@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <qvulkanwindow.h>
 
 using namespace Gui;
 
@@ -34,9 +35,10 @@ VulkanWindow::VulkanWindow(MainWindow* mainWindow) : mMainWindow(mainWindow)
         )
         {
             requestComputeQueue(queueFamilies, queueFamilyCount, createInfos);
+            /* graphicsQueue() wie beeinflussen*/
         }
     );
-
+    
     // ~60 Hz: fluessig genug beim Ziehen, aber nie mehrere Frames ohne Pause
     // hintereinander. Die Maus-Events selbst loesen kein requestUpdate() aus,
     // sie aktualisieren nur die Matrizen im Renderer.
@@ -139,6 +141,12 @@ void VulkanWindow::releaseEngine()
     // Hier werden nur noch der Zeiger geloest und die Engine freigegeben.
     mScene = nullptr;
     mEngine.reset(nullptr);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+std::mutex& VulkanWindow::graphicsQueueMutex()
+{
+    return mEngine->graphicsQueueMutex();
 }
 //----------------------------------------------------------------------------------------------------------------------
 

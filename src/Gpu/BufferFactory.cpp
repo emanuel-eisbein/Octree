@@ -389,24 +389,49 @@ bool BufferFactory::copyBuffer
     submitInfo.commandBufferCount   = 1;
     submitInfo.pCommandBuffers      = &commandBuffer;
 
-    VkResult result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
+    VkResult result;
 
-    if (result != VK_SUCCESS)
+    if(mEngine->graphicsQueue() == queue)
     {
-        fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
-        releasePool();
-        return false;
+        std::lock_guard<std::mutex> lock(mEngine->graphicsQueueMutex());
+        
+        result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
+            releasePool();
+            return false;
+        }
+ 
+        result = vkQueueWaitIdle(queue);
+ 
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
+            releasePool();
+            return false;
+        }
     }
-
-    result = vkQueueWaitIdle(queue);
-
-    if (result != VK_SUCCESS)
+    else 
     {
-        fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
-        releasePool();
-        return false;
+        result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
+            releasePool();
+            return false;
+        }
+ 
+        result = vkQueueWaitIdle(queue);
+ 
+        if (result != VK_SUCCESS)
+        {
+            fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
+            releasePool();
+            return false;
+        }
     }
-
+    
     // Der Pool gibt den Command-Buffer mit frei.
     releasePool();
 

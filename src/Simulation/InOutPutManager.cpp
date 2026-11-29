@@ -80,12 +80,6 @@ bool InOutPutManager::uploadToGpu(const InstanceCpuBuffer& instances)
 
     assert(factory != nullptr);
 
-    uint32_t instanceFamilies[2] =
-    {
-        mEngine->graphicsQueueFamilyIndex(),
-        mEngine->computeQueueFamilyIndex()
-    };
-
     return factory->copyBuffer
     (
         mGpuStagingInstances.buffer, 

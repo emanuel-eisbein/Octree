@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <stdexcept>
 
+
 namespace {
 
 using Scene      = Graphics::Scene;
@@ -415,9 +416,10 @@ void MainApp::updatedSimulationData()
     auto& simulation = mWindow->guiParameter()->simulationParam;
     if(simulation.isOutPutReady.load(std::memory_order_acquire))
     {
-        if(mSimulation->swapInstances(mSimulationScene->instances))
+        if(mSimulationScene != nullptr && mSimulation->swapInstances(mSimulationScene->instances))
         {
             simulation.isOutPutReady.store(false, std::memory_order_release);
+            mVulkanWindow->setScene(mSimulationScene, [this](){updatedSimulationData();});
         }
     }
 }

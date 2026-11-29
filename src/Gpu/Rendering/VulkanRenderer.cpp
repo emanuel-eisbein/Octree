@@ -1,5 +1,6 @@
 #include "VulkanRenderer.h"
 
+#include "Gpu/VulkanEngine.h"
 #include "Graphics/Scene.h"
 #include "Gui/VulkanWindow.h"
 #include "Math/Math.h"
@@ -292,6 +293,9 @@ void VulkanRenderer::startNextFrame()
     }
 
     mDeviceFunctions->vkCmdEndRenderPass(commandBuffer);
+
+    std::lock_guard<std::mutex> lock(mWindow->graphicsQueueMutex());
+
     mWindow->frameReady();
 
     // waite until complite
