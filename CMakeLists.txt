@@ -26,9 +26,9 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Graphics/Geometry/Icosphere.cpp"
     "${SOURCE_DIR}/Gpu/Rendering/Texture.cpp"
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.cpp"
+    "${SOURCE_DIR}/Gpu/VulkanEngine.cpp"
     "${SOURCE_DIR}/Gpu/BufferFactory.cpp"
     "${SOURCE_DIR}/Gpu/ComputeContext.cpp"
-    "${SOURCE_DIR}/Gpu/VulkanEngine.cpp"
     "${SOURCE_DIR}/Gui/Controler/TransformController.cpp"
     "${SOURCE_DIR}/Gui/GpuView.cpp"
     "${SOURCE_DIR}/Gui/MainWindow.cpp"
@@ -39,8 +39,9 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Simulation/Simulator.cpp"
     "${SOURCE_DIR}/Simulation/Inizialiser.cpp"
     "${SOURCE_DIR}/Simulation/CpuSimulator.cpp"
-    "${SOURCE_DIR}/main.cpp"
+    "${SOURCE_DIR}/Simulation/InOutPutManager.cpp"
     "${SOURCE_DIR}/MainApp.cpp"
+    "${SOURCE_DIR}/main.cpp"
 )
 
 # header
@@ -53,13 +54,13 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Gpu/Pipeline/RenderPipeline.h"
     "${SOURCE_DIR}/Gpu/Pipeline/PipelineFactory.h"
     "${SOURCE_DIR}/Graphics/RenderObject.h"
-    "${SOURCE_DIR}/Gpu/Rendering/Texture.h"
     "${SOURCE_DIR}/Graphics/Scene.h"
     "${SOURCE_DIR}/Graphics/Vertices.h"
     "${SOURCE_DIR}/Graphics/Geometry/Cube.h"
     "${SOURCE_DIR}/Graphics/Geometry/Quad.h"
     "${SOURCE_DIR}/Graphics/Geometry/Icosphere.h"
     "${SOURCE_DIR}/Graphics/Geometry/GeometryDiscriptor.h"
+    "${SOURCE_DIR}/Gpu/Rendering/Texture.h"
     "${SOURCE_DIR}/Gpu/Rendering/VulkanRenderer.h"
     "${SOURCE_DIR}/Gpu/VulkanEngine.h"
     "${SOURCE_DIR}/Gpu/Buffer.h"
@@ -78,6 +79,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Simulation/Parameter.h"
     "${SOURCE_DIR}/Simulation/Structures.h"
     "${SOURCE_DIR}/Simulation/CpuSimulator.h"
+    "${SOURCE_DIR}/Simulation/InOutPutManager.h"
     "${SOURCE_DIR}/MainApp.h"
 )
 

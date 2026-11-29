@@ -2,6 +2,7 @@
 
 #include "Gpu/VulkanEngine.h"
 #include "Simulation/CpuSimulator.h"
+
 #include <QObject>
 #include <QTimer>
 #include <QVulkanInstance>
@@ -82,6 +83,7 @@ class MainApp: public QObject
 
         ScenePtr buildDefaultScene();
         ScenePtr buildSimulationScene();
+        void updatedSimulationData();
         //--------------------------------------------------------------------------------------------------------------
 
         // Reihenfolge ist wichtig: Die Mitglieder werden in umgekehrter

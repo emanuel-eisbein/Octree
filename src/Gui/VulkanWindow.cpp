@@ -1,7 +1,6 @@
 #include "VulkanWindow.h"
 
 #include "Gui/MainWindow.h"
-#include "Gui/GuiParameter.h"
 #include "Gpu/Rendering/VulkanRenderer.h"
 #include "Gpu/VulkanEngine.h"
 #include "Graphics/RenderObject.h"
@@ -13,7 +12,6 @@
 #include <QResizeEvent>
 #include <QVulkanFunctions>
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -160,9 +158,10 @@ void VulkanWindow::prepareForDeviceRelease()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void VulkanWindow::setScene(Scene* scene)
+void VulkanWindow::setScene(Scene* scene, Callback callback)
 {
     mScene = scene;
+    mStartRendering = callback;
 
     if (mScene != nullptr)
     {
@@ -449,29 +448,13 @@ void VulkanWindow::draw()
     {
         updatePerspective(mScene);
 
-        // Bei der Simulationsszene kommen Anzahl und Groesse aus den
-        // Simulationsparametern. Die Szene selbst bleibt derselbe Zeiger;
-        // MainApp entscheidet, wann sie aktiv wird.
-        if (mScene->instanced && mMainWindow != nullptr)
-        {
-            auto& simulation = mMainWindow->guiParameter()->simulationParam;
-
-            mScene->instanceCount = simulation.nAtoms.load(std::memory_order_relaxed);
-
-            // Die Atompositionen liegen in einer Box, deren Kantenlaenge von
-            // der Teilchenzahl und der freien Weglange abhaengt. Der Faktor
-            // skaliert den Kugelradius in den sichtbaren Bereich.
-            const auto  box    = simulation.box.load(std::memory_order_relaxed);
-            const float extent = std::max({ box.x, box.y, box.z });
-
-            mScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
-        }
-
         for (auto& object : mScene->objects)
         {
             object->setObjectMatrix(mTransform.rotMatrix());
         }
     }
+
+    if(mStartRendering != nullptr) mStartRendering();
 
     mRenderer->setScene(mScene);
     requestUpdate();

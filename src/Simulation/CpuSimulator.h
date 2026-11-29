@@ -1,40 +1,53 @@
 #pragma once
 
+#include "Simulation/InOutPutManager.h"
 #include "Simulation/Structures.h"
+#include "Math/Math.h"
+#include "Graphics/Vertices.h"
+#include "Gpu/Buffer.h"
 
-#include <glm/fwd.hpp>
+#include <memory>
 #include <thread>
 #include <vector>
 #include <random>
 
+namespace Gpu
+{
+    class VulkanEngine;
+}
+
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
 class Parameter;
+class InOutPutManager;
 
-// Compute-Simulation auf einem eigenen Thread.
+// Reine CPU-Referenzsimulation (Barnes-Hut) auf einem eigenen Thread.
 //
-// Der Thread erzeugt die Atome und laedt sie in einen Storage-Buffer.
-// Anschliessend sortiert sortAtomsOnGpu() die Atome und baut den Oktree
-// komplett auf der GPU; publish.comp kopiert die sortierten Atome in den
-// Output-Buffer. Der Output-Buffer gehoert der Scene und wird dort als
-// Instanz-Buffer fuer das Rendering benutzt - die Daten verlassen die GPU
-// also nicht.
+// Der Thread erzeugt die Atome, baut einen kompakten BFS-Oktree im
+// Hauptspeicher und integriert die Bewegung per Predictor-Corrector.
+// Es gibt keine Abhaengigkeit zu Qt oder Vulkan; alle Daten bleiben lokal.
 //
-// Queue-Zugriff: Die Simulation submitted ausschliesslich auf der eigenen
-// Compute-Queue aus VulkanEngine. Graphics- und Compute-Queue sind getrennt,
-// deshalb braucht es keine gemeinsame Sperre mit dem Renderer.
+// Der Baum wird zu Beginn jedes Schritts neu aufgebaut. Bei diesem Layout
+// (zusammenhaengende Atom-Ranges pro Branch) ist der vollstaendige
+// Neuaufbau einfacher und schneller als das inkrementelle Wiedereinsortieren
+// einzelner Atome: Ein Atom umzusortieren wuerde alle nachfolgenden Ranges
+// verschieben und damit ohnehin O(n) kosten.
 class CpuSimulator
 {
-    using Atoms    = std::vector<Atom>;
-    using Branches = std::vector<Branch>;
-    using Levels   = std::vector<Level>;
-    using Floats   = std::vector<float>;
+    using Atoms        = std::vector<Atom>;
+    using Branches     = std::vector<Branch>;
+    using Levels       = std::vector<Level>;
+    using Floats       = std::vector<float>;
+    using InOutPut     = std::unique_ptr<InOutPutManager>;
+    using GpuEngine    = Gpu::VulkanEngine;
+    using Instances    = std::vector<Graphics::RenderInstanceVertex>;
+    using GpuBuffer    = Gpu::Buffer;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
 
-        // Simulator merkt sich nur die Handles und schreibt per Compute hinein.
-        CpuSimulator(Parameter* param);
+        // Der Simulator haelt nur den Parameter-Zeiger; alle Daten bleiben lokal.
+        CpuSimulator(Parameter* param, GpuEngine* engine);
         ~CpuSimulator();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -45,36 +58,51 @@ class CpuSimulator
         //--------------------------------------------------------------------------------------------------------------
 
         // Startet bzw. stoppt den Worker-Thread. stop() wartet, bis der Thread
-        // fertig ist; danach greift niemand mehr auf die Vulkan-Handles zu.
+        // fertig ist.
         void start();
         void stop();
+        bool swapInstances(GpuBuffer& buffer);
         //--------------------------------------------------------------------------------------------------------------
     
     private:
 
         void run();
-        void inizialise();
+        void initialise();
         void genNormalDistribution();
         void buildTree();
+        void wrapPositions(Atoms& atoms);
         void calculateCenterOfMass(const Atoms& atoms);
         void step();
-        void calculateAcceleration(Atom& atom);
-        void firstIntegral(); 
-        void secondIntegral(); 
+        void calculateAcceleration(Atom& atom, const Atoms& atoms);
+        void firstIntegral();
+        void secondIntegral();
         float reduceMaxError();
-        void integrateVelosseties();
+        void integrateVelocities();
+        void updateInstances();
         //--------------------------------------------------------------------------------------------------------------
 
-        std::thread     mThread{};
-        Parameter*      mParameter{nullptr};
-        std::mt19937    mRandom;
+        std::thread      mThread{};
+        Parameter*       mParameter{nullptr};
+        std::mt19937     mRandom;
+        InOutPut         mInOutPut{nullptr};
+        Instances        mInstances;
+        GpuEngine*       mEngine{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         Atoms    mAtoms;
         Atoms    mNextAtoms;
+        Atoms    mSortedAtoms;      // Scratch fuer das Umsortieren im Baum
         Branches mBranches;
         Levels   mLevels;
         Floats   mErrors;
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Scratch-Puffer, damit der Baum pro Schritt ohne Neuallokation
+        // aufgebaut werden kann.
+        std::vector<uint32_t> mOrder;
+        std::vector<uint32_t> mNextOrder;
+        std::vector<uint32_t> mLevel;
+        std::vector<uint32_t> mNextLevel;
         //--------------------------------------------------------------------------------------------------------------
 
         // local parameter

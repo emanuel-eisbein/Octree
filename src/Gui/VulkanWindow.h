@@ -7,7 +7,7 @@
 
 #include <cmath>
 #include <memory>
-#include <qevent.h>
+#include <functional>
 
 namespace Graphics 
 {
@@ -45,6 +45,7 @@ class VulkanWindow : public QVulkanWindow
     using EnginePtr = std::unique_ptr<Gpu::VulkanEngine>;
     using Scene     = Graphics::Scene;
     using Transform = Gui::Controler::TransformController;
+    using Callback  = std::function<void()>;
     
     public:
 
@@ -58,7 +59,7 @@ class VulkanWindow : public QVulkanWindow
         // Meldet die aktuell zu zeichnende Szene. Das Fenster besitzt sie
         // nicht; sie muss vor dem Fenster (bzw. vor der Engine) zerstoert
         // werden. nullptr ist erlaubt und schaltet die Szene ab.
-        void setScene(Scene* scene);
+        void setScene(Scene* scene, Callback callback = nullptr);
         //-------------------------------------------------------------------------------------------------------------- 
 
         // Loest die Szenen-Zeiger und meldet, dass Device und Engine gleich
@@ -142,6 +143,7 @@ class VulkanWindow : public QVulkanWindow
         QTimer            mRenderTimer;
         Transform         mTransform;
         MainWindow*       mMainWindow{nullptr};
+        Callback          mStartRendering;
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

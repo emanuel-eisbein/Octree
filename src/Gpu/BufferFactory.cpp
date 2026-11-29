@@ -103,17 +103,24 @@ bool BufferFactory::createBuffer
         return false;
     }
 
+    out->size = size;
+
     // Gibt alle Teile frei, die bis zu einem Fehler entstanden sind, und
     // leert out. Wird an jeder Fehlerstelle unten benutzt.
     auto release = [this](Buffer* buffer)
-    {
+    {   
         if (buffer->buffer != VK_NULL_HANDLE)
         {
             vkDestroyBuffer(mDevice, buffer->buffer, nullptr);
         }
 
-        if (buffer->memory != VK_NULL_HANDLE)
+        if (buffer->mappedMemory != nullptr) 
         {
+            vkUnmapMemory(mDevice, buffer->memory);
+        }
+
+        if (buffer->memory != VK_NULL_HANDLE)
+        {            
             vkFreeMemory(mDevice, buffer->memory, nullptr);
         }
 
@@ -204,7 +211,7 @@ bool BufferFactory::createBuffer
     {
         // dataSize muss zur angeforderten Buffergroesse passen; mehr Bytes
         // liessen sich gar nicht in den Buffer schreiben.
-        if (dataSize == 0 || dataSize > size)
+        if (dataSize != size)
         {
             fprintf
             (
@@ -216,17 +223,16 @@ bool BufferFactory::createBuffer
             return false;
         }
 
-        void* mapped = nullptr;
-        result = vkMapMemory(mDevice, out->memory, 0, dataSize, 0, &mapped);
-        if (result != VK_SUCCESS || mapped == nullptr)
+        //void* mapped = nullptr;
+        result = vkMapMemory(mDevice, out->memory, 0, dataSize, 0, &out->mappedMemory);
+        if (result != VK_SUCCESS || out->mappedMemory == nullptr)
         {
             fprintf(stderr, "vkMapMemory failed: %d\n", int(result));
             release(out);
             return false;
         }
 
-        std::memcpy(mapped, data, size_t(dataSize));
-        vkUnmapMemory(mDevice, out->memory);
+        std::memcpy(out->mappedMemory, data, size_t(dataSize));
     }
 
     return true;
@@ -415,6 +421,11 @@ void BufferFactory::destroyBuffer(Buffer* buffer)
     if (buffer->buffer != VK_NULL_HANDLE)
     {
         vkDestroyBuffer(mDevice, buffer->buffer, nullptr);
+    }
+
+    if (buffer->mappedMemory != nullptr) 
+    {
+        vkUnmapMemory(mDevice, buffer->memory);
     }
 
     if (buffer->memory != VK_NULL_HANDLE)

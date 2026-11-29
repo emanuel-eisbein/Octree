@@ -257,26 +257,23 @@ void MainApp::updateActiveScene()
 
     auto& simulation = mWindow->guiParameter()->simulationParam;
 
-    if (!simulation.isInitzialsed.load(std::memory_order_acquire))
+    if (!simulation.isOutPutReady.load(std::memory_order_acquire))
     {
         return;
     }
 
-    const uint32_t count = simulation.nAtoms.load(std::memory_order_relaxed);
-
-    if (count == 0)
+    if(mSimulation->swapInstances(mSimulationScene->instances))
     {
-        return;
+        simulation.isOutPutReady.store(false, std::memory_order_release);
     }
-
-    mSimulationScene->instanceCount = count;
+    else return;
 
     const auto  box    = simulation.box.load(std::memory_order_relaxed);
     const float extent = std::max({ box.x, box.y, box.z });
 
     mSimulationScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
 
-    mVulkanWindow->setScene(mSimulationScene);
+    mVulkanWindow->setScene(mSimulationScene, [this](){updatedSimulationData();});
     mSceneTimer.stop();
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -326,12 +323,23 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
         throw std::runtime_error("MainApp: no Vulkan engine or window for the simulation scene");
     }
 
+    // Instanz-Buffer: ein Output-Eintrag pro Atom. Der Compute-Shader
+    // (publish.comp) schreibt hinein, der Renderer liest ihn als Vertex-
+    // Buffer mit Instanz-Rate. Compute- und Graphics-Queue benutzen denselben
+    // Buffer, deshalb CONCURRENT (kein Ownership-Transfer noetig).
+    const uint32_t nAtoms = mWindow->guiParameter()->simulationParam.nAtoms.load(std::memory_order_relaxed);
+
+    if (nAtoms == 0)
+    {
+        throw std::runtime_error("MainApp: the simulation has no atoms");
+    }
+
     auto scene = std::make_unique<Graphics::Scene>();
 
     scene->light         = &mWindow->guiParameter()->lightParam;
     scene->bufferFactory = mEngine->bufferFactory();
     scene->instanced     = true;
-    scene->instanceCount = 0;
+    scene->instanceCount = nAtoms;
     scene->instanceScale = 1.0f;
 
     // Dieselbe Kugel wie in der Default-Szene, aber als Instanz-Mesh.
@@ -353,18 +361,6 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
     if (!createScenePipeline(mEngine, *scene, descriptor))
     {
         throw std::runtime_error("MainApp: could not create the simulation scene pipeline");
-    }
-
-    // Instanz-Buffer: ein Output-Eintrag pro Atom. Der Compute-Shader
-    // (publish.comp) schreibt hinein, der Renderer liest ihn als Vertex-
-    // Buffer mit Instanz-Rate. Compute- und Graphics-Queue benutzen denselben
-    // Buffer, deshalb CONCURRENT (kein Ownership-Transfer noetig).
-    const uint32_t nAtoms =
-        mWindow->guiParameter()->simulationParam.nAtoms.load(std::memory_order_relaxed);
-
-    if (nAtoms == 0)
-    {
-        throw std::runtime_error("MainApp: the simulation has no atoms");
     }
 
     const VkDeviceSize instanceSize = VkDeviceSize(nAtoms) * sizeof(Simulation::Output);
@@ -408,8 +404,22 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
     //);
 
     // TODO rausnehmen, wenn GpuSimulator fertig ist
-    mSimulation = std::make_unique<Simulation::CpuSimulator>(&mWindow->guiParameter()->simulationParam);
+    mSimulation = std::make_unique<Simulation::CpuSimulator>(&mWindow->guiParameter()->simulationParam, mEngine);
 
     return scene;
 }
 //----------------------------------------------------------------------------------------------------------------------
+
+void MainApp::updatedSimulationData()
+{
+    auto& simulation = mWindow->guiParameter()->simulationParam;
+    if(simulation.isOutPutReady.load(std::memory_order_acquire))
+    {
+        if(mSimulation->swapInstances(mSimulationScene->instances))
+        {
+            simulation.isOutPutReady.store(false, std::memory_order_release);
+        }
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+

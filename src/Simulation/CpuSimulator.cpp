@@ -3,10 +3,13 @@
 #include "Math/Math.h"
 #include "Simulation/Parameter.h"
 #include "Simulation/Structures.h"
+#include "Simulation/InOutPutManager.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -85,8 +88,9 @@ Math::vec4 enerGrad(const Math::vec3& x)
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-CpuSimulator::CpuSimulator(Parameter* param) 
+CpuSimulator::CpuSimulator(Parameter* param, GpuEngine* engine) 
 : mParameter(param)
+, mEngine(engine)
 , mRandom(std::random_device{}())
 {
 }
@@ -123,6 +127,12 @@ void CpuSimulator::stop()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+bool CpuSimulator::swapInstances(GpuBuffer& buffer)
+{
+    return mInOutPut->swapInstances(buffer);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void CpuSimulator::run()
 {
     // hier wirklich warten bis der wert gelesen wurde
@@ -131,8 +141,16 @@ void CpuSimulator::run()
 
     if (!isInitzialsed)
     {
-        inizialise();
+        initialise();
         mParameter->isInitzialsed.store(true, std::memory_order_release);
+        
+        assert(mEngine);
+        mInOutPut = std::make_unique<InOutPutManager>(mEngine, uint32_t(mAtoms.size()));
+        mInstances.resize(mAtoms.size());
+        updateInstances();
+        bool isOutPutReady = mInOutPut->uploadToGpu(mInstances);
+
+        mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
     }
 
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
@@ -141,7 +159,17 @@ void CpuSimulator::run()
 
     while (isRunning)
     {
+        auto start = std::chrono::steady_clock::now();
         step();
+        auto end = std::chrono::steady_clock::now();
+        printf("simulation step: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+
+        assert(mEngine && !mInstances.empty());
+        updateInstances();
+        bool isOutPutReady = mParameter->isOutPutReady.load(std::memory_order_relaxed);
+        mParameter->isOutPutReady.store(false, std::memory_order_release);
+        if(!isOutPutReady) isOutPutReady = mInOutPut->uploadToGpu(mInstances);
+        mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
 
         // hier nicht blockierend lesen, wenn gerade geschrieben wird weiter machen und beim nächsten mal lesen
         isRunning = mParameter->isRunning.load(std::memory_order_relaxed);
@@ -149,32 +177,37 @@ void CpuSimulator::run()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void CpuSimulator::inizialise()
+void CpuSimulator::initialise()
 {
     auto start = std::chrono::steady_clock::now();
     genNormalDistribution();
     auto end = std::chrono::steady_clock::now();
     printf("genNormalDistribution(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
-    
+
+    // genNormalDistribution() legt die Box fest; die lokalen Parameter
+    // muessen deshalb erst danach geladen werden.
+    mTheta = mParameter->theta.load(std::memory_order_relaxed);
+    mBox   = mParameter->box.load(std::memory_order_relaxed);
+    mDt    = mParameter->dt.load(std::memory_order_relaxed);
+
     start = std::chrono::steady_clock::now();
     buildTree();
     end = std::chrono::steady_clock::now();
-    printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());  
+    printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     start = std::chrono::steady_clock::now();
     calculateCenterOfMass(mAtoms);
     end = std::chrono::steady_clock::now();
-    printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+    printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     start = std::chrono::steady_clock::now();
-    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    #pragma omp parallel for schedule(static) num_threads(omp_get_max_threads())
     for (int i = 0; i < int(mAtoms.size()); ++i)
     {
-        calculateAcceleration(mAtoms[i]);
+        calculateAcceleration(mAtoms[i], mAtoms);
     }
     end = std::chrono::steady_clock::now();
-    printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
-
+    printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -186,34 +219,31 @@ void CpuSimulator::genNormalDistribution()
     const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
     const float boxDim = cbrt(1.f*nAtoms) * freelength;
     const auto  box = vec3(boxDim, boxDim, boxDim);
-    const float rStandart = 0.5;
-    const float rMax2 = boxDim * boxDim * 0.25;
+    const float rStandard = 0.5f;
+    const float rMax2     = boxDim * boxDim * 0.25f;
 
     mParameter->box.store(box, std::memory_order_relaxed);
     mAtoms.clear();
     mAtoms.resize(nAtoms);
 
-    //#pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
-    for (int i = 0; i < int(nAtoms); ++i) 
-    {
-        Atom atom;
+    // Die Verteilungen einmal anlegen statt pro Atom und Versuch.
+    std::normal_distribution<float> distX(0.f, box.x * rStandard);
+    std::normal_distribution<float> distY(0.f, box.y * rStandard);
+    std::normal_distribution<float> distZ(0.f, box.z * rStandard);
 
+    // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
+    for (int i = 0; i < int(nAtoms); ++i)
+    {
         while (true)
         {
-            float x = std::normal_distribution<float>(0.f, box.x * rStandart)(mRandom);
-            float y = std::normal_distribution<float>(0.f, box.y * rStandart)(mRandom);
-            float z = std::normal_distribution<float>(0.f, box.z * rStandart)(mRandom);
+            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)};
 
-            vec3 p{x, y, z};
-
-            if( dot(p, p) < rMax2)
+            if (dot(p, p) < rMax2)
             {
-                atom.pos = p;
+                mAtoms[i].pos = p;
                 break;
             }
         }
-
-        mAtoms[i] = atom;
     }
 
     printf("Atoms ready!\n");
@@ -226,19 +256,20 @@ void CpuSimulator::buildTree()
 
     // Die Atome liegen in einer Box um den Ursprung. BoxOffset ist die
     // minimale Ecke, nicht die Kantenlaenge.
-    const Math::vec3 box     = mParameter->box.load(std::memory_order_relaxed);
+    const Math::vec3 box     = mBox;
     const Math::vec3 rootMin = box * -0.5f;
 
     // Phase 1: nur Indizes. order[i] ist der Atomindex, der nach dem Sortieren
     // an Position i steht. Der Vektor wird levelweise umsortiert; mAtoms bleibt
     // bis zum Schluss unveraendert.
-    std::vector<uint32_t> order(mAtoms.size());
-    std::vector<uint32_t> nextOrder;
+    auto& order     = mOrder;
+    auto& nextOrder = mNextOrder;
 
+    order.resize(mAtoms.size());
     for (uint32_t i = 0; i < uint32_t(order.size()); ++i) order[i] = i;
 
     mBranches.clear();
-    mBranches.reserve(mAtoms.size() / 2);
+    mBranches.reserve(mAtoms.size() / 2 + 1);
     mLevels.clear();
 
     // the root branch
@@ -249,17 +280,18 @@ void CpuSimulator::buildTree()
         root.box = box;
         root.atomsOffset = 0;
         root.parent = IndexMask;
-        root.atomsSize[0] = mAtoms.size();
+        root.atomsSize[0] = uint32_t(mAtoms.size());
         std::fill(root.atomsSize + 1, root.atomsSize + 8, 0);
         std::fill(root.branchIds, root.branchIds + 8, IndexMask);
-        
+
         mBranches.push_back(root);
         mLevels.push_back({0, 1});
     }
 
-    std::vector<uint32_t> level;
-    std::vector<uint32_t> nextLevel;
+    auto& level     = mLevel;
+    auto& nextLevel = mNextLevel;
 
+    level.clear();
     level.push_back(0);
 
     // Breitensuche: Alle Kinder einer Ebene werden hintereinander angehaengt.
@@ -267,23 +299,23 @@ void CpuSimulator::buildTree()
     // Summe von branchSize[0..o-1] ergibt den Kindindex fuer Oktant o.
     while (!level.empty())
     {
-        assert(mBranches.size() < mAtoms.size());
+        assert(mBranches.size() <= mAtoms.size());
 
         nextLevel.clear();
         nextLevel.reserve(level.size() * 8);
 
-        for (const auto branchId : level) 
+        for (const auto branchId : level)
         {
             auto branch = mBranches[branchId];
 
             const auto halfBox = branch.box * 0.5f;
             const auto center  = branch.boxOffset + halfBox;
-            const auto end = branch.atomsOffset + branch.atomsSize[0];
-            const auto size = branch.atomsSize[0];
+            const auto end     = branch.atomsOffset + branch.atomsSize[0];
+            const auto size    = branch.atomsSize[0];
             branch.atomsSize[0] = 0;
 
             // 1. Atome auf die acht Unteroktanten aufteilen (zaehlen).
-            if (size == 2) 
+            if (size == 2)
             {
                 auto& atomA = mAtoms[order[branch.atomsOffset]];
                 auto& atomB = mAtoms[order[branch.atomsOffset + 1]];
@@ -301,10 +333,10 @@ void CpuSimulator::buildTree()
                 for (uint32_t i = branch.atomsOffset; i < end; ++i)
                 {
                     auto& atom = mAtoms[order[i]];
- 
+
                     const auto o = octant(atom.pos, center);
                     atom.parent = numberToOctant(o) | branchId;
- 
+
                     ++branch.atomsSize[o];
                 }
             }
@@ -314,7 +346,7 @@ void CpuSimulator::buildTree()
             uint32_t write[8] = {};
             for (uint32_t o = 0; o < 8; ++o)
             {
-                const Math::vec3 newBoxOffset = 
+                const Math::vec3 newBoxOffset =
                 {
                     (o & 1u) ? branch.boxOffset.x + halfBox.x : branch.boxOffset.x,
                     (o & 2u) ? branch.boxOffset.y + halfBox.y : branch.boxOffset.y,
@@ -322,7 +354,7 @@ void CpuSimulator::buildTree()
                 };
 
                 // ein branch hat min 2 atome
-                if (branch.atomsSize[o] > 1) 
+                if (branch.atomsSize[o] > 1)
                 {
                     Branch newBranch;
                     const uint32_t newBranchId = uint32_t(mBranches.size());
@@ -359,25 +391,42 @@ void CpuSimulator::buildTree()
             mBranches[branchId] = branch;
         }
 
-        if(nextLevel.size() > 0)
+        if (!nextLevel.empty())
         {
             const uint32_t begin = mLevels.back().end;
-            const uint32_t end = begin + nextLevel.size();
+            const uint32_t end   = begin + uint32_t(nextLevel.size());
             mLevels.push_back({begin, end});
         }
         level.swap(nextLevel);
     }
 
     // finales umsortieren
-    Atoms tmpAtoms;
-    tmpAtoms.reserve(mAtoms.size());
-    for (const auto aId : order) tmpAtoms.push_back(mAtoms[aId]);
-    mAtoms.swap(tmpAtoms);
+    mSortedAtoms.clear();
+    mSortedAtoms.reserve(mAtoms.size());
+    for (const auto aId : order) mSortedAtoms.push_back(mAtoms[aId]);
+    mAtoms.swap(mSortedAtoms);
 
     mNextAtoms.resize(mAtoms.size());
     mErrors.resize(mAtoms.size());
+}
+//----------------------------------------------------------------------------------------------------------------------
 
-    printf("Tree ready!\n");
+void CpuSimulator::wrapPositions(Atoms& atoms)
+{
+    const Math::vec3 box = mBox;
+
+    // Minimum-Image: Positionen in [-box/2, box/2) zurueckfalten. Ohne das
+    // laufen die Atome ueber viele Schritte aus der Box und sowohl der Baum
+    // als auch calculatePeriodicDistance() werden ungueltig.
+    #pragma omp parallel for schedule(static) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(atoms.size()); ++i)
+    {
+        auto& p = atoms[i].pos;
+
+        p.x -= box.x * std::floor(p.x / box.x + 0.5f);
+        p.y -= box.y * std::floor(p.y / box.y + 0.5f);
+        p.z -= box.z * std::floor(p.z / box.z + 0.5f);
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -425,70 +474,58 @@ void CpuSimulator::calculateCenterOfMass(const Atoms& atoms)
             }
         }
     }
-
-    //printf("center of mass ready!\n");
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void CpuSimulator::step()
 {
-    const int maxStepps = 100;
-    float oldError      = 1e5f; 
+    // Parameter koennen sich zur Laufzeit aendern.
+    mTheta = mParameter->theta.load(std::memory_order_relaxed);
+    mDt    = mParameter->dt.load(std::memory_order_relaxed);
+    mBox   = mParameter->box.load(std::memory_order_relaxed);
 
-    auto start = std::chrono::steady_clock::now();
+    // Positionen zuerst in die periodische Box zurueckfalten, damit Baum und
+    // Minimum-Image-Distanzen gueltig bleiben.
+    wrapPositions(mAtoms);
+
+    // Vollstaendiger Neuaufbau statt inkrementellem Wiedereinsortieren: Die
+    // Sortierung haelt die Atom-Ranges zusammenhaengend und ist bei diesem
+    // Layout deutlich einfacher als das Verschieben einzelner Atome.
+    // mNextAtoms wird in firstIntegral() ohnehin komplett neu befuellt.
+    buildTree();
+
     firstIntegral();
-    auto end = std::chrono::steady_clock::now();
-    printf("firstIntegral():         %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
-
-    start = std::chrono::steady_clock::now();
     calculateCenterOfMass(mNextAtoms);
-    end = std::chrono::steady_clock::now();
-    printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
-    int step = 0;
-    for (; step < maxStepps; ++step)
+    const int maxIterations = 100;
+    float oldError          = 1e5f;
+
+    int iteration = 0;
+    for (; iteration < maxIterations; ++iteration)
     {
-        start = std::chrono::steady_clock::now();
-        #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+        #pragma omp parallel for schedule(guided) num_threads(omp_get_max_threads())
         for (int i = 0; i < int(mNextAtoms.size()); ++i)
         {
-            calculateAcceleration(mNextAtoms[i]);
+            calculateAcceleration(mNextAtoms[i], mNextAtoms);
         }
-        end = std::chrono::steady_clock::now();
-        printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
-        start = std::chrono::steady_clock::now();
         secondIntegral();
-        end = std::chrono::steady_clock::now();
-        printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
-
-        start = std::chrono::steady_clock::now();
         calculateCenterOfMass(mNextAtoms);
-        end = std::chrono::steady_clock::now();
-        printf("calculateCenterOfMass(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
 
-        start = std::chrono::steady_clock::now();
-        auto error = reduceMaxError();
-        end = std::chrono::steady_clock::now();
-        printf("reduceMaxError():        %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+        const float error = reduceMaxError();
 
-        if( error < 1e-5 || fabs(error - oldError) < 1e-5) break;
+        if (error < 1e-5f || std::fabs(error - oldError) < 1e-5f) break;
 
         oldError = error;
     }
 
-    //TODO reinsert atoms
-
-    start = std::chrono::steady_clock::now();
-    integrateVelosseties();
-    end = std::chrono::steady_clock::now();
-    printf("reduceMaxError():        %lfms\n", std::chrono::duration<double, std::milli>(end - start).count()); 
+    integrateVelocities();
 
     mAtoms.swap(mNextAtoms);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void CpuSimulator::calculateAcceleration(Atom& atom)
+void CpuSimulator::calculateAcceleration(Atom& atom, const Atoms& atoms)
 {
     uint32_t rootIdx  = atom.parent & IndexMask;
     uint32_t rootOct  = octantToNumber(atom.parent);
@@ -497,8 +534,9 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
     const Branch*  wBranch  = root;
     const float thetaSquare = mTheta * mTheta;
 
-    atom.acc = {0.f, 0.f, 0.f};
-    
+    atom.acc  = {0.f, 0.f, 0.f};
+    atom.epot = 0.f;
+
     uint32_t oct = 0;
     uint32_t offset = root->atomsOffset;
     
@@ -516,14 +554,14 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
             // scip, if the leaf is empty
             if (wBranch->atomsSize[oct] == 0) continue;
 
-            bool isBranch = wBranch->atomsSize[oct] > 1;
+            const bool isBranch = wBranch->atomsSize[oct] > 1;
             const Branch* childBranch = isBranch ? &mBranches[wBranch->branchIds[oct]] : nullptr;
 
-            const Math::vec3 rOther = isBranch ? childBranch->com : mAtoms[offset].pos;  
+            const Math::vec3 rOther = isBranch ? childBranch->com : atoms[offset].pos;
             const Math::vec3 r      = calculatePeriodicDistance(atom.pos, rOther, mBox);
 
             const float tet2 = isBranch ? Math::dot(childBranch->box, childBranch->box) / Math::dot(r, r) : 0;
-            const float wait = atom.mass * (isBranch ? childBranch->mass : mAtoms[offset].mass);
+            const float wait = atom.mass * (isBranch ? childBranch->mass : atoms[offset].mass);
             
             if (tet2 > thetaSquare)
             {
@@ -565,10 +603,9 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
             // we start at the next octant
             oct      = octantToNumber(wBranch->parent) + 1;
             wBranch  = idx != IndexMask ? &mBranches[idx] : nullptr;
-            if(wBranch != nullptr) 
+            if (wBranch != nullptr)
             {
                 offset = wBranch->atomsOffset;
-                if (wBranch != nullptr)
                 for (uint32_t o = 0; o < oct; ++o) offset += wBranch->atomsSize[o];
             }
         }
@@ -578,11 +615,11 @@ void CpuSimulator::calculateAcceleration(Atom& atom)
 
 void CpuSimulator::firstIntegral()
 {
-    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
-    for (int i = 0; i < int(mAtoms.size()); ++i) 
+    #pragma omp parallel for schedule(static) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i)
     {
         const Atom& atom = mAtoms[i];
-        Math::vec3 dr = atom.vel * mDt + atom.acc * mDt * mDt * 0.5f;
+        const Math::vec3 dr = atom.vel * mDt + atom.acc * mDt * mDt * 0.5f;
         mNextAtoms[i] = atom;
         mNextAtoms[i].pos += dr;
     }
@@ -591,13 +628,13 @@ void CpuSimulator::firstIntegral()
 
 void CpuSimulator::secondIntegral()
 {
-    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
-    for (int i = 0; i < int(mAtoms.size()); ++i) 
+    #pragma omp parallel for schedule(static) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i)
     {
         const Math::vec3 acc  = mAtoms[i].acc / 3.f + mNextAtoms[i].acc / 6.f;
         const Math::vec3 rOld = mNextAtoms[i].pos;
 
-        Math::vec3 dr = mAtoms[i].vel * mDt + acc * mDt * mDt;
+        const Math::vec3 dr = mAtoms[i].vel * mDt + acc * mDt * mDt;
         mNextAtoms[i].pos = mAtoms[i].pos + dr;
 
         mErrors[i] = Math::length(mNextAtoms[i].pos - rOld) / mDt;
@@ -609,8 +646,8 @@ float CpuSimulator::reduceMaxError()
 {
     float maxError = 0.0f;
 
-    #pragma omp parallel for reduction(max:maxError)
-    for (int i = 0; i < int(mAtoms.size()); ++i)
+    #pragma omp parallel for reduction(max:maxError) schedule(static)
+    for (int i = 0; i < int(mErrors.size()); ++i)
     {
         maxError = std::max(maxError, mErrors[i]);
     }
@@ -619,13 +656,33 @@ float CpuSimulator::reduceMaxError()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-void CpuSimulator::integrateVelosseties()
+void CpuSimulator::integrateVelocities()
 {
-    #pragma omp parallel for schedule(dynamic) num_threads(omp_get_max_threads())
+    #pragma omp parallel for schedule(static) num_threads(omp_get_max_threads())
+    for (int i = 0; i < int(mAtoms.size()); ++i)
+    {
+        const Math::vec3 acc = (mAtoms[i].acc + mNextAtoms[i].acc) / 2.f;
+        mNextAtoms[i].vel += acc * mDt;
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void CpuSimulator::updateInstances()
+{
+    #pragma omp parallel for schedule(static) num_threads(omp_get_max_threads())
     for (int i = 0; i < int(mAtoms.size()); ++i) 
     {
-        const Math::vec3 acc  = (mAtoms[i].acc + mNextAtoms[i].acc) / 2.f;
-        mNextAtoms[i].vel += acc * mDt;
+        mInstances[i].acceleration[0] = mAtoms[i].acc[0];
+        mInstances[i].acceleration[1] = mAtoms[i].acc[1];
+        mInstances[i].acceleration[2] = mAtoms[i].acc[2];
+
+        mInstances[i].position[0] = mAtoms[i].pos[0] * 2 / mBox.x;
+        mInstances[i].position[1] = mAtoms[i].pos[1] * 2 / mBox.y;
+        mInstances[i].position[2] = mAtoms[i].pos[2] * 2 / mBox.z;
+
+        mInstances[i].velocity[0] = mAtoms[i].vel[0];
+        mInstances[i].velocity[1] = mAtoms[i].vel[1];
+        mInstances[i].velocity[2] = mAtoms[i].vel[2];
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
