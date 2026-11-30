@@ -16,11 +16,24 @@ layout(location = 0) out vec3 vNormal;
 // Weltposition fuer den Specular-Term: der Blickvektor haengt vom Ort auf der
 // Oberflaeche ab, nicht nur von der Objektrotation.
 layout(location = 1) out vec3 vWorldPosition;
-//layout(location = 1) out vec3 vColor;
+layout(location = 2) out vec3 vColor;
 
-vec3 srgbToLinear(vec3 c)
+vec3 palette(float vSquare)
 {
-    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+     // color
+    float t = vSquare;
+    t = 1 - exp(-t);
+
+    if ( t < 0.5)
+    {
+        return mix(vec3(0.0f, 0.0f, 1.0f), vec3(0.0f, 1.0f, 0.0f), t * 2);
+    }
+    if ( t < 0.75)
+    {
+        return mix(vec3(0.0f, 1.0f, 0.0f), vec3(1.0f, 1.0f, 0.0f), (t - 0.5) * 4);
+    }
+   
+    return mix(vec3(1.0f, 1.0f, 0.0f), vec3(1.0f, 0.0f, 0.0f), (t - 0.75f) * 4);
 }
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -31,13 +44,12 @@ void main()
     // Push-Constants, nicht als Uniform-Buffer.
     gl_Position = pc.pv * pc.rot * vec4(aPosition, 1.0);
 
-    //gl_Position = vec4(aPosition, 1.0);
-
     // Normale nur drehen/skalieren, nicht verschieben: mat3 nimmt die obere
     // linke 3x3-Matrix, die Translation bleibt damit aussen vor.
-    vNormal     = mat3(pc.rot) * aNormal;
+    vNormal = mat3(pc.rot) * aNormal;
 
     // Modell -> Welt, ebenfalls als 4x4, damit die Translation mitkommt.
     vWorldPosition = (pc.rot * vec4(aPosition, 1.0)).xyz;
+    vColor = palette(0.5);
 }
 // ---------------------------------------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@
 // Länge 1 gebracht, weil lineare Interpolation sie sonst verkürzt.
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vWorldPosition;
+layout(location = 2) in vec3 vBaseColor;
 layout(location = 0) out vec4 fragColor;
 
 // Der Block beginnt bei Offset 128 und ist mit 5x (vec3 + float) exakt 80 Byte
@@ -41,12 +42,15 @@ void main()
     vec3 V = normalize(cameraPosition - vWorldPosition);
 
     // 3. Ambient
-    vec3 ambient = pc.ambientColor * pc.baseColor * pc.ambientStrength;
+    //vec3 ambient = pc.ambientColor * pc.baseColor * pc.ambientStrength;
+    vec3 ambient = pc.ambientColor * vBaseColor * pc.ambientStrength;
+    //vBaseColor
 
     // 4. Diffuse (Lambert)
     float NdotL = max(dot(N, L), 0.0f);
 
-    vec3 diffuse = NdotL * pc.lightColor * pc.baseColor * pc.diffuseStrength;
+    //vec3 diffuse = NdotL * pc.lightColor * pc.baseColor * pc.diffuseStrength;
+    vec3 diffuse = NdotL * pc.lightColor * vBaseColor * pc.diffuseStrength;
 
     // 5. Specular (Blinn-Phong): Half-Vector aus Licht- und Blickrichtung.
     // Nur auf der beleuchteten Seite, sonst glänzt auch die Schattenseite.

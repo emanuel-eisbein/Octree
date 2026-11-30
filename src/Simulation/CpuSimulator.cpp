@@ -219,8 +219,8 @@ void CpuSimulator::genNormalDistribution()
     const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
     const float boxDim = cbrt(1.f*nAtoms) * freelength;
     const auto  box = vec3(boxDim, boxDim, boxDim);
-    const float rStandard = 0.5f;
-    const float rMax2     = boxDim * boxDim * 0.25f;
+    const float rStandard = 0.05f;
+    const float rMax2     = boxDim * boxDim * 1.f / 16;
 
     mParameter->box.store(box, std::memory_order_relaxed);
     mAtoms.clear();
@@ -519,6 +519,8 @@ void CpuSimulator::step()
         oldError = error;
     }
 
+    printf("Iterationr: %5d ", iteration);
+
     integrateVelocities();
 
     mAtoms.swap(mNextAtoms);
@@ -676,9 +678,9 @@ void CpuSimulator::updateInstances()
         mInstances[i].acceleration[1] = mAtoms[i].acc[1];
         mInstances[i].acceleration[2] = mAtoms[i].acc[2];
 
-        mInstances[i].position[0] = mAtoms[i].pos[0] * 2 / mBox.x;
-        mInstances[i].position[1] = mAtoms[i].pos[1] * 2 / mBox.y;
-        mInstances[i].position[2] = mAtoms[i].pos[2] * 2 / mBox.z;
+        mInstances[i].position[0] = mAtoms[i].pos[0] / mBox.x;
+        mInstances[i].position[1] = mAtoms[i].pos[1] / mBox.y;
+        mInstances[i].position[2] = mAtoms[i].pos[2] / mBox.z;
 
         mInstances[i].velocity[0] = mAtoms[i].vel[0];
         mInstances[i].velocity[1] = mAtoms[i].vel[1];

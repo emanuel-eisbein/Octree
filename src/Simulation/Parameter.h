@@ -12,10 +12,10 @@ struct Parameter
     std::atomic<bool>       isInitzialsed{false};
     std::atomic<bool>       isOutPutReady{false};
     std::atomic<unsigned>   nAtoms{10000};
-    std::atomic<float>      freelength{10};
+    std::atomic<float>      freelength{100};
     std::atomic<Math::vec3> box{{1.f, 1.f, 1.f}};
-    std::atomic<float>      theta{0.8f};
-    std::atomic<float>      dt{1e-3};
+    std::atomic<float>      theta{1.f};
+    std::atomic<float>      dt{5e-4};
 };
 //----------------------------------------------------------------------------------------------------------------------
 

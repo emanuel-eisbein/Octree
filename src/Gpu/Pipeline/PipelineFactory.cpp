@@ -107,9 +107,10 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
                 // und Beschleunigung stehen im Buffer fuer spaetere Auswertung
                 // bereit, werden aber nicht als Attribut deklariert - sonst
                 // meldet die Validierung ungenutzte Attribute.
-                attributes[2] = makeAttribute(3, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Instance, position), 1);
+                attributes[2] = makeAttribute(2, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Instance, position), 1);
+                attributes[3] = makeAttribute(3, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Instance, velocity), 1);
 
-                vertexInput.attributeCount = 3;
+                vertexInput.attributeCount = 4;
                 vertexInput.instanced      = true;
                 vertexInput.instanceStride = sizeof(Instance);
             }
