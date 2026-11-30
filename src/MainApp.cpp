@@ -123,6 +123,15 @@ MainApp::MainApp(QObject* parent) : QObject(parent)
     // Fenster. Der Timer laeuft nur, solange diese Umschaltung aussteht.
     mSceneTimer.setInterval(100);
     connect(&mSceneTimer, &QTimer::timeout, this, &MainApp::updateActiveScene);
+
+    connect(mWindow.get(), &Gui::MainWindow::shereScaleChanged, this, [this]()
+    {
+        if(mSceneTimer.isActive())
+        {
+            mSceneTimer.stop();
+        }
+        mSceneTimer.start();
+    });
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -258,7 +267,7 @@ void MainApp::updateActiveScene()
 
     auto& simulation = mWindow->guiParameter()->simulationParam;
 
-    if (!simulation.isOutPutReady.load(std::memory_order_acquire))
+    if (!simulation.isInitzialsed.load(std::memory_order_acquire))
     {
         return;
     }
@@ -271,8 +280,9 @@ void MainApp::updateActiveScene()
 
     const auto  box    = simulation.box.load(std::memory_order_relaxed);
     const float extent = std::max({ box.x, box.y, box.z });
+    const float scale  = mWindow->guiParameter()->spherScale;
 
-    mSimulationScene->instanceScale = (extent > 0.0f) ? (1.0f / extent) : 1.0f;
+    mSimulationScene->instanceScale = (extent > 0.0f) ? (scale / extent) : 1.0f;
 
     mVulkanWindow->setScene(mSimulationScene, [this](){updatedSimulationData();});
     mSceneTimer.stop();

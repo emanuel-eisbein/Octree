@@ -150,6 +150,7 @@ void CpuSimulator::run()
         updateInstances();
         bool isOutPutReady = mInOutPut->uploadToGpu(mInstances);
 
+        mParameter->isInitzialsed.store(true, std::memory_order_release);
         mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
     }
 

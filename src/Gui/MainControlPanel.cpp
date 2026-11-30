@@ -1,16 +1,45 @@
 
 #include "MainControlPanel.h"
 #include "Gui/GuiParameter.h"
+#include "Gui/Controler/CustomSlider.h"
 
 #include <QVBoxLayout>
 #include <QPushButton>
 
 #include <atomic>
+#include <cassert>
+#include <qtmetamacros.h>
 
 namespace Gui { //------------------------------------------------------------------------------------------------------
 
 MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget(parent), mGuiParameter(gui)
 {
+    using CustomSlider = Controler::CustomSlider;
+    assert(gui != nullptr);
+
+    auto* spherScaleSpin = new QDoubleSpinBox(parent);
+    spherScaleSpin->setRange(0.0, 100.0);
+    spherScaleSpin->setValue(mGuiParameter->spherScale);
+
+    auto* spherScaleW = new CustomSlider
+    (
+        new QLabel("Sphere scale", this),
+        spherScaleSpin,
+        this
+    );
+
+    connect
+    (
+        spherScaleSpin,
+        &QDoubleSpinBox::valueChanged,
+        this,
+        [this](double value)
+        {
+            mGuiParameter->spherScale = float(value);
+            emit shereScaleChanged(value);
+        }
+    );
+
     mStartButton = new QPushButton(this);
     mStartButton->setText("Start");
     mStartButton->setCheckable(true);
@@ -27,6 +56,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(8);
     layout->addStretch();
+    layout->addWidget(spherScaleW);
     layout->addWidget(mStartButton);
 }
 //----------------------------------------------------------------------------------------------------------------------

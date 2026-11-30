@@ -35,6 +35,7 @@ class MainControlPanel : public QWidget
 
         // true = Start, false = Stop. Kommt vom Start/Stop-Button.
         void simulationToggled(bool running);
+        void shereScaleChanged(float scale);
         //--------------------------------------------------------------------------------------------------------------
 
     private:

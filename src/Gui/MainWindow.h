@@ -46,6 +46,7 @@ class MainWindow : public QMainWindow
 
         // true = Start, false = Stop. Kommt vom Start/Stop-Button.
         void simulationToggled(bool running);
+        void shereScaleChanged();
         //--------------------------------------------------------------------------------------------------------------
 
         // Wird vom VulkanWindow ueber GpuView weitergereicht, sobald Device

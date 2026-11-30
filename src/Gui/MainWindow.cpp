@@ -11,6 +11,7 @@
 #include <QWindowStateChangeEvent>
 #include <QWindow>
 #include <qnamespace.h>
+#include <qtmetamacros.h>
 
 using namespace Gui;
 
@@ -34,6 +35,11 @@ MainWindow::MainWindow(QVulkanInstance* instance, QWidget *parent) : QMainWindow
     connect(maincontrolPannel, &MainControlPanel::simulationToggled, this, [this](bool running)
     {
         emit simulationToggled(running);
+    });
+
+    connect(maincontrolPannel, &MainControlPanel::shereScaleChanged, this, [this](float scale)
+    {
+        emit shereScaleChanged();
     });
 
     auto* ligthControlPannel = new LightView(&mGui.lightParam, this);
