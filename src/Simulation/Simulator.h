@@ -21,6 +21,8 @@ namespace Gpu::Pipeline
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
+class Atom2OctantPass;
+
 // Compute-Simulation auf einem eigenen Thread.
 //
 // Der Thread erzeugt die Atome und laedt sie in einen Storage-Buffer.
@@ -87,6 +89,7 @@ class Simulator
         //--------------------------------------------------------------------------------------------------------------
 
         std::unique_ptr<ComputePipeline> mPublishPipeline{};
+        std::unique_ptr<Atom2OctantPass> mAtom2Octant{};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

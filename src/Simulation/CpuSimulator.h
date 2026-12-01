@@ -20,6 +20,7 @@ namespace Simulation { //-------------------------------------------------------
 
 class Parameter;
 class InOutPutManager;
+class OctreeBuilder;
 
 // Reine CPU-Referenzsimulation (Barnes-Hut) auf einem eigenen Thread.
 //
@@ -70,6 +71,9 @@ class CpuSimulator
         void initialise();
         void genNormalDistribution();
         void buildTree();
+        void buildGpuTree();
+        bool ensureGpuTree(uint32_t atomCount);
+        void releaseGpuTree();
         void wrapPositions(Atoms& atoms);
         void calculateCenterOfMass(const Atoms& atoms);
         void step();

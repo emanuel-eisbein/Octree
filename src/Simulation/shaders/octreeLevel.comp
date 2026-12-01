@@ -1,0 +1,280 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Ein Durchlauf des BFS-Oktrees: verarbeitet alle Branches einer Ebene.
+//
+// Eine Workgroup pro Branch. Die Workgroup bearbeitet die Atom-Range des
+// Branches zusammenhaengend, zaehlt die acht Unteroktanten, legt die Kind-
+// Branches an und sortiert die Atomindizes stabil um.
+//
+// Ablauf innerhalb der Workgroup:
+//   1. Oktant je Atom bestimmen, Atom::parent packen, in Shared Memory zaehlen
+//   2. Thread 0: Praefixsumme der 8 Zaehler, Kind-Branches allokieren
+//   3. Alle Threads: stabiler Scatter der Atomindizes nach nextOrder
+//
+// Die Ranges der Branches sind disjunkt, deshalb schreiben alle Workgroups
+// ohne Ueberschneidung in nextOrder.
+
+layout(local_size_x = 64) in;
+
+#include "Simulation/Structures.h"
+
+// Set 0, Binding 0: Atome. Geschrieben wird nur Atom::parent.
+layout(set = 0, binding = 0) buffer Atoms
+{
+    Atom atoms[];
+} atomBuffer;
+
+// Set 0, Binding 1: aktuelle Permutation (nur lesen).
+layout(set = 0, binding = 1) readonly buffer Orders
+{
+    uint order[];
+} orderBuffer;
+
+// Set 0, Binding 2: naechste Permutation (nur schreiben).
+layout(set = 0, binding = 2) writeonly buffer NextOrders
+{
+    uint order[];
+} nextOrderBuffer;
+
+// Set 0, Binding 3: Branches (Kinder werden angelegt).
+layout(set = 0, binding = 3) buffer Branches
+{
+    Branch branches[];
+} branchBuffer;
+
+// Set 0, Binding 4: Frontier dieser Ebene (nur lesen).
+layout(set = 0, binding = 4) readonly buffer Frontiers
+{
+    Node nodes[];
+} frontierBuffer;
+
+// Set 0, Binding 5: Frontier der naechsten Ebene (nur schreiben).
+layout(set = 0, binding = 5) writeonly buffer NextFrontiers
+{
+    Node nodes[];
+} nextFrontierBuffer;
+
+// Set 0, Binding 6: globale Zaehler.
+layout(set = 0, binding = 6) buffer CounterBuffer
+{
+    Counters counters;
+} counterBuffer;
+
+// Muss exakt zu OctreeLevelPush in OctreeBuilder.cpp passen (8 Byte).
+layout(push_constant) uniform PushConstants
+{
+    uint nodeCount;   // Branches in dieser Ebene
+    uint level;       // Ebene; waehlt den nextCount-Slot
+} pc;
+
+// Nur innerhalb der Workgroup sichtbar. Acht Zaehler, acht Schreibzeiger.
+shared uint sCount[8];
+shared uint sWrite[8];
+
+void main()
+{
+    // Eine Workgroup pro Knoten. Der fruehe Ausstieg ist pro Workgroup
+    // uniform, deshalb sind die barrier() unten zulaessig.
+    const uint nodeIndex = gl_WorkGroupID.x;
+
+    if (nodeIndex >= pc.nodeCount)
+    {
+        return;
+    }
+
+    const uint lid = gl_LocalInvocationID.x;
+
+    const Node node = frontierBuffer.nodes[nodeIndex];
+    const uint branchId = node.branch;
+    const uint begin    = node.begin;
+    const uint end      = node.end;
+    const uint size     = end - begin;
+
+    const vec3 minCorner = vec3(node.minX, node.minY, node.minZ);
+    const vec3 boxSize   = vec3(node.sizeX, node.sizeY, node.sizeZ);
+    const vec3 center    = minCorner + boxSize * 0.5;
+
+    if (lid < 8u)
+    {
+        sCount[lid] = 0u;
+    }
+    barrier();
+
+    // ---- Phase 1: Oktanten bestimmen, parent packen, zaehlen ---------------
+    if (size == 2u)
+    {
+        // Sonderfall wie auf der CPU: Bei genau zwei Atomen wird der Oktant
+        // relativ zum jeweils anderen Atom bestimmt. Dadurch landen beide
+        // garantiert in verschiedenen Oktanten, es entsteht kein Kind und der
+        // Baum kann nicht endlos weiter splitten (z. B. bei identischen
+        // Positionen).
+        if (lid == 0u)
+        {
+            const uint aId = orderBuffer.order[begin];
+            const uint bId = orderBuffer.order[begin + 1u];
+
+            const vec3 a = atomPosition(atomBuffer.atoms[aId]);
+            const vec3 b = atomPosition(atomBuffer.atoms[bId]);
+
+            const uint o = uint(a.x >= b.x)
+                         | (uint(a.y >= b.y) << 1)
+                         | (uint(a.z >= b.z) << 2);
+            const uint other = (~o) & 7u;
+
+            atomBuffer.atoms[aId].parent = (o     << 29) | branchId;
+            atomBuffer.atoms[bId].parent = (other << 29) | branchId;
+
+            atomicAdd(sCount[o], 1u);
+            atomicAdd(sCount[other], 1u);
+        }
+    }
+    else
+    {
+        for (uint i = begin + lid; i < end; i += 64u)
+        {
+            const uint atomId = orderBuffer.order[i];
+            const vec3 p = atomPosition(atomBuffer.atoms[atomId]);
+
+            const uint o = uint(p.x >= center.x)
+                         | (uint(p.y >= center.y) << 1)
+                         | (uint(p.z >= center.z) << 2);
+
+            atomicAdd(sCount[o], 1u);
+
+            // Oberste 3 Bit = Oktant, untere 29 Bit = Branch. Genau das
+            // Packing, das calculateAcceleration() auf der CPU erwartet.
+            atomBuffer.atoms[atomId].parent = (o << 29) | branchId;
+        }
+    }
+
+    // Ab hier liest jede Invocation nur Shared Memory und die eigenen
+    // Atom-Writes; ein Buffer-Barrier ist deshalb nicht noetig.
+    barrier();
+
+    // ---- Phase 2: Praefixsumme, Kinder anlegen ------------------------------
+    if (lid == 0u)
+    {
+        uint offsets[9];
+        offsets[0] = begin;
+
+        uint childCount = 0u;
+
+        for (uint o = 0u; o < 8u; ++o)
+        {
+            offsets[o + 1u] = offsets[o] + sCount[o];
+            branchBuffer.branches[branchId].atomsSize[o] = sCount[o];
+
+            // Ein Oktant mit nur einem Atom ist ein Blatt und bekommt keinen
+            // eigenen Branch. Das ist dieselbe Regel wie auf der CPU.
+            if (sCount[o] > 1u)
+            {
+                ++childCount;
+            }
+        }
+
+        // Bei genau zwei Atomen wurden beide parents in Phase 1 von diesem
+        // Thread geschrieben. Der Scatter wird hier direkt erledigt; damit
+        // gibt es keinen Read-after-Write ueber Invocations hinweg.
+        if (size == 2u)
+        {
+            const uint aId = orderBuffer.order[begin];
+            const uint bId = orderBuffer.order[begin + 1u];
+
+            nextOrderBuffer.order[offsets[atomBuffer.atoms[aId].parent >> 29]] = aId;
+            nextOrderBuffer.order[offsets[atomBuffer.atoms[bId].parent >> 29]] = bId;
+        }
+
+        // Ein Atomic pro Branch: Die Kinder eines Parents bleiben
+        // zusammenhaengend (base + c). Die Reihenfolge der Parents innerhalb
+        // der Ebene ist nicht deterministisch; die absoluten IDs in
+        // branchIds[8] machen das fuer die spaeteren Passes unerheblich.
+        const uint base = atomicAdd(counterBuffer.counters.branchAlloc, childCount);
+
+        uint c = 0u;
+
+        for (uint o = 0u; o < 8u; ++o)
+        {
+            branchBuffer.branches[branchId].branchIds[o] = IndexMask;
+            sWrite[o] = offsets[o];
+
+            if (sCount[o] <= 1u)
+            {
+                continue;
+            }
+
+            const uint child = base + c;
+
+            Branch childBranch;
+            childBranch.boxOffsetX = minCorner.x + (((o & 1u) != 0u) ? boxSize.x * 0.5 : 0.0);
+            childBranch.boxOffsetY = minCorner.y + (((o & 2u) != 0u) ? boxSize.y * 0.5 : 0.0);
+            childBranch.boxOffsetZ = minCorner.z + (((o & 4u) != 0u) ? boxSize.z * 0.5 : 0.0);
+            childBranch.boxX       = boxSize.x * 0.5;
+            childBranch.boxY       = boxSize.y * 0.5;
+            childBranch.boxZ       = boxSize.z * 0.5;
+            childBranch.comX       = 0.0;
+            childBranch.comY       = 0.0;
+            childBranch.comZ       = 0.0;
+            childBranch.atomsOffset = offsets[o];
+            childBranch.atomsSize[0] = sCount[o];
+
+            for (uint k = 1u; k < 8u; ++k)
+            {
+                childBranch.atomsSize[k] = 0u;
+            }
+
+            for (uint k = 0u; k < 8u; ++k)
+            {
+                childBranch.branchIds[k] = IndexMask;
+            }
+
+            childBranch.parent = (o << 29) | branchId;
+            childBranch.mass   = 0.0;
+
+            branchBuffer.branches[child] = childBranch;
+            branchBuffer.branches[branchId].branchIds[o] = child;
+
+            // Frontier-Slot der naechsten Ebene. Der Slot ist der alte Wert
+            // des Zaehlers, deshalb liegen die Knoten lueckenlos ab 0.
+            const uint slot = atomicAdd(counterBuffer.counters.nextCount[pc.level], 1u);
+
+            Node childNode;
+            childNode.branch = child;
+            childNode.begin  = offsets[o];
+            childNode.end    = offsets[o] + sCount[o];
+            childNode.minX   = childBranch.boxOffsetX;
+            childNode.minY   = childBranch.boxOffsetY;
+            childNode.minZ   = childBranch.boxOffsetZ;
+            childNode.sizeX  = childBranch.boxX;
+            childNode.sizeY  = childBranch.boxY;
+            childNode.sizeZ  = childBranch.boxZ;
+
+            nextFrontierBuffer.nodes[slot] = childNode;
+
+            ++c;
+        }
+    }
+    barrier();
+
+    // ---- Phase 3: stabiler Scatter -----------------------------------------
+    // Der Oktant wird aus der unveraenderten Position neu berechnet. Damit
+    // haengt diese Phase nicht von den Atom::parent-Writes aus Phase 1 ab.
+    // Der size==2-Fall wurde bereits von Thread 0 in Phase 2 gescattert.
+    if (size != 2u)
+    {
+        for (uint i = begin + lid; i < end; i += 64u)
+        {
+            const uint atomId = orderBuffer.order[i];
+            const vec3 p      = atomPosition(atomBuffer.atoms[atomId]);
+
+            const uint o = uint(p.x >= center.x)
+                         | (uint(p.y >= center.y) << 1)
+                         | (uint(p.z >= center.z) << 2);
+
+            const uint pos = atomicAdd(sWrite[o], 1u);
+
+            nextOrderBuffer.order[pos] = atomId;
+        }
+    }
+    barrier();
+}

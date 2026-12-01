@@ -1,10 +1,44 @@
-#pragma once
+// Klassischer Include-Guard statt #pragma once: glslc/glslangValidator
+// unterstuetzen #pragma once nicht und warnen bei jedem Shader-Build.
+#ifndef SIMULATION_STRUCTURES_H
+#define SIMULATION_STRUCTURES_H
+
+// Gemeinsames Datenlayout fuer C++ und GLSL.
+//
+// Der C++-Zweig benutzt Math::vec3 (glm::vec3). glm ist ohne
+// GLM_FORCE_DEFAULT_ALIGNED_GENTYPES dicht gepackt, ein vec3 belegt also
+// 12 Byte. GLSL richtet vec3 im std430-Layout dagegen auf 16 Byte aus und
+// vergroessert damit auch den Stride in Arrays. Wuerde der Shader die
+// C++-Struktur direkt mit vec3 nachbauen, laegen die Felder an anderen
+// Offsets.
+//
+// Deshalb definiert der GLSL-Zweig dieselben Strukturen ausschliesslich mit
+// skalaren float/uint-Mitgliedern. Das ist dicht gepackt und exakt
+// vorhersagbar. Die static_asserts am Ende des C++-Zweigs nageln Groesse und
+// Offsets fest: Wer ein Feld hinzufuegt oder umsortiert, muss beide Zweige
+// anpassen, sonst bricht der Build.
+//
+// Shader binden die Datei per
+//
+//   #include "Simulation/Structures.h"
+//
+// ein. Dafuer muss der Include-Pfad auf src/ zeigen; CMakeLists.txt haengt
+// -I${SOURCE_DIR} an den Shader-Compiler.
+
+#ifdef __cplusplus
+// =====================================================================================================================
+// C++-Zweig
+// =====================================================================================================================
 
 #include "Math/Math.h"
-#include <cstdint>
-#include <glm/fwd.hpp>
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
+
+
+static constexpr const uint32_t OctantOffsetBitNumber = 8 * sizeof(uint32_t) - 3;
+static constexpr const uint32_t OctantMask = 0b111 << OctantOffsetBitNumber;
+static constexpr const uint32_t IndexMask = ~OctantMask; 
+//---------------------------------------------------------------------------------------------------------------------- 
 
 struct Atom
 {
@@ -37,6 +71,44 @@ struct Level
 };
 //----------------------------------------------------------------------------------------------------------------------
 
+// Ein Knoten der aktuellen Baumebene. Der Builder legt pro Ebene eine Liste
+// dieser Records in einer Frontier an; der naechste Durchlauf bearbeitet sie.
+//
+// begin/end zeigen in das order-Array, nicht in atoms: Die Atome bleiben an
+// ihrem Index, nur die Reihenfolge der Indizes wird umsortiert.
+struct Node
+{
+    uint32_t branch{0};      // Index in branches
+    uint32_t begin{0};       // Start im order-Array (inklusive)
+    uint32_t end{0};         // Ende im order-Array (exklusiv)
+    float    minX{0.f};      // minimale Ecke der Knotenbox
+    float    minY{0.f};
+    float    minZ{0.f};
+    float    sizeX{0.f};     // Kantenlaengen der Knotenbox
+    float    sizeY{0.f};
+    float    sizeZ{0.f};
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+// Tiefenlimit. Bei 10^6 Atomen liegt die Tiefe praktisch bei ~20; 64 ist
+// reichlich Reserve und macht das Counters-Layout statisch.
+inline constexpr uint32_t kMaxLevels = 64;
+//----------------------------------------------------------------------------------------------------------------------
+
+// Globale Zaehler des Baumaufbaus.
+//
+// branchAlloc ist der naechste freie Branch-Index (startet bei 1, weil 0 der
+// Root ist). nextCount[level] zaehlt die Knoten der naechsten Frontier; jeder
+// Level hat einen eigenen Slot, damit zwischen zwei Ebenen nichts
+// zurueckgesetzt werden muss.
+struct Counters
+{
+    uint32_t branchAlloc{0};
+    uint32_t levelCount{0};
+    uint32_t nextCount[kMaxLevels]{};
+};
+//----------------------------------------------------------------------------------------------------------------------
+
 struct Output
 {
     Math::vec3 pos{};
@@ -45,13 +117,145 @@ struct Output
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-// Die GPU-Shader (publish.comp) und Graphics::RenderInstanceVertex benutzen
-// dasselbe Speicherlayout. glm::vec3 ist ohne GLM_FORCE_DEFAULT_ALIGNED_GENTYPES
-// dicht gepackt (drei Floats), deshalb sind die Groessen fest.
-//static_assert(sizeof(Atom)   == 40, "Simulation::Atom must match publish.comp (std430, 40 bytes)");
-//static_assert(sizeof(Branch) == 88, "Simulation::Branch must match octreeLevel.comp (std430, 88 bytes)");
+// Die GPU-Shader (publish.comp, atoms2Octant.comp, ...) und
+// Graphics::RenderInstanceVertex benutzen dasselbe Speicherlayout.
+// Alle Mitglieder sind Skalare, deshalb sind die Groessen fest.
+static_assert(sizeof(Atom) == 48, "Simulation::Atom must match the GLSL layout (48 bytes)");
+static_assert(offsetof(Atom, vel)    == 12, "Simulation::Atom.vel offset");
+static_assert(offsetof(Atom, acc)    == 24, "Simulation::Atom.acc offset");
+static_assert(offsetof(Atom, mass)   == 36, "Simulation::Atom.mass offset");
+static_assert(offsetof(Atom, epot)   == 40, "Simulation::Atom.epot offset");
+static_assert(offsetof(Atom, parent) == 44, "Simulation::Atom.parent offset");
+
+static_assert(sizeof(Branch) == 112, "Simulation::Branch must match the GLSL layout (112 bytes)");
+static_assert(offsetof(Branch, box)          == 12, "Simulation::Branch.box offset");
+static_assert(offsetof(Branch, com)          == 24, "Simulation::Branch.com offset");
+static_assert(offsetof(Branch, atomsOffset)  == 36, "Simulation::Branch.atomsOffset offset");
+static_assert(offsetof(Branch, atomsSize)    == 40, "Simulation::Branch.atomsSize offset");
+static_assert(offsetof(Branch, branchIds)    == 72, "Simulation::Branch.branchIds offset");
+static_assert(offsetof(Branch, parent)       == 104, "Simulation::Branch.parent offset");
+static_assert(offsetof(Branch, mass)         == 108, "Simulation::Branch.mass offset");
+
+static_assert(sizeof(Level) == 8, "Simulation::Level must match the GLSL layout");
 static_assert(sizeof(Output) == 36, "Simulation::Output must match RenderInstanceVertex (36 bytes)");
+static_assert(sizeof(Node) == 36, "Simulation::Node must match the GLSL layout (36 bytes)");
+static_assert(offsetof(Node, sizeX) == 24, "Simulation::Node.sizeX offset");
+static_assert(sizeof(Counters) == 8 + 4 * kMaxLevels, "Simulation::Counters must match the GLSL layout");
 //----------------------------------------------------------------------------------------------------------------------
 
 } // namespace Simulation ----------------------------------------------------------------------------------------------
-   
+
+#else
+// =====================================================================================================================
+// GLSL-Zweig (wird von glslc/glslangValidator gesehen)
+// =====================================================================================================================
+
+
+const uint OctantOffsetBitNumber = 32u - 3u;
+const uint OctantMask = 0x7u << OctantOffsetBitNumber;
+const uint IndexMask = ~OctantMask; 
+//---------------------------------------------------------------------------------------------------------------------- 
+
+// 48 Byte: 3x vec3 (je 12 Byte dicht) + mass + epot + parent.
+struct Atom
+{
+    float px, py, pz;
+    float vx, vy, vz;
+    float ax, ay, az;
+    float mass;
+    float epot;
+    uint  parent;
+};
+
+// 112 Byte. Entspricht dem aktuellen C++-Branch. Die im Guide beschriebene
+// 88-Byte-Variante (childMask + branchesOffset) ist eine spaetere Optimierung
+// und muss dann hier UND in Structures.h gleichzeitig umgestellt werden.
+struct Branch
+{
+    float boxOffsetX;
+    float boxOffsetY;
+    float boxOffsetZ;
+
+    float boxX;
+    float boxY;
+    float boxZ;
+
+    float comX;
+    float comY;
+    float comZ;
+
+    uint  atomsOffset;
+    uint  atomsSize[8];
+    uint  branchIds[8];
+    uint  parent;
+    float mass;
+};
+
+struct Level
+{
+    uint begin;
+    uint end;
+};
+
+// Muss exakt zu Simulation::Node passen (36 Byte, alle Mitglieder Skalare).
+struct Node
+{
+    uint  branch;
+    uint  begin;
+    uint  end;
+    float minX;
+    float minY;
+    float minZ;
+    float sizeX;
+    float sizeY;
+    float sizeZ;
+};
+
+const uint kMaxLevels = 64u;
+
+// Muss exakt zu Simulation::Counters passen (8 + 4 * kMaxLevels Byte).
+struct Counters
+{
+    uint branchAlloc;
+    uint levelCount;
+    uint nextCount[kMaxLevels];
+};
+
+struct Output
+{
+    float px;
+    float py;
+    float pz;
+
+    float vx;
+    float vy;
+    float vz;
+
+    float ax;
+    float ay;
+    float az;
+};
+
+// Kleine Helfer, damit die Shader trotz Skalar-Layout mit vec3 arbeiten
+// koennen. Sie kosten nichts: Der Compiler baut daraus ein vec3 im Register.
+vec3 atomPosition(in Atom atom)
+{
+    return vec3(atom.px, atom.py, atom.pz);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+vec3 atomVelocity(in Atom atom)
+{
+    return vec3(atom.vx, atom.vy, atom.vz);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+vec3 atomAcceleration(in Atom atom)
+{
+    return vec3(atom.ax, atom.ay, atom.az);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+#endif // GLSL-Zweig
+
+#endif // SIMULATION_STRUCTURES_H

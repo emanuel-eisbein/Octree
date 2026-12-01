@@ -18,7 +18,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     assert(gui != nullptr);
 
     auto* spherScaleSpin = new QDoubleSpinBox(parent);
-    spherScaleSpin->setRange(0.0, 100.0);
+    spherScaleSpin->setRange(0.01, 100.0);
     spherScaleSpin->setValue(mGuiParameter->spherScale);
 
     auto* spherScaleW = new CustomSlider
@@ -55,9 +55,9 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(8);
-    layout->addStretch();
     layout->addWidget(spherScaleW);
     layout->addWidget(mStartButton);
+    layout->addStretch();
 }
 //----------------------------------------------------------------------------------------------------------------------
 

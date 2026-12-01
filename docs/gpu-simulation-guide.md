@@ -1397,4 +1397,192 @@ Der bestehende `Simulator` läuft auf einem eigenen Thread. Für den
   freigeben. `ComputePipeline` gehört der `PipelineFactory`; `Gpu::Buffer`
   wird über `BufferFactory::destroyBuffer` freigegeben.
 
+## 9. Umgesetzter Baumaufbau (`OctreeBuilder`)
+
+Dieser Abschnitt dokumentiert den Stand, der tatsächlich läuft. Abschnitt 6
+beschreibt weiterhin den Zielzustand (vier Shader, indirekte Dispatches); der
+erste lauffähige Stand ist eine Teilmenge davon. Die Abweichungen stehen am
+Ende des Abschnitts.
+
+### 9.1 Dateien
+
+| Datei | Aufgabe |
+|---|---|
+| `src/Simulation/shaders/octreeInit.comp` | Identitätspermutation, Root-Branch, Zähler-Reset |
+| `src/Simulation/shaders/octreeLevel.comp` | ein Durchlauf für alle Branches einer Ebene |
+| `src/Simulation/OctreeBuilder.h/.cpp` | Buffer, Pipelines, Ebenen-Loop, Readback |
+| `src/Simulation/Structures.h` | `Node`, `Counters`, `kMaxLevels` (C++ und GLSL) |
+
+`OctreeBuilder::build(atoms, atomCount, box)` schreibt `Atom::parent` in den
+übergebenen Atom-Buffer und füllt `branches()`, `order()` und `levels()`.
+
+### 9.2 Datenmodell
+
+`Node` ist die Frontier-Zeile einer Ebene (36 Byte):
+
+```cpp
+struct Node
+{
+    uint32_t branch;    // Index in branches
+    uint32_t begin;     // Start im order-Array
+    uint32_t end;       // Ende im order-Array (exklusiv)
+    float    minX, minY, minZ;
+    float    sizeX, sizeY, sizeZ;
+};
+```
+
+`begin`/`end` zeigen in `order`, nicht in `atoms`. Die Atome bleiben an ihrem
+Index; nur die Reihenfolge der Indizes wird umsortiert. Das ist die zentrale
+Invariante: Die Atom-Range eines Branches ist immer zusammenhängend, weil der
+Scatter der vorherigen Ebene stabil ist.
+
+`Counters` (264 Byte) enthält `branchAlloc`, `levelCount` und
+`nextCount[kMaxLevels]`. Jede Ebene hat einen eigenen `nextCount`-Slot; damit
+muss zwischen zwei Ebenen nichts zurückgesetzt werden.
+
+### 9.3 Ein Workgroup pro Branch
+
+Der Level-Pass dispatcht **eine Workgroup pro Branch** der aktuellen Ebene.
+Level 0 ist kein Sonderfall: eine Workgroup bearbeitet den Root mit allen
+Atomen. Die Threads laufen gestridet über die Range:
+
+```glsl
+for (uint i = begin + lid; i < end; i += 64u) { ... }
+```
+
+Damit braucht der Host keine Ranges und keine Oktanten zu kennen; er dispatcht
+pro Ebene genau `nodeCount` Gruppen.
+
+Der Ablauf in der Workgroup:
+
+1. **Zählen:** Jede Invocation bestimmt den Oktanten ihres Atoms und zählt ihn
+   per `atomicAdd` auf acht Shared-Memory-Bins. Acht Bins bei 64 Threads sind
+   auf RDNA unkritisch. Parallel schreibt sie `Atom::parent`.
+2. **Präfix + Kinder:** Thread 0 summiert die acht Zähler, legt die Kind-
+   Branches an und schreibt die Frontier der nächsten Ebene.
+3. **Scatter:** Alle Threads sortieren die Atomindizes stabil nach Oktant in
+   `nextOrder`.
+
+Die Oktantenbestimmung ist dieselbe wie auf der CPU:
+
+```glsl
+const uint o = uint(p.x >= center.x)
+             | (uint(p.y >= center.y) << 1)
+             | (uint(p.z >= center.z) << 2);
+atomBuffer.atoms[atomId].parent = (o << 29) | branchId;
+```
+
+### 9.4 Kinder-Allokation
+
+Pro Branch wird **ein** `atomicAdd` auf `counters.branchAlloc` gemacht:
+
+```glsl
+const uint base = atomicAdd(counterBuffer.counters.branchAlloc, childCount);
+```
+
+Die Kinder eines Parents liegen dadurch zusammenhängend bei `base + c`. Die
+Reihenfolge der Parents innerhalb einer Ebene ist nicht deterministisch. Das
+ist unkritisch, weil `Branch::branchIds[8]` absolute IDs speichert und der
+Baum später ausschließlich über diese IDs traversiert wird.
+
+Nebeneffekt: Die Branch-Nummerierung unterscheidet sich von Lauf zu Lauf und
+von der CPU. Ein direkter Vergleich der IDs ist deshalb nicht sinnvoll; die
+Struktur muss über den Oktantenpfad verglichen werden (siehe 9.6).
+
+### 9.5 Der Ebenen-Loop
+
+```cpp
+mLevels.push_back({0u, 1u});          // Root
+uint32_t nodeCount  = 1u;
+uint32_t levelBegin = 1u;
+
+while (nodeCount > 0u)
+{
+    // ... bind + push(nodeCount, level) + dispatch(nodeCount) + submitAndWait()
+
+    Counters counters{};
+    readCounters(counters);           // Host-Readback
+
+    std::swap(order, nextOrder);
+    std::swap(frontier, nextFrontier);
+
+    mBranchCount = counters.branchAlloc;
+
+    const uint32_t nextCount = counters.nextCount[level];
+    if (nextCount == 0u) break;
+
+    mLevels.push_back({levelBegin, mBranchCount});
+    levelBegin = mBranchCount;
+    nodeCount  = nextCount;
+    ++level;
+}
+```
+
+`mLevels[l] = {begin, end}` ist die Branch-Range der Ebene `l`;
+`end - begin` ist die Knotenzahl dieser Ebene. `nextCount[level]` zählt die
+Kinder der aktuellen Ebene, also die Knoten der nächsten Frontier.
+
+Der Host-Readback ist bewusst der erste Schritt. `submitAndWait()` pro Ebene
+ist ohnehin da, ein Map+Memcpy kostet kaum zusätzlich. Der saubere Weg wäre
+`vkCmdDispatchIndirect` (Abschnitt 4.4); dafür fehlt `ComputeContext` noch
+ein `dispatchIndirect`.
+
+### 9.6 Der `size == 2`-Sonderfall
+
+Bei genau zwei Atomen wird der Oktant relativ zum jeweils anderen Atom
+bestimmt:
+
+```glsl
+const uint o     = uint(a.x >= b.x) | (uint(a.y >= b.y) << 1) | (uint(a.z >= b.z) << 2);
+const uint other = (~o) & 7u;
+```
+
+Damit landen beide Atome garantiert in verschiedenen Oktanten. Ohne den Trick
+können zwei Atome mit (fast) identischer Position im selben Oktanten bleiben
+und der Baum splittet endlos. Der Fall wird von Thread 0 allein behandelt,
+weil nur zwei Atome zu zählen und zu schreiben sind.
+
+### 9.7 Verifikation
+
+Getestet wurde gegen `CpuSimulator::buildTree()` mit derselben Atomverteilung.
+Verglichen werden:
+
+- Anzahl Ebenen und Branches pro Ebene,
+- für jedes Atom der Oktantenpfad von Blatt bis Wurzel (die Branch-IDs dürfen
+  abweichen, der Pfad nicht),
+- dass `order` eine Permutation von `[0, atomCount)` ist.
+
+Ergebnisse (AMD RX 6900 XT, RADV):
+
+| Atome | Ebenen | Branches | Pfad-Abweichungen |
+|---:|---:|---:|---:|
+| 2 048 | 9–10 | ~950 | 0 |
+| 100 000 | 12 | 45 351 | 0 |
+| 1 000 000 | 13 | 453 070 | 0 |
+
+Die Tiefe liegt damit sogar unter den erwarteten ~20. Der Testcode war
+temporär und ist wieder entfernt; `OctreeBuilder` ist noch nicht in den
+`Simulator` eingebunden.
+
+### 9.8 Abweichungen von Abschnitt 6
+
+- **`Node` ist 36 statt 40 Byte.** Das `depth`-Feld fehlt; die Tiefe ergibt
+  sich aus dem Ebenen-Index des Loops.
+- **`Counters` hat kein `VkDispatchIndirectCommand`-Layout.** Es gibt noch
+  keinen indirekten Dispatch; der Host liest `nextCount` und dispatcht direkt.
+- **Nur zwei Shader.** `octreeAdvance.comp` und `octreeFinalize.comp` sind
+  nicht nötig, solange die Kinder-Allokation pro Branch atomic ist und der
+  Host die Ebene weiterschaltet. COM- und Kraft-Pass folgen separat.
+- **`Branch` ist die bestehende 112-Byte-Struktur** mit `branchIds[8]`, nicht
+  die 88-Byte-Variante mit `childMask`/`branchesOffset`.
+
+### 9.9 Nächste Schritte
+
+1. `OctreeBuilder` in den Simulationsablauf einhängen (Renderer-Anbindung
+   bleibt separat).
+2. COM-Pass über `branches` (Abschnitt 7.2).
+3. Kraft-Pass mit dem gepackten `Atom::parent` als Startknoten.
+4. Optional: `dispatchIndirect` und ein deterministischer Scan statt
+   `atomicAdd` pro Branch.
+
 <!-- NEXT -->

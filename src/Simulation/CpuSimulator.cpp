@@ -231,6 +231,8 @@ void CpuSimulator::genNormalDistribution()
     std::normal_distribution<float> distX(0.f, box.x * rStandard);
     std::normal_distribution<float> distY(0.f, box.y * rStandard);
     std::normal_distribution<float> distZ(0.f, box.z * rStandard);
+    //std::normal_distribution<float> distM(1.f, 1.f);
+
 
     // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
     for (int i = 0; i < int(nAtoms); ++i)
@@ -241,7 +243,8 @@ void CpuSimulator::genNormalDistribution()
 
             if (dot(p, p) < rMax2)
             {
-                mAtoms[i].pos = p;
+                mAtoms[i].pos  = p;
+                mAtoms[i].mass = 1.f; //std::max(distM(mRandom), 1.f);
                 break;
             }
         }
@@ -564,7 +567,7 @@ void CpuSimulator::calculateAcceleration(Atom& atom, const Atoms& atoms)
             const Math::vec3 r      = calculatePeriodicDistance(atom.pos, rOther, mBox);
 
             const float tet2 = isBranch ? Math::dot(childBranch->box, childBranch->box) / Math::dot(r, r) : 0;
-            const float wait = atom.mass * (isBranch ? childBranch->mass : atoms[offset].mass);
+            const float wait = (isBranch ? childBranch->mass : atoms[offset].mass);
             
             if (tet2 > thetaSquare)
             {
@@ -579,7 +582,7 @@ void CpuSimulator::calculateAcceleration(Atom& atom, const Atoms& atoms)
             offset += wBranch->atomsSize[oct];
 
             atom.acc  += Math::vec3{eGrad.x, eGrad.y, eGrad.z};
-            atom.epot += eGrad.w;
+            atom.epot += eGrad.w * atom.mass;
         }
 
         // we are in a child node and jumb to the had of the outer loop.

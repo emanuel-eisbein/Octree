@@ -1,4 +1,5 @@
 #include "Simulator.h"
+#include "Simulation/Atom2OctantPass.h"
 #include "Simulation/Inizialiser.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/ComputeContext.h"
@@ -27,6 +28,16 @@ Simulator::Simulator(Parameter* param, VulkanEngine* engine, const Gpu::Buffer& 
     if (!createPublishPipeline())
     {
         fprintf(stderr, "Simulator: publish pipeline is not available\n");
+    }
+
+    // Erster Pass der GPU-Simulation. Die Pipeline wird wie die Publish-
+    // Pipeline hier auf dem GUI-Thread gebaut; der Atom-Buffer existiert erst
+    // nach der Initialisierung im Worker.
+    mAtom2Octant = std::make_unique<Atom2OctantPass>(mEngine);
+
+    if (!mAtom2Octant->isValid())
+    {
+        fprintf(stderr, "Simulator: atoms2Octant pipeline is not available\n");
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -137,6 +148,17 @@ void Simulator::run()
         catch (const std::exception& error)
         {
             fprintf(stderr, "Simulator: initialization failed: %s\n", error.what());
+            mParameter->isRunning.store(false, std::memory_order_release);
+            return;
+        }
+
+        // Erster GPU-Pass: Oktant jedes Atoms bezueglich der Boxmitte. Die
+        // Atome liegen symmetrisch um den Ursprung (genNormalDistribution),
+        // der Mittelpunkt der Box ist deshalb (0,0,0). Das Ergebnis steht in
+        // Atom::parent; der folgende Oktree-Sort laesst das Feld unveraendert.
+        if (mAtom2Octant == nullptr || !mAtom2Octant->run(mAtoms, mAtomCount, 0, Math::vec3{0.f}))
+        {
+            fprintf(stderr, "Simulator: atoms2Octant pass failed\n");
             mParameter->isRunning.store(false, std::memory_order_release);
             return;
         }

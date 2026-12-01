@@ -40,7 +40,10 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Simulation/Simulator.cpp"
     "${SOURCE_DIR}/Simulation/Inizialiser.cpp"
     "${SOURCE_DIR}/Simulation/CpuSimulator.cpp"
+    "${SOURCE_DIR}/Simulation/Atom2OctantPass.cpp"
+    "${SOURCE_DIR}/Simulation/OctreeBuilder.cpp"
     "${SOURCE_DIR}/Simulation/InOutPutManager.cpp"
+    "${SOURCE_DIR}/Simulation/TreeBuilder.cpp"
     "${SOURCE_DIR}/MainApp.cpp"
     "${SOURCE_DIR}/main.cpp"
 )
@@ -81,7 +84,10 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Simulation/Parameter.h"
     "${SOURCE_DIR}/Simulation/Structures.h"
     "${SOURCE_DIR}/Simulation/CpuSimulator.h"
+    "${SOURCE_DIR}/Simulation/Atom2OctantPass.h"
+    "${SOURCE_DIR}/Simulation/OctreeBuilder.h"
     "${SOURCE_DIR}/Simulation/InOutPutManager.h"
+    "${SOURCE_DIR}/Simulation/TreeBuilder.h"
     "${SOURCE_DIR}/MainApp.h"
 )
 
@@ -150,37 +156,42 @@ else()
     set(SHADER_COMPILER_NAME "glslangValidator")
 endif()
 
-set(SHADER_SRC_DIR "${SOURCE_DIR}/Gpu/shaders")
+set(SHADER_SRC_DIR "${SOURCE_DIR}")
 set(SHADER_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${SHADER_OUT_DIR}")
 
 set(SHADER_NAMES
-    renderPC.vert
-    renderPC.frag
-    renderPTC.frag
-    renderPTC.vert
-    renderPNTC.vert
-    renderPNTC.frag
-    renderPN.vert
-    renderPN.frag
-    renderInstance.vert
-    sum.comp
-    publish.comp
-    octreeInit.comp
-    octreeLevel.comp
-    octreeAdvance.comp
-    octreePermute.comp
+    "Gpu/shaders/renderPN.vert"
+    "Gpu/shaders/renderPN.frag"
+    "Gpu/shaders/renderInstance.vert"
+    "Simulation/shaders/atoms2Octant.comp"
+    "Simulation/shaders/octreeInit.comp"
+    "Simulation/shaders/octreeLevel.comp"
 )
 
 set(SPIRV_FILES "")
 
+# Header, die in mehrere Shader inkludiert werden. Aendert sich einer davon,
+# muessen alle Shader neu uebersetzt werden; ohne diesen Eintrag wuerde ninja
+# nur die .comp-Dateien betrachten und das neue Layout ignorieren.
+set(SHADER_DEPENDS
+    "${SHADER_SRC_DIR}/Simulation/Structures.h"
+)
+
 foreach(shader IN LISTS SHADER_NAMES)
-    set(out "${SHADER_OUT_DIR}/${shader}.spv")
+    # Nur der Dateiname: Die Shader werden zur Laufzeit flach unter
+    # build/shaders/<name>.spv gesucht (VulkanEngine::renderShaderDir()).
+    # Mit dem vollen relativen Pfad landeten sie unter
+    # build/shaders/Gpu/shaders/... und wuerden nicht gefunden.
+    get_filename_component(shader_file "${shader}" NAME)
+    set(out "${SHADER_OUT_DIR}/${shader_file}.spv")
 
     add_custom_command(
         OUTPUT "${out}"
-        COMMAND ${SHADER_COMPILER} ${SHADER_COMPILE_ARGS} -o "${out}" "${SHADER_SRC_DIR}/${shader}"
-        DEPENDS "${SHADER_SRC_DIR}/${shader}"
+        COMMAND ${SHADER_COMPILER} ${SHADER_COMPILE_ARGS}
+                -I${SHADER_SRC_DIR}
+                -o "${out}" "${SHADER_SRC_DIR}/${shader}"
+        DEPENDS "${SHADER_SRC_DIR}/${shader}" ${SHADER_DEPENDS}
         COMMENT "${SHADER_COMPILER_NAME} ${shader}"
         VERBATIM
     )
