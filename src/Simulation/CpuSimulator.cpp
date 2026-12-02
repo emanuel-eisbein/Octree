@@ -4,6 +4,7 @@
 #include "Simulation/Parameter.h"
 #include "Simulation/Structures.h"
 #include "Simulation/InOutPutManager.h"
+#include "Simulation/TreeBuilder.h"
 
 #include <algorithm>
 #include <atomic>
@@ -195,6 +196,14 @@ void CpuSimulator::initialise()
     buildTree();
     end = std::chrono::steady_clock::now();
     printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+
+    Atoms tmpAtoms = mAtoms;
+    TreeBuilder builder(tmpAtoms, mEngine);
+    start = std::chrono::steady_clock::now();
+    builder.buildGpuTree(tmpAtoms);
+    end = std::chrono::steady_clock::now();
+    printf("buildGpuTree():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+
 
     start = std::chrono::steady_clock::now();
     calculateCenterOfMass(mAtoms);

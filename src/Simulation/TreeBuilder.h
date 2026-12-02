@@ -32,6 +32,7 @@ class TreeBuilder
 
         bool isValid() const {return mIsValid;}
         bool buildTree(const std::vector<Atom>& atoms);
+        bool buildGpuTree(const std::vector<Atom>& atoms);
         //--------------------------------------------------------------------------------------------------------------
 
     private:
