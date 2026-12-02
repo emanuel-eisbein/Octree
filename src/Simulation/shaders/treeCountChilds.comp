@@ -6,6 +6,10 @@
 
 #include "Simulation/Structures.h"
 
+// Eine Workgroup pro Branch; die acht Invocations entsprechen den acht
+// Oktanten. barrier() synchronisiert damit genau die Threads eines Branches.
+layout(local_size_x = 8) in;
+
 layout(set = 0, binding = 0)          buffer AtomSizes {Counters data[];} counterBuf;
 layout(set = 0, binding = 1)          buffer Levels    {Level    data[];} levelBuf;
 layout(set = 0, binding = 2)          buffer Branches  {Branch   data[];} branchBuf;
@@ -15,134 +19,118 @@ layout(set = 0, binding = 6)          buffer NextOrders{uint     data[];} nextOr
 layout(set = 0, binding = 7)          buffer SimData   {Controls data;  } controlsBuf;
 //----------------------------------------------------------------------------------------------------------------------
 
-//layout(push_constant) uniform PushConstants
-//{
-//    uint nAtoms;  // Number of atoms
-//    uint levelId; // currend level
-//} pc;
-//----------------------------------------------------------------------------------------------------------------------
-
 void main()
 {
     const uint threadId     = gl_GlobalInvocationID.x;
-    const uint counterId    = threadId / 8;
+    const uint counterId    = threadId / 8u;
     const uint currendLevel = controlsBuf.data.currendLevel;
-    
-    const uint branchId  = levelBuf.data[currendLevel].begin + counterId;
-    if(branchId >= levelBuf.data[currendLevel].end) return;
 
-    const uint  oct       = threadId % 8;
+    const uint branchBegin = levelBuf.data[currendLevel].begin;
+    const uint branchEnd   = levelBuf.data[currendLevel].end;
+    const uint branchId    = branchBegin + counterId;
+
+    if(branchId >= branchEnd) return;
+
+    const uint  oct       = threadId % 8u;
     const vec3  box       = vec3(controlsBuf.data.boxX, controlsBuf.data.boxY, controlsBuf.data.boxZ);
     const vec3  boxOffset = -box * 0.5f;
-    const float myLength  = branchBuf.data[branchId].boxLength; //max(max(box.x, box.y), box.z) / (1u << currendLevel);
+    const float myLength  = branchBuf.data[branchId].boxLength;
     const vec3  myCenter  = vec3(branchBuf.data[branchId].px, branchBuf.data[branchId].py, branchBuf.data[branchId].pz);
-    const vec3  myBox     = box * myLength;
+
+    // boxLength ist die absolute Kantenlaenge der Zelle. Frueher wurde hier
+    // box * myLength gerechnet, was bei box != 1 eine viel zu grosse Zelle
+    // ergab.
+    const vec3  myBox     = vec3(myLength);
     const vec3  myBoxHalf = myBox * 0.5f;
     const vec3  myBoxOff  = boxOffset + myBox * floor((myCenter - boxOffset) / myBox);
 
-    // counting atoms per octant
+    // ---- Atome des Oktanten zaehlen ----------------------------------------
     {
         const uint begin = branchBuf.data[branchId].atomsOffset;
         const uint end   = begin + branchBuf.data[branchId].atomsSize;
- 
+
         uint size = 0;
- 
+
         for(uint a = begin; a < end; ++a)
         {
             const uint o = atomBuf.data[orderBuf.data[a]].parent >> OctantOffsetBitNumber;
             if(o == oct) ++size;
         }
-        
+
         counterBuf.data[counterId].sizeAtoms[oct] = size;
     }
 
+    memoryBarrierBuffer();
     barrier();
 
-    // calculate child branch size of this branch and atom ofsets offsets per octant
-    if(oct == 0)
+    // ---- Atom-Offsets und Kind-Maske dieses Branches -----------------------
+    if(oct == 0u)
     {
-        uint offset   = branchBuf.data[branchId].atomsOffset;
-        uint size     = 0;
-        uint isBranch = 0x0;
-     
-        for(uint o = 0; o < 8; ++o)
+        uint offset      = branchBuf.data[branchId].atomsOffset;
+        uint sizeBranches = 0;
+        uint isBranch     = 0;
+
+        for(uint o = 0; o < 8u; ++o)
         {
             const uint cSize = counterBuf.data[counterId].sizeAtoms[o];
-            
+
             counterBuf.data[counterId].offsetAtoms[o] = offset;
-            if(cSize > 1) 
+
+            if(cSize > 1u)
             {
                 isBranch |= (1u << o);
-                ++size;
+                ++sizeBranches;
             }
 
             offset += cSize;
         }
 
-        counterBuf.data[counterId].sizeBranches = size;
+        counterBuf.data[counterId].sizeBranches = sizeBranches;
+        branchBuf.data[branchId].isBranchMask   = isBranch;
     }
 
+    memoryBarrierBuffer();
     barrier();
 
-    // only one thread
-    // calculate the total number of new branches and the offset for every of this root branches
-    if(counterId == 0)
+    // ---- Kind-Range atomar reservieren ------------------------------------
+    // level[current + 1].begin/end wurde vom Host auf level[current].end
+    // gesetzt. Jeder Branch reserviert seine Kinder zusammenhaengend; die
+    // Reihenfolge der Branches ist fuer den Baum nicht wichtig.
+    if(oct == 0u)
     {
-        const uint nextLevelId = currendLevel + 1;
-        
-        uint offset = levelBuf.data[currendLevel].end;
-        uint size   = 0;
+        const uint nextLevelId = currendLevel + 1u;
+        const uint base = atomicAdd
+        (
+            levelBuf.data[nextLevelId].end,
+            counterBuf.data[counterId].sizeBranches
+        );
 
-        const uint begin = levelBuf.data[currendLevel].begin;
-        const uint end   = offset - begin;
-
-        levelBuf.data[nextLevelId].begin = end;
-
-        for(uint i = 0; i < end; ++i)
-        {
-            size = counterBuf.data[i].sizeBranches;
-            counterBuf.data[i].offsetBranches = offset;
-
-            offset += size;
-        }
-
-        levelBuf.data[nextLevelId].end = offset;
+        counterBuf.data[counterId].offsetBranches = base;
+        branchBuf.data[branchId].branchOffset     = base;
     }
 
+    memoryBarrierBuffer();
     barrier();
 
-    // allcate child branches
+    // ---- Kind-Branches anlegen, Atom::parent aktualisieren -----------------
     {
         const uint isBranchMask = branchBuf.data[branchId].isBranchMask;
         const uint octMask      = 1u << oct;
         const uint nextBranchOf = counterBuf.data[counterId].offsetBranches;
         const uint size         = counterBuf.data[counterId].sizeAtoms[oct];
         const uint atomOff      = counterBuf.data[counterId].offsetAtoms[oct];
-        const uint atomEnd      = atomOff + size;
-        
-        if(oct == 0) branchBuf.data[branchId].branchOffset = nextBranchOf;
 
         if(bool(octMask & isBranchMask))
-        {            
-            const uint idx     = nextBranchOf + bitCount(isBranchMask & (octMask - 1u));
-            const vec3 bOff    = myBoxOff + vec3
+        {
+            const uint idx  = nextBranchOf + bitCount(isBranchMask & (octMask - 1u));
+            const vec3 bOff = myBoxOff + vec3
             (
-                bool(oct & 1u) ? myBoxHalf.x : 0.f, 
-                bool(oct & 2u) ? myBoxHalf.y : 0.f, 
-                bool(oct & 4u) ? myBoxHalf.z : 0.f 
+                bool(oct & 1u) ? myBoxHalf.x : 0.f,
+                bool(oct & 2u) ? myBoxHalf.y : 0.f,
+                bool(oct & 4u) ? myBoxHalf.z : 0.f
             );
 
-            vec3 bCenter = bOff + myBoxHalf * 0.5f; 
-
-            if(size == 2)
-            {
-                const uint aId = orderBuf.data[atomOff];
-                const uint bId = orderBuf.data[atomOff + 1];
-                
-                bCenter.x = (atomBuf.data[aId].px + atomBuf.data[bId].px);
-                bCenter.y = (atomBuf.data[aId].py + atomBuf.data[bId].py);
-                bCenter.z = (atomBuf.data[aId].pz + atomBuf.data[bId].pz);
-            }
+            vec3 bCenter = bOff + myBoxHalf * 0.5f;
 
             branchBuf.data[idx].px           = bCenter.x;
             branchBuf.data[idx].py           = bCenter.y;
@@ -151,28 +139,49 @@ void main()
 
             branchBuf.data[idx].boxLength    = myLength * 0.5f;
 
-            branchBuf.data[idx].atomsOffset  = counterBuf.data[counterId].offsetAtoms[oct];  
-            branchBuf.data[idx].atomsSize    = counterBuf.data[counterId].sizeAtoms[oct];
-            
-            branchBuf.data[idx].branchOffset = levelBuf.data[currendLevel + 1].end;
+            branchBuf.data[idx].atomsOffset  = atomOff;
+            branchBuf.data[idx].atomsSize    = size;
+
+            branchBuf.data[idx].branchOffset = 0;
             branchBuf.data[idx].isBranchMask = 0;
             branchBuf.data[idx].parent       = branchId | (oct << OctantOffsetBitNumber);
 
-            for(uint i = atomOff; i < atomEnd; ++i)
+            // Atom::parent auf den neuen Branch setzen. offsetAtoms[oct] ist
+            // der Ziel-Offset in nextOrder, NICHT die Position in order: Die
+            // Atome eines Parent-Ranges liegen in order noch nach dem alten
+            // Oktanten sortiert. Deshalb den ganzen Range scannen und nach dem
+            // aktuellen Oktanten filtern.
+            const uint begin = branchBuf.data[branchId].atomsOffset;
+            const uint end   = begin + branchBuf.data[branchId].atomsSize;
+
+            for(uint i = begin; i < end; ++i)
             {
-                atomBuf.data[orderBuf.data[i]].parent = idx | (oct << OctantOffsetBitNumber);
+                const uint aId = orderBuf.data[i];
+
+                if((atomBuf.data[aId].parent >> OctantOffsetBitNumber) == oct)
+                {
+                    atomBuf.data[aId].parent = idx | (oct << OctantOffsetBitNumber);
+                }
             }
         }
+    }
 
+    // Die Oktant-Threads haben oben Atom::parent geschrieben. Der Scatter
+    // liest diese Werte fuer alle Atome des Branches.
+    memoryBarrierBuffer();
+    barrier();
+
+    // ---- stabiler Scatter in den Atom-Range des jeweiligen Oktanten --------
+    {
         const uint begin = branchBuf.data[branchId].atomsOffset;
         const uint end   = begin + branchBuf.data[branchId].atomsSize;
-        uint c = begin;
+        uint c = counterBuf.data[counterId].offsetAtoms[oct];
 
         for(uint i = begin; i < end; ++i)
         {
             const uint aId = orderBuf.data[i];
             const uint o   = atomBuf.data[aId].parent >> OctantOffsetBitNumber;
-            
+
             if(o == oct)
             {
                 nextOrderBuf.data[c] = aId;
@@ -180,9 +189,5 @@ void main()
             }
         }
     }
-
-    barrier();
-
-    if(counterId == 0) ++controlsBuf.data.currendLevel;
 }
 //----------------------------------------------------------------------------------------------------------------------

@@ -156,6 +156,7 @@ set(SHADER_NAMES
     "Gpu/shaders/renderPN.vert"
     "Gpu/shaders/renderPN.frag"
     "Gpu/shaders/renderInstance.vert"
+    "Simulation/shaders/treeInit.comp"
     "Simulation/shaders/treeFindOctant.comp"
     "Simulation/shaders/treeCountChilds.comp"
 )

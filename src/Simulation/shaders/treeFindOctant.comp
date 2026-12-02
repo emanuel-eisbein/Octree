@@ -6,6 +6,8 @@
 
 #include "Simulation/Structures.h"
 
+layout(local_size_x = 64) in;
+
 layout(set = 0, binding = 0)          buffer Atoms      {Atom     data[];} atomBuf;
 layout(set = 0, binding = 1) readonly buffer Levels     {Level    data[];} levelBuf;
 layout(set = 0, binding = 2)          buffer Orders     {uint     data[];} orderBuf;
@@ -27,13 +29,37 @@ void main()
     // we are done
     if(rootId < levelBuf.data[controlsBuf.data.currendLevel].begin) return;
 
+    // Genau zwei Atome: Sie werden direkt gegeneinander verglichen und
+    // bekommen entgegengesetzte Oktanten. Damit terminiert der Baum auch bei
+    // (fast) identischen Positionen; der Zellmittelpunkt bleibt geometrisch.
+    if(branchBuf.data[rootId].atomsSize == 2u)
+    {
+        // nextOrder ist die stabile Quelle; order wird in diesem Pass erst
+        // geschrieben und ist fuer andere Threads noch nicht sichtbar.
+        const uint aId = nextOrderBuf.data[branchBuf.data[rootId].atomsOffset];
+        const uint bId = nextOrderBuf.data[branchBuf.data[rootId].atomsOffset + 1u];
+
+        const float ax = atomBuf.data[aId].px;
+        const float ay = atomBuf.data[aId].py;
+        const float az = atomBuf.data[aId].pz;
+        const float bx = atomBuf.data[bId].px;
+        const float by = atomBuf.data[bId].py;
+        const float bz = atomBuf.data[bId].pz;
+
+        const uint o  = uint(ax >= bx) | (uint(ay >= by) << 1) | (uint(az >= bz) << 2);
+        const uint ao = (atomId == aId) ? o : (~o & 7u);
+
+        atomBuf.data[atomId].parent = rootId | (ao << OctantOffsetBitNumber);
+        return;
+    }
+
     const float cx = branchBuf.data[rootId].px;
     const float cy = branchBuf.data[rootId].py;
     const float cz = branchBuf.data[rootId].pz;
 
-    const float px = atomBuf.data[rootId].px;
-    const float py = atomBuf.data[rootId].py;
-    const float pz = atomBuf.data[rootId].pz;
+    const float px = atomBuf.data[atomId].px;
+    const float py = atomBuf.data[atomId].py;
+    const float pz = atomBuf.data[atomId].pz;
 
     const uint o = uint(px >= cx) | (uint(py >= cy) << 1) | (uint(pz >= cz) << 2);
 

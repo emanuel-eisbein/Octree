@@ -51,6 +51,8 @@ struct Atom
 };
 //----------------------------------------------------------------------------------------------------------------------
 
+// Kompakter Branch der CPU-Referenz. Der GPU-Baum benutzt ein anderes,
+// flacheres Layout (GpuBranch) und wird deshalb getrennt gehalten.
 struct Branch
 {
     Math::vec3 boxOffset{1.0};
@@ -61,6 +63,46 @@ struct Branch
     uint32_t   branchIds[8]{};
     uint32_t   parent{0};
     float      mass{0};
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+// Layout von Branch im GLSL-Zweig. Der Shader arbeitet mit acht Oktanten,
+// speichert aber nur die Kind-Maske und den Beginn der Kind-Range.
+struct GpuBranch
+{
+    float    px{0.f};
+    float    py{0.f};
+    float    pz{0.f};
+    float    mass{0.f};
+    float    boxLength{0.f};
+    uint32_t atomsOffset{0};
+    uint32_t atomsSize{0};
+    uint32_t branchOffset{0};
+    uint32_t isBranchMask{0};
+    uint32_t parent{0};
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+// Parameter, die der Host vor jedem Compute-Pass setzt. currendLevel zeigt
+// auf die Ebene, die find/count gerade bearbeiten.
+struct Controls
+{
+    uint32_t nAtoms{0};
+    uint32_t currendLevel{0};
+    uint32_t currendOrder{0};
+    float    boxX{0.f};
+    float    boxY{0.f};
+    float    boxZ{0.f};
+};
+//----------------------------------------------------------------------------------------------------------------------
+
+// Zaehler eines Branches fuer den counting-Pass.
+struct GpuCounters
+{
+    uint32_t offsetBranches{0};
+    uint32_t sizeBranches{0};
+    uint32_t sizeAtoms[8]{};
+    uint32_t offsetAtoms[8]{};
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -135,6 +177,18 @@ static_assert(offsetof(Branch, atomsSize)    == 40, "Simulation::Branch.atomsSiz
 static_assert(offsetof(Branch, branchIds)    == 72, "Simulation::Branch.branchIds offset");
 static_assert(offsetof(Branch, parent)       == 104, "Simulation::Branch.parent offset");
 static_assert(offsetof(Branch, mass)         == 108, "Simulation::Branch.mass offset");
+
+static_assert(sizeof(GpuBranch) == 40, "Simulation::GpuBranch must match the GLSL Branch layout (40 bytes)");
+static_assert(offsetof(GpuBranch, mass)         == 12, "Simulation::GpuBranch.mass offset");
+static_assert(offsetof(GpuBranch, boxLength)    == 16, "Simulation::GpuBranch.boxLength offset");
+static_assert(offsetof(GpuBranch, atomsOffset)  == 20, "Simulation::GpuBranch.atomsOffset offset");
+static_assert(offsetof(GpuBranch, atomsSize)    == 24, "Simulation::GpuBranch.atomsSize offset");
+static_assert(offsetof(GpuBranch, branchOffset) == 28, "Simulation::GpuBranch.branchOffset offset");
+static_assert(offsetof(GpuBranch, isBranchMask) == 32, "Simulation::GpuBranch.isBranchMask offset");
+static_assert(offsetof(GpuBranch, parent)       == 36, "Simulation::GpuBranch.parent offset");
+
+static_assert(sizeof(Controls) == 24, "Simulation::Controls must match the GLSL layout (24 bytes)");
+static_assert(sizeof(GpuCounters) == 72, "Simulation::GpuCounters must match the GLSL Counters layout (72 bytes)");
 
 static_assert(sizeof(Level) == 8, "Simulation::Level must match the GLSL layout");
 static_assert(sizeof(Output) == 36, "Simulation::Output must match RenderInstanceVertex (36 bytes)");
