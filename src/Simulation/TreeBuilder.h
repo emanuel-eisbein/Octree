@@ -63,8 +63,7 @@ class TreeBuilder
 
         // Die Box ist symmetrisch um den Ursprung. Ohne explizite Box wird
         // eine wuerfelfoermige Box berechnet, die alle Atome enthaelt.
-        bool buildTree(const std::vector<Atom>& atoms);
-        bool buildGpuTree(const std::vector<Atom>& atoms);
+        //bool buildTree(const std::vector<Atom>& atoms);
         bool buildGpuTree(const std::vector<Atom>& atoms, const Math::vec3& box);
         //--------------------------------------------------------------------------------------------------------------
 

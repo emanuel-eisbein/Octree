@@ -92,21 +92,29 @@ void main()
     memoryBarrierBuffer();
     barrier();
 
-    // ---- Kind-Range atomar reservieren ------------------------------------
-    // level[current + 1].begin/end wurde vom Host auf level[current].end
-    // gesetzt. Jeder Branch reserviert seine Kinder zusammenhaengend; die
-    // Reihenfolge der Branches ist fuer den Baum nicht wichtig.
-    if(oct == 0u)
+    // only one thread
+    // calculate the total number of new branches and the offset for every of this root branches
+    if(counterId == 0)
     {
         const uint nextLevelId = currendLevel + 1u;
-        const uint base = atomicAdd
-        (
-            levelBuf.data[nextLevelId].end,
-            counterBuf.data[counterId].sizeBranches
-        );
+        
+        uint offset = levelBuf.data[currendLevel].end;
+        uint size   = 0;
 
-        counterBuf.data[counterId].offsetBranches = base;
-        branchBuf.data[branchId].branchOffset     = base;
+        const uint begin = levelBuf.data[currendLevel].begin;
+        const uint end   = offset - begin;
+
+        levelBuf.data[nextLevelId].begin = end;
+
+        for(uint i = 0; i < end; ++i)
+        {
+            size = counterBuf.data[i].sizeBranches;
+            counterBuf.data[i].offsetBranches = offset;
+
+            offset += size;
+        }
+
+        levelBuf.data[nextLevelId].end = offset;
     }
 
     memoryBarrierBuffer();

@@ -11,7 +11,7 @@ struct Parameter
     std::atomic<bool>       isRunning{false};
     std::atomic<bool>       isInitzialsed{false};
     std::atomic<bool>       isOutPutReady{false};
-    std::atomic<unsigned>   nAtoms{2024};
+    std::atomic<unsigned>   nAtoms{100000};
     std::atomic<float>      freelength{100};
     std::atomic<Math::vec3> box{{1.f, 1.f, 1.f}};
     std::atomic<float>      theta{1.f};

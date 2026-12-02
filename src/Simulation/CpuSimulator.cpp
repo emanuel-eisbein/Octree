@@ -200,7 +200,7 @@ void CpuSimulator::initialise()
     Atoms tmpAtoms = mAtoms;
     TreeBuilder builder(tmpAtoms, mEngine);
     start = std::chrono::steady_clock::now();
-    builder.buildGpuTree(tmpAtoms);
+    builder.buildGpuTree(tmpAtoms, mBox);
     end = std::chrono::steady_clock::now();
     printf("buildGpuTree():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 

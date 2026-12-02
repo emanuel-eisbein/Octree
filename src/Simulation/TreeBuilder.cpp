@@ -142,7 +142,7 @@ bool TreeBuilder::createBuffers(const std::vector<Atom>& atoms)
 
     // Ein Branch hat mindestens zwei Atome; mehr als mNatoms + 1 Branches
     // koennen deshalb nie entstehen.
-    mBranchCapacity = mNatoms + 1;
+    mBranchCapacity = mNatoms;
     const VkDeviceSize branchBytes = VkDeviceSize(mBranchCapacity) * sizeof(GpuBranch);
 
     // Pro Ebene gibt es hoechstens mNatoms / 2 Branches; der Root kommt
@@ -407,44 +407,6 @@ bool TreeBuilder::run(const ComputePipeline& pipeline, uint32_t groupCount)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-Math::vec3 TreeBuilder::fitBoxToAtoms(const std::vector<Atom>& atoms)
-{
-    // Der Baum liegt symmetrisch um den Ursprung. Die kleinste wuerfelfoermige
-    // Box, die alle Atome enthaelt, reicht fuer den Aufbau aus.
-    float extent = 0.f;
-
-    for (const Atom& atom : atoms)
-    {
-        extent = std::max(extent, std::fabs(atom.pos.x));
-        extent = std::max(extent, std::fabs(atom.pos.y));
-        extent = std::max(extent, std::fabs(atom.pos.z));
-    }
-
-    if (extent <= 0.f)
-    {
-        extent = 0.5f;
-    }
-
-    // Etwas Rand, damit Atome auf der Boxwand nicht durch Rundung
-    // herausfallen.
-    extent *= 2.f * 1.001f;
-
-    return {extent, extent, extent};
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::buildTree(const std::vector<Atom>& atoms)
-{
-    return buildGpuTree(atoms);
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::buildGpuTree(const std::vector<Atom>& atoms)
-{
-    return buildGpuTree(atoms, fitBoxToAtoms(atoms));
-}
-//----------------------------------------------------------------------------------------------------------------------
-
 bool TreeBuilder::buildGpuTree(const std::vector<Atom>& atoms, const Math::vec3& box)
 {
     if (!mIsValid || mNatoms == 0 || atoms.size() != mNatoms)
@@ -531,39 +493,13 @@ bool TreeBuilder::buildGpuTree(const std::vector<Atom>& atoms, const Math::vec3&
         const uint32_t begin = mHostLevels[currentLevel].begin;
         const uint32_t end   = mHostLevels[currentLevel].end;
 
-        if (end <= begin)
-        {
-            mLevelCount = currentLevel;
-            return true;
-        }
-
-        // find octant arbeitet immer auf der aktuellen Ebene.
-        controls.currendLevel = currentLevel;
-
-        if (!uploadControls(controls))
-        {
-            fprintf(stderr, "TreeBuilder: could not update the controls\n");
-            return false;
-        }
-
         if (!run(*mFindPipeline, atomGroups))
         {
             fprintf(stderr, "TreeBuilder: find-octant pass failed at level %u\n", currentLevel);
             return false;
         }
 
-        // counting vergibt die Kind-Branches atomar ab level[current].end.
-        // begin und end muessen deshalb vor dem Dispatch gesetzt sein.
-        mHostLevels[currentLevel + 1].begin = end;
-        mHostLevels[currentLevel + 1].end   = end;
-
-        if (!uploadLevels())
-        {
-            fprintf(stderr, "TreeBuilder: could not prepare the next level\n");
-            return false;
-        }
-
-        if (!run(*mCountPipeline, end - begin))
+        if (!run(*mCountPipeline, (end - begin)*8))
         {
             fprintf(stderr, "TreeBuilder: counting pass failed at level %u\n", currentLevel);
             return false;
