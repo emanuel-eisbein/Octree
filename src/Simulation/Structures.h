@@ -172,23 +172,14 @@ struct Atom
 // und muss dann hier UND in Structures.h gleichzeitig umgestellt werden.
 struct Branch
 {
-    float boxOffsetX;
-    float boxOffsetY;
-    float boxOffsetZ;
-
-    float boxX;
-    float boxY;
-    float boxZ;
-
-    float comX;
-    float comY;
-    float comZ;
-
-    uint  atomsOffset;
-    uint  atomsSize[8];
-    uint  branchIds[8];
-    uint  parent;
+    float px, py, pz;
     float mass;
+    float boxLength;
+    uint  atomsOffset;
+    uint  atomsSize;
+    uint  branchOffset;
+    uint  isBranchMask;
+    uint  parent;
 };
 
 struct Level
@@ -197,28 +188,21 @@ struct Level
     uint end;
 };
 
-// Muss exakt zu Simulation::Node passen (36 Byte, alle Mitglieder Skalare).
-struct Node
-{
-    uint  branch;
-    uint  begin;
-    uint  end;
-    float minX;
-    float minY;
-    float minZ;
-    float sizeX;
-    float sizeY;
-    float sizeZ;
-};
-
-const uint kMaxLevels = 64u;
-
 // Muss exakt zu Simulation::Counters passen (8 + 4 * kMaxLevels Byte).
 struct Counters
 {
-    uint branchAlloc;
-    uint levelCount;
-    uint nextCount[kMaxLevels];
+    uint offsetBranches;
+    uint sizeBranches;
+    uint sizeAtoms[8];
+    uint offsetAtoms[8];
+};
+
+struct Controls
+{
+    uint nAtoms;
+    uint currendLevel;
+    uint currendOrder;
+    float boxX, boxY, boxZ;
 };
 
 struct Output
@@ -235,26 +219,6 @@ struct Output
     float ay;
     float az;
 };
-
-// Kleine Helfer, damit die Shader trotz Skalar-Layout mit vec3 arbeiten
-// koennen. Sie kosten nichts: Der Compiler baut daraus ein vec3 im Register.
-vec3 atomPosition(in Atom atom)
-{
-    return vec3(atom.px, atom.py, atom.pz);
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-vec3 atomVelocity(in Atom atom)
-{
-    return vec3(atom.vx, atom.vy, atom.vz);
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-vec3 atomAcceleration(in Atom atom)
-{
-    return vec3(atom.ax, atom.ay, atom.az);
-}
-//----------------------------------------------------------------------------------------------------------------------
 
 #endif // GLSL-Zweig
 

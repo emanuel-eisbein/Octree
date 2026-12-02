@@ -1,0 +1,42 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile, glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+layout(set = 0, binding = 0)          buffer Atoms      {Atom     data[];} atomBuf;
+layout(set = 0, binding = 1) readonly buffer Levels     {Level    data[];} levelBuf;
+layout(set = 0, binding = 2)          buffer Orders     {uint     data[];} orderBuf;
+layout(set = 0, binding = 3) readonly buffer Branches   {Branch   data[];} branchBuf;
+layout(set = 0, binding = 4) readonly buffer SimData    {Controls data;}   controlsBuf;
+layout(set = 0, binding = 5) readonly buffer NextOrders {uint     data[];} nextOrderBuf;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint threadId = gl_GlobalInvocationID.x;
+    if(threadId >= controlsBuf.data.nAtoms) return;
+
+    orderBuf.data[threadId] = nextOrderBuf.data[threadId];
+
+    const uint atomId = nextOrderBuf.data[threadId];
+    const uint rootId = atomBuf.data[atomId].parent & IndexMask;
+    
+    // we are done
+    if(rootId < levelBuf.data[controlsBuf.data.currendLevel].begin) return;
+
+    const float cx = branchBuf.data[rootId].px;
+    const float cy = branchBuf.data[rootId].py;
+    const float cz = branchBuf.data[rootId].pz;
+
+    const float px = atomBuf.data[rootId].px;
+    const float py = atomBuf.data[rootId].py;
+    const float pz = atomBuf.data[rootId].pz;
+
+    const uint o = uint(px >= cx) | (uint(py >= cy) << 1) | (uint(pz >= cz) << 2);
+
+    atomBuf.data[atomId].parent = rootId | (o << OctantOffsetBitNumber);
+}
+//----------------------------------------------------------------------------------------------------------------------

@@ -16,8 +16,6 @@ namespace Gpu
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-class Atom2OctantPass;
-
 class TreeBuilder
 {
     using VulkanEngine   = Gpu::VulkanEngine;
@@ -41,7 +39,6 @@ class TreeBuilder
         bool            mIsValid{false};
         VulkanEngine*   mEngine{nullptr};
         ComputeContext* mCompute{nullptr}; 
-        Atom2octPass    mAtom2OctPass{nullptr};
         //--------------------------------------------------------------------------------------------------------------  
 
         Buffer   mAtoms{};

@@ -6,7 +6,7 @@
 #include "Gpu/VulkanEngine.h"
 //#include "Gpu/ComputeContext.h"
 #include "Simulation/Structures.h"
-#include "Simulation/Atom2OctantPass.h"
+//#include "Simulation/Atom2OctantPass.h"
 
 #include <cassert>
 #include <cstdint>
@@ -81,8 +81,6 @@ TreeBuilder::TreeBuilder(const std::vector<Atom>& atoms, VulkanEngine* engine): 
     if(mEngine == nullptr) return;
 
     mCompute      = mEngine->computeContext();
-    mAtom2OctPass = std::make_unique<Atom2OctantPass>(mEngine);
-
     mNatoms       = atoms.size();
     mAtoms        = buildBuffer(atoms.data(), sizeof(Atom)*atoms.size(), mEngine);
     
@@ -117,7 +115,7 @@ TreeBuilder::~TreeBuilder()
 
 bool TreeBuilder::buildTree(const std::vector<Atom>& atoms)
 {
-    return mAtom2OctPass->run(mAtoms, mNatoms, 0, {0.f, 0.f, 0.f});
+    return false;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
