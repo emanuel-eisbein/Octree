@@ -225,19 +225,38 @@ bool TreeBuilder::buildTree(const std::vector<Atom>& atoms, const Math::vec3& bo
                     mBranches[idx].branchOffset = nextBranchOffset;
                     mBranches[idx].isBranchMask = 0;
                     mBranches[idx].parent = branchId | (o << OctantOffsetBitNumber);
+
+                    ++branchOffsets[i];
+
+                    const uint32_t begin = atomOffsets[i][o];
+                    const uint32_t end   = begin + atomSizes[i][o];
+                    
+                    for (uint32_t a = begin; a < end; ++a) mAtoms[mOrders[a]].parent = idx | (o << OctantOffsetBitNumber);
                 }
             }
+
+            const uint32_t begin = mBranches[branchId].atomsOffset;
+            const uint32_t end   = begin + mBranches[branchId].atomsSize;
+            std::vector<uint32_t> nextOrder(end - begin);
+
+            for (uint32_t a = begin; a < end; ++a)
+            {
+                const uint32_t o  = mAtoms[mOrders[a]].parent >> OctantOffsetBitNumber;
+                const uint32_t an = atomOffsets[i][o] - begin;
+                nextOrder[an] = mOrders[a];
+                
+                ++atomOffsets[i][o];
+            }
+            std::copy(nextOrder.begin(), nextOrder.end(), &mOrders[begin]);
         }
     }
 
     
 
     
-    auto start = std::chrono::steady_clock::now();
-    
-
-    auto end = std::chrono::steady_clock::now();
-    printf("findOct: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+    //auto start = std::chrono::steady_clock::now();
+    //auto end = std::chrono::steady_clock::now();
+    //printf("findOct: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
 
 /*

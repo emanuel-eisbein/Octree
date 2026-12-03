@@ -28,30 +28,41 @@ ComputeContext::ComputeContext(VkDevice device, VkQueue queue, uint32_t queueFam
 
 ComputeContext::~ComputeContext()
 {
+    releaseResources();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool ComputeContext::createResources()
+{
+    // Es gibt keinen globalen Command-Buffer mehr: jeder Thread legt sich
+    // beim ersten begin() einen eigenen Frame an. Hier ist deshalb nur zu
+    // pruefen, dass Device und Queue brauchbar sind.
+    return mDevice != VK_NULL_HANDLE && mQueue != VK_NULL_HANDLE;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void ComputeContext::releaseResources()
+{
     if (mDevice == VK_NULL_HANDLE)
     {
         return;
     }
 
-    // Der Pool gibt den Command-Buffer mit frei. Beides muss weg, solange das
-    // Device noch lebt.
-    if (mFence != VK_NULL_HANDLE)
+    std::lock_guard<std::mutex> lock(mFrameMutex);
+
+    for (auto& entry : mFrames)
     {
-        vkDestroyFence(mDevice, mFence, nullptr);
-        mFence = VK_NULL_HANDLE;
+        if (entry.second != nullptr)
+        {
+            destroyFrame(*entry.second);
+        }
     }
 
-    if (mCommandPool != VK_NULL_HANDLE)
-    {
-        vkDestroyCommandPool(mDevice, mCommandPool, nullptr);
-        mCommandPool = VK_NULL_HANDLE;
-    }
-
-    mCommandBuffer = VK_NULL_HANDLE;
+    mFrames.clear();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool ComputeContext::createResources()
+bool ComputeContext::createFrame(Frame& frame)
 {
     // RESET_COMMAND_BUFFER_BIT: Der Command-Buffer wird pro Dispatch
     // zurueckgesetzt und neu aufgenommen, statt Pool und Buffer neu anzulegen.
@@ -60,7 +71,7 @@ bool ComputeContext::createResources()
     poolInfo.flags            = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     poolInfo.queueFamilyIndex = mQueueFamilyIndex;
 
-    if (vkCreateCommandPool(mDevice, &poolInfo, nullptr, &mCommandPool) != VK_SUCCESS)
+    if (vkCreateCommandPool(mDevice, &poolInfo, nullptr, &frame.pool) != VK_SUCCESS)
     {
         fprintf(stderr, "ComputeContext: could not create a command pool for queue family %u\n", mQueueFamilyIndex);
         return false;
@@ -68,13 +79,14 @@ bool ComputeContext::createResources()
 
     VkCommandBufferAllocateInfo allocInfo = {};
     allocInfo.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocInfo.commandPool        = mCommandPool;
+    allocInfo.commandPool        = frame.pool;
     allocInfo.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     allocInfo.commandBufferCount = 1;
 
-    if (vkAllocateCommandBuffers(mDevice, &allocInfo, &mCommandBuffer) != VK_SUCCESS)
+    if (vkAllocateCommandBuffers(mDevice, &allocInfo, &frame.buffer) != VK_SUCCESS)
     {
         fprintf(stderr, "ComputeContext: could not allocate the command buffer\n");
+        destroyFrame(frame);
         return false;
     }
 
@@ -82,13 +94,77 @@ bool ComputeContext::createResources()
     fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
     fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
-    if (vkCreateFence(mDevice, &fenceInfo, nullptr, &mFence) != VK_SUCCESS)
+    if (vkCreateFence(mDevice, &fenceInfo, nullptr, &frame.fence) != VK_SUCCESS)
     {
         fprintf(stderr, "ComputeContext: could not create the fence\n");
+        destroyFrame(frame);
         return false;
     }
 
+    frame.layout     = VK_NULL_HANDLE;
+    frame.pushOffset = 0;
+    frame.recording  = false;
+
     return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void ComputeContext::destroyFrame(Frame& frame)
+{
+    if (mDevice == VK_NULL_HANDLE)
+    {
+        return;
+    }
+
+    // Der Pool gibt den Command-Buffer mit frei. Beides muss weg, solange das
+    // Device noch lebt.
+    if (frame.fence != VK_NULL_HANDLE)
+    {
+        vkDestroyFence(mDevice, frame.fence, nullptr);
+        frame.fence = VK_NULL_HANDLE;
+    }
+
+    if (frame.pool != VK_NULL_HANDLE)
+    {
+        vkDestroyCommandPool(mDevice, frame.pool, nullptr);
+        frame.pool = VK_NULL_HANDLE;
+    }
+
+    frame.buffer    = VK_NULL_HANDLE;
+    frame.layout     = VK_NULL_HANDLE;
+    frame.pushOffset = 0;
+    frame.recording  = false;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+ComputeContext::Frame* ComputeContext::frameForCurrentThread()
+{
+    std::lock_guard<std::mutex> lock(mFrameMutex);
+
+    std::unique_ptr<Frame>& entry = mFrames[std::this_thread::get_id()];
+
+    if (entry == nullptr)
+    {
+        entry = std::make_unique<Frame>();
+
+        if (!createFrame(*entry))
+        {
+            entry.reset();
+            return nullptr;
+        }
+    }
+
+    return entry.get();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+ComputeContext::Frame* ComputeContext::currentFrame()
+{
+    std::lock_guard<std::mutex> lock(mFrameMutex);
+
+    auto it = mFrames.find(std::this_thread::get_id());
+
+    return (it == mFrames.end()) ? nullptr : it->second.get();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -117,6 +193,10 @@ bool ComputeContext::setStorageBuffer
     write.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     write.pBufferInfo     = &bufferInfo;
 
+    // vkUpdateDescriptorSets darf nicht gleichzeitig aus mehreren Threads
+    // laufen, auch wenn die Ziele verschieden sind.
+    std::lock_guard<std::mutex> lock(mDescriptorMutex);
+
     vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
     return true;
 }
@@ -124,14 +204,21 @@ bool ComputeContext::setStorageBuffer
 
 bool ComputeContext::begin()
 {
-    if (!mIsValid || mIsRecording)
+    if (!mIsValid)
     {
         return false;
     }
 
-    // submitAndWait() wartet auf den Fence, deshalb ist der Buffer beim
-    // naechsten begin() garantiert nicht mehr in Benutzung.
-    if (vkResetCommandBuffer(mCommandBuffer, 0) != VK_SUCCESS)
+    Frame* frame = frameForCurrentThread();
+
+    if (frame == nullptr || frame->recording)
+    {
+        return false;
+    }
+
+    // submitAndWait() wartet auf das Fence dieses Frames, deshalb ist der
+    // Buffer beim naechsten begin() garantiert nicht mehr in Benutzung.
+    if (vkResetCommandBuffer(frame->buffer, 0) != VK_SUCCESS)
     {
         fprintf(stderr, "ComputeContext: could not reset the command buffer\n");
         return false;
@@ -141,15 +228,15 @@ bool ComputeContext::begin()
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-    if (vkBeginCommandBuffer(mCommandBuffer, &beginInfo) != VK_SUCCESS)
+    if (vkBeginCommandBuffer(frame->buffer, &beginInfo) != VK_SUCCESS)
     {
         fprintf(stderr, "ComputeContext: could not begin the command buffer\n");
         return false;
     }
 
-    mPipelineLayout = VK_NULL_HANDLE;
-    mPushOffset     = 0;
-    mIsRecording    = true;
+    frame->layout     = VK_NULL_HANDLE;
+    frame->pushOffset = 0;
+    frame->recording  = true;
 
     return true;
 }
@@ -157,15 +244,17 @@ bool ComputeContext::begin()
 
 void ComputeContext::bind(const Pipeline::ComputePipeline& pipeline)
 {
-    if (!mIsRecording || pipeline.pipeline() == VK_NULL_HANDLE)
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording || pipeline.pipeline() == VK_NULL_HANDLE)
     {
         return;
     }
 
-    mPipelineLayout = pipeline.layout();
-    mPushOffset     = 0;
+    frame->layout     = pipeline.layout();
+    frame->pushOffset = 0;
 
-    vkCmdBindPipeline(mCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.pipeline());
+    vkCmdBindPipeline(frame->buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.pipeline());
 
     const VkDescriptorSet descriptorSet = pipeline.descriptorSet();
 
@@ -173,9 +262,9 @@ void ComputeContext::bind(const Pipeline::ComputePipeline& pipeline)
     {
         vkCmdBindDescriptorSets
         (
-            mCommandBuffer,
+            frame->buffer,
             VK_PIPELINE_BIND_POINT_COMPUTE,
-            mPipelineLayout,
+            frame->layout,
             0,
             1,
             &descriptorSet,
@@ -188,39 +277,46 @@ void ComputeContext::bind(const Pipeline::ComputePipeline& pipeline)
 
 void ComputeContext::push(const void* data, uint32_t size)
 {
-    if (!mIsRecording || mPipelineLayout == VK_NULL_HANDLE || data == nullptr || size == 0)
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording ||
+        frame->layout == VK_NULL_HANDLE || data == nullptr || size == 0)
     {
         return;
     }
 
     vkCmdPushConstants
     (
-        mCommandBuffer,
-        mPipelineLayout,
+        frame->buffer,
+        frame->layout,
         VK_SHADER_STAGE_COMPUTE_BIT,
-        mPushOffset,
+        frame->pushOffset,
         size,
         data
     );
 
-    mPushOffset += size;
+    frame->pushOffset += size;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void ComputeContext::dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ)
 {
-    if (!mIsRecording)
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording)
     {
         return;
     }
 
-    vkCmdDispatch(mCommandBuffer, groupCountX, groupCountY, groupCountZ);
+    vkCmdDispatch(frame->buffer, groupCountX, groupCountY, groupCountZ);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 void ComputeContext::computeBarrier()
 {
-    if (!mIsRecording)
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording)
     {
         return;
     }
@@ -234,7 +330,7 @@ void ComputeContext::computeBarrier()
 
     vkCmdPipelineBarrier
     (
-        mCommandBuffer,
+        frame->buffer,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0,
@@ -250,14 +346,16 @@ void ComputeContext::computeBarrier()
 
 bool ComputeContext::submitAndWait()
 {
-    if (!mIsValid || !mIsRecording)
+    Frame* frame = currentFrame();
+
+    if (!mIsValid || frame == nullptr || !frame->recording)
     {
         return false;
     }
 
-    mIsRecording = false;
+    frame->recording = false;
 
-    if (vkEndCommandBuffer(mCommandBuffer) != VK_SUCCESS)
+    if (vkEndCommandBuffer(frame->buffer) != VK_SUCCESS)
     {
         fprintf(stderr, "ComputeContext: could not end the command buffer\n");
         return false;
@@ -266,11 +364,19 @@ bool ComputeContext::submitAndWait()
     VkSubmitInfo submitInfo = {};
     submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers    = &mCommandBuffer;
+    submitInfo.pCommandBuffers    = &frame->buffer;
 
-    vkResetFences(mDevice, 1, &mFence);
+    VkResult result = VK_SUCCESS;
 
-    VkResult result = vkQueueSubmit(mQueue, 1, &submitInfo, mFence);
+    // Queue, Fence und Boarding duerfen nur von einem Thread gleichzeitig
+    // benutzt werden. Das eigentliche Warten auf das Fence passiert danach
+    // ohne Queue-Mutex, damit andere Threads weiter submitten koennen.
+    {
+        std::lock_guard<std::mutex> lock(mQueueMutex);
+
+        vkResetFences(mDevice, 1, &frame->fence);
+        result = vkQueueSubmit(mQueue, 1, &submitInfo, frame->fence);
+    }
 
     if (result != VK_SUCCESS)
     {
@@ -278,7 +384,7 @@ bool ComputeContext::submitAndWait()
         return false;
     }
 
-    result = vkWaitForFences(mDevice, 1, &mFence, VK_TRUE, UINT64_MAX);
+    result = vkWaitForFences(mDevice, 1, &frame->fence, VK_TRUE, UINT64_MAX);
 
     if (result != VK_SUCCESS)
     {

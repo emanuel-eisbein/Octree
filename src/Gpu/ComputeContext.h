@@ -3,6 +3,10 @@
 #include <vulkan/vulkan_core.h>
 
 #include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
 
 namespace Gpu::Pipeline
 {
@@ -12,9 +16,9 @@ namespace Gpu::Pipeline
 
 namespace Gpu {
 
-// Buendelt die wiederkehrenden Ressourcen eines Compute-Dispatches: Command-
-// Pool, Command-Buffer und Fence. Die Klasse besitzt die Queue nicht - Device
-// und Queue kommen von aussen und muessen laenger leben als der Context.
+// Buendelt die wiederkehrenden Ressourcen eines Compute-Dispatches. Die
+// Klasse besitzt die Queue nicht - Device und Queue kommen von aussen und
+// muessen laenger leben als der Context.
 //
 // Der Aufrufer beschreibt nur noch, was gerechnet werden soll:
 //
@@ -24,9 +28,17 @@ namespace Gpu {
 //   context.dispatch(groups);
 //   context.submitAndWait();
 //
-// Pool und Command-Buffer werden einmal angelegt und pro Dispatch nur
-// zurueckgesetzt. submitAndWait() wartet per Fence, damit der Host danach
-// gefahrlos Descriptor-Sets neu beschreiben oder Puffer weiterverwenden darf.
+// Threading
+// ---------
+// Die Methoden duerfen aus mehreren Threads gleichzeitig aufgerufen werden.
+// Jeder Thread bekommt einen eigenen Frame (Command-Pool, Command-Buffer und
+// Fence); nur der Submit auf die gemeinsame Queue wird per Mutex
+// serialisiert. Dadurch koennen mehrere Threads unabhaengig voneinander
+// Kommandos aufnehmen und auf ihr eigenes Fence warten.
+//
+// Wichtig: begin() bis submitAndWait() eines Threads bilden eine Einheit.
+// Zwei Threads duerfen nicht denselben Frame benutzen; das ist durch die
+// Zuordnung ueber std::thread::id ausgeschlossen.
 class ComputeContext
 {
     public:
@@ -58,7 +70,8 @@ class ComputeContext
         );
         //--------------------------------------------------------------------------------------------------------------
 
-        // Beginnt einen neuen Command-Buffer. Setzt den Push-Offset auf 0.
+        // Beginnt einen neuen Command-Buffer fuer den aufrufenden Thread.
+        // Setzt den Push-Offset auf 0.
         bool begin();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -87,7 +100,35 @@ class ComputeContext
 
     private:
 
+        // Ein Frame gehoert genau einem Thread. Der Command-Pool wird beim
+        // ersten Benutzen des Threads angelegt und beim Zerstoeren des
+        // Contexts wieder freigegeben.
+        struct Frame
+        {
+            VkCommandPool    pool{VK_NULL_HANDLE};
+            VkCommandBuffer  buffer{VK_NULL_HANDLE};
+            VkFence          fence{VK_NULL_HANDLE};
+
+            VkPipelineLayout layout{VK_NULL_HANDLE};
+            uint32_t         pushOffset{0};
+            bool             recording{false};
+        };
+        //--------------------------------------------------------------------------------------------------------------
+
         bool createResources();
+        void releaseResources();
+        //--------------------------------------------------------------------------------------------------------------
+
+        bool createFrame(Frame& frame);
+        void destroyFrame(Frame& frame);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Liefert den Frame des aufrufenden Threads und legt ihn bei Bedarf
+        // an. Gibt nullptr zurueck, wenn die Ressourcen nicht angelegt werden
+        // konnten.
+        Frame* frameForCurrentThread();
+        // Liefert den Frame des aufrufenden Threads ohne ihn anzulegen.
+        Frame* currentFrame();
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         mDevice{VK_NULL_HANDLE};
@@ -95,17 +136,20 @@ class ComputeContext
         uint32_t         mQueueFamilyIndex{0};
         //--------------------------------------------------------------------------------------------------------------
 
-        VkCommandPool    mCommandPool{VK_NULL_HANDLE};
-        VkCommandBuffer  mCommandBuffer{VK_NULL_HANDLE};
-        VkFence          mFence{VK_NULL_HANDLE};
+        // Schuetzt mFrames. Die Frame-Zeiger bleiben gueltig, weil die
+        // Frames auf dem Heap liegen.
+        std::mutex mFrameMutex;
+        std::unordered_map<std::thread::id, std::unique_ptr<Frame>> mFrames;
         //--------------------------------------------------------------------------------------------------------------
 
-        VkPipelineLayout mPipelineLayout{VK_NULL_HANDLE};
-        uint32_t         mPushOffset{0};
+        // vkQueueSubmit/vkResetFences duerfen nicht gleichzeitig auf derselben
+        // Queue bzw. demselben Fence laufen.
+        std::mutex mQueueMutex;
+        // vkUpdateDescriptorSets ist nicht thread-sicher.
+        std::mutex mDescriptorMutex;
         //--------------------------------------------------------------------------------------------------------------
 
-        bool             mIsValid{false};
-        bool             mIsRecording{false};
+        bool mIsValid{false};
         //--------------------------------------------------------------------------------------------------------------
 };
 
