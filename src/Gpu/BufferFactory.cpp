@@ -85,8 +85,6 @@ bool BufferFactory::createBuffer
     VkBufferUsageFlags usage,
     VkMemoryPropertyFlags memoryProperties, 
     Buffer* out,
-    const void* data, 
-    VkDeviceSize dataSize,
     const uint32_t* queueFamilyIndices,
     uint32_t queueFamilyIndexCount
 ){
@@ -207,24 +205,11 @@ bool BufferFactory::createBuffer
     // Nur host-sichtbarer Speicher laesst sich mappen. Fuer DEVICE_LOCAL
     // (VRAM) bleibt data deshalb nullptr - die Daten kommen dort per
     // copyBuffer() aus einem Staging-Buffer.
-    if (data != nullptr)
+    //if (data != nullptr)
+    if (memoryProperties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
     {
-        // dataSize muss zur angeforderten Buffergroesse passen; mehr Bytes
-        // liessen sich gar nicht in den Buffer schreiben.
-        if (dataSize != size)
-        {
-            fprintf
-            (
-                stderr, 
-                "createBuffer: invalid dataSize %llu for buffer size %llu\n",
-                (unsigned long long)dataSize, (unsigned long long)size
-            );
-            release(out);
-            return false;
-        }
-
         //void* mapped = nullptr;
-        result = vkMapMemory(mDevice, out->memory, 0, dataSize, 0, &out->mappedMemory);
+        result = vkMapMemory(mDevice, out->memory, 0, size, 0, &out->mappedMemory);
         if (result != VK_SUCCESS || out->mappedMemory == nullptr)
         {
             fprintf(stderr, "vkMapMemory failed: %d\n", int(result));
@@ -232,7 +217,7 @@ bool BufferFactory::createBuffer
             return false;
         }
 
-        std::memcpy(out->mappedMemory, data, size_t(dataSize));
+        //std::memcpy(out->mappedMemory, data, size_t(size));
     }
 
     return true;
@@ -391,45 +376,23 @@ bool BufferFactory::copyBuffer
 
     VkResult result;
 
-    if(mEngine->graphicsQueue() == queue)
+    std::lock_guard<std::mutex> lock(mEngine->graphicsQueueMutex());
+    
+    result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
+    if (result != VK_SUCCESS)
     {
-        std::lock_guard<std::mutex> lock(mEngine->graphicsQueueMutex());
-        
-        result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
-        if (result != VK_SUCCESS)
-        {
-            fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
-            releasePool();
-            return false;
-        }
- 
-        result = vkQueueWaitIdle(queue);
- 
-        if (result != VK_SUCCESS)
-        {
-            fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
-            releasePool();
-            return false;
-        }
+        fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
+        releasePool();
+        return false;
     }
-    else 
+
+    result = vkQueueWaitIdle(queue);
+
+    if (result != VK_SUCCESS)
     {
-        result = vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE);
-        if (result != VK_SUCCESS)
-        {
-            fprintf(stderr, "copyBuffer: vkQueueSubmit failed: %d\n", int(result));
-            releasePool();
-            return false;
-        }
- 
-        result = vkQueueWaitIdle(queue);
- 
-        if (result != VK_SUCCESS)
-        {
-            fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
-            releasePool();
-            return false;
-        }
+        fprintf(stderr, "copyBuffer: vkQueueWaitIdle failed: %d\n", int(result));
+        releasePool();
+        return false;
     }
     
     // Der Pool gibt den Command-Buffer mit frei.
@@ -443,15 +406,15 @@ void BufferFactory::destroyBuffer(Buffer* buffer)
 {
     if (buffer == nullptr) return;
 
-    if (buffer->buffer != VK_NULL_HANDLE)
-    {
-        vkDestroyBuffer(mDevice, buffer->buffer, nullptr);
-    }
-
     if (buffer->mappedMemory != nullptr) 
     {
         vkUnmapMemory(mDevice, buffer->memory);
     }
+
+    if (buffer->buffer != VK_NULL_HANDLE)
+    {
+        vkDestroyBuffer(mDevice, buffer->buffer, nullptr);
+    } 
 
     if (buffer->memory != VK_NULL_HANDLE)
     {

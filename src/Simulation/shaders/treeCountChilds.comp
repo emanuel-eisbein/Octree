@@ -94,17 +94,16 @@ void main()
 
     // only one thread
     // calculate the total number of new branches and the offset for every of this root branches
-    if(counterId == 0)
+    if(threadId == 0)
     {
         const uint nextLevelId = currendLevel + 1u;
         
         uint offset = levelBuf.data[currendLevel].end;
         uint size   = 0;
 
-        const uint begin = levelBuf.data[currendLevel].begin;
-        const uint end   = offset - begin;
+        const uint end   = offset - levelBuf.data[currendLevel].begin;
 
-        levelBuf.data[nextLevelId].begin = end;
+        levelBuf.data[nextLevelId].begin = offset;
 
         for(uint i = 0; i < end; ++i)
         {
@@ -196,6 +195,14 @@ void main()
                 ++c;
             }
         }
+    }
+
+    memoryBarrierBuffer();
+    barrier();
+
+    if(threadId == 0)
+    {
+        controlsBuf.data.currendLevel = currendLevel + 1;
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

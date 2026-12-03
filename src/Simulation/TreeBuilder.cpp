@@ -1,19 +1,18 @@
 #include "TreeBuilder.h"
 
-#include "Gpu/BufferFactory.h"
-#include "Gpu/ComputeContext.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/VulkanEngine.h"
+#include "Gpu/ComputeContext.h"
 #include "Math/Math.h"
 #include "Simulation/Structures.h"
 
 #include <algorithm>
-#include <cmath>
+#include <cassert>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
-#include <string>
-#include <vulkan/vulkan_core.h>
+#include <chrono>
+#include <array>
+#include <omp.h>
 
 namespace { //----------------------------------------------------------------------------------------------------------
 
@@ -34,392 +33,214 @@ VkDescriptorSetLayoutBinding makeStorageBinding(uint32_t binding)
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-TreeBuilder::TreeBuilder(const std::vector<Atom>& atoms, VulkanEngine* engine)
+TreeBuilder::TreeBuilder(VulkanEngine* engine)
 : mEngine(engine)
-, mNatoms(uint32_t(atoms.size()))
+, mAtoms(engine->bufferFactory())
+, mLevels(engine->bufferFactory())
+, mOrders(engine->bufferFactory())
+, mBranches(engine->bufferFactory())
 {
-    if (mEngine == nullptr || mNatoms == 0) return;
+    assert(engine != nullptr);
 
     mCompute = mEngine->computeContext();
 
-    if (mCompute == nullptr || !mCompute->isValid() ||
-        mEngine->bufferFactory() == nullptr ||
-        mEngine->pipelineFactory() == nullptr)
-    {
-        return;
-    }
+    assert(mCompute != nullptr);
 
-    if (!createPipelines() || !createBuffers(atoms))
-    {
-        releaseResources();
-        return;
-    }
+    auto* factory = mEngine->bufferFactory();
 
-    mIsValid = true;
+    assert(factory != nullptr);
+
+    createPipelines();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 TreeBuilder::~TreeBuilder()
 {
-    releaseResources();
+    mFindPipeline.reset(nullptr);
 
     mCompute = nullptr;
     mEngine  = nullptr;
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool TreeBuilder::createPipelines()
+void TreeBuilder::createPipelines()
 {
     auto* pipelines = mEngine->pipelineFactory();
     const std::string& shaderDir = mEngine->renderShaderDir();
 
-    // Init und find benutzen dasselbe Set: Atome, Level, order, branches,
-    // controls, nextOrder.
-    VkDescriptorSetLayoutBinding atomBindings[6];
-
-    for (uint32_t i = 0; i < 6; ++i)
-    {
-        atomBindings[i] = makeStorageBinding(i);
-    }
-
-    mInitPipeline = pipelines->createComputePipeline
-    (
-        shaderDir + "treeInit.comp.spv",
-        atomBindings,
-        6,
-        0
-    );
+    VkDescriptorSetLayoutBinding atomBindings[4];
+    for (uint32_t i = 0; i < 4; ++i) atomBindings[i] = makeStorageBinding(i);
 
     mFindPipeline = pipelines->createComputePipeline
     (
         shaderDir + "treeFindOctant.comp.spv",
         atomBindings,
-        6,
-        0
+        3,
+        sizeof(uint32_t)
     );
 
-    // Counting hat eine Luecke bei Binding 4. Vulkan erlaubt das; die
-    // Reihenfolge im Array muss aber zu den Shader-Bindings passen.
-    const uint32_t countBindingIds[7] = {0, 1, 2, 3, 5, 6, 7};
-    VkDescriptorSetLayoutBinding countBindings[7];
-
-    for (uint32_t i = 0; i < 7; ++i)
-    {
-        countBindings[i] = makeStorageBinding(countBindingIds[i]);
-    }
-
-    mCountPipeline = pipelines->createComputePipeline
-    (
-        shaderDir + "treeCountChilds.comp.spv",
-        countBindings,
-        7,
-        0
-    );
-
-    if (mInitPipeline == nullptr || mFindPipeline == nullptr || mCountPipeline == nullptr)
-    {
-        fprintf(stderr, "TreeBuilder: could not create the compute pipelines\n");
-        return false;
-    }
-
-    return true;
+    assert(mFindPipeline != nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool TreeBuilder::createBuffers(const std::vector<Atom>& atoms)
+bool TreeBuilder::buildTree(const std::vector<Atom>& atoms, const Math::vec3& box)
 {
-    auto* factory = mEngine->bufferFactory();
+    // allocate buffers
+    mAtoms.allocate(atoms.size());
+    std::memcpy(mAtoms.data(), atoms.data(), mAtoms.bytes());
 
-    if (factory == nullptr)
+    mLevels.allocate(MaxLevels);
+    mLevels[0].begin = 0;
+    mLevels[0].end   = 1;
+
+    mOrders.allocate(uint32_t(atoms.size()));
+    for (uint32_t i = 0; i < mOrders.size(); ++i) mOrders[i] = i;
+
+    mBranches.allocate(uint32_t(atoms.size()));
+
+    bool valid = mCompute->setStorageBuffer(*mFindPipeline, 0, mAtoms.buffer())     &&
+                 mCompute->setStorageBuffer(*mFindPipeline, 1, mOrders.buffer())    &&
+                 mCompute->setStorageBuffer(*mFindPipeline, 2, mBranches.buffer());
+
+    // TODO clean up
+    if(!valid) return false;
+
+    //TODO on Gpu
+    // init
+    for (uint32_t i = 0; i < mAtoms.size(); ++i) mAtoms[i].parent = 0;
+
+
+    const Math::vec3 boxOffset  = -box * 0.5f;
+    const float      baseLength = std::max(std::max(box.x, box.y), box.z);
+    
+    mBranches[0].px = 0.f;
+    mBranches[0].py = 0.f;
+    mBranches[0].pz = 0.f;
+    mBranches[0].mass = 0.f;
+    mBranches[0].boxLength = baseLength;
+    mBranches[0].atomsOffset = 0;
+    mBranches[0].atomsSize   = mAtoms.size();
+    mBranches[0].branchOffset = 1;
+    mBranches[0].isBranchMask = 0;
+    mBranches[0].parent = IndexMask;
+    
+    for (auto l = 0; l < MaxLevels - 1; ++l) 
     {
-        return false;
+        const int nBranches = mLevels[l].end - mLevels[l].begin;
+        if (nBranches == 0) break;
+
+        const uint32_t maxThreads = std::min(nBranches, omp_get_max_threads());
+
+        std::vector<std::array<uint32_t, 8> > atomSizes(nBranches);
+        std::vector<std::array<uint32_t, 8> > atomOffsets(nBranches);
+        std::vector<uint32_t> branchSizes(nBranches, 0);
+
+        #pragma omp parallel for schedule(static) num_threads(maxThreads)
+        for (int i = 0; i < nBranches; ++i) 
+        {
+            const uint32_t branchId  = mLevels[mDeepestLevel].begin + i;
+            const uint32_t size      = mBranches[branchId].atomsSize;
+            const uint32_t groupSize = (size + 127) / 128;
+            const uint32_t begin     = mBranches[branchId].atomsOffset;
+            const uint32_t end       = begin + size;
+            
+            mCompute->begin();
+            mCompute->bind(*mFindPipeline);
+            mCompute->push(&branchId, sizeof(uint32_t));
+            mCompute->dispatch(groupSize);
+            mCompute->submitAndWait();
+
+            for (auto a = begin; a < end; ++a) 
+            {
+                const uint32_t o = mAtoms[mOrders[a]].parent >> OctantOffsetBitNumber;
+                ++atomSizes[i][o];
+            }
+
+            uint32_t tmpOffset = begin;
+            uint32_t isBranch  = 0;
+
+            for (uint32_t o = 0; o < 8; ++o) 
+            {
+                atomOffsets[i][o]  = tmpOffset;
+                tmpOffset         += atomSizes[i][o];
+
+                if (atomSizes[i][o] > 1) 
+                {
+                    isBranch |= (1u << o);
+                    ++branchSizes[branchId];
+                }
+            }
+
+            mBranches[branchId].isBranchMask = isBranch;
+        }
+
+        std::vector<uint32_t> branchOffsets(nBranches, 0);
+        uint32_t nextBranchOffset = mLevels[l].end;
+
+        for (int i = 0; i < nBranches; ++i) 
+        {
+            branchOffsets[i]  = nextBranchOffset;
+            nextBranchOffset += branchSizes[i];
+        }
+
+        mLevels[l+1].begin = mLevels[l].end;
+        mLevels[l+1].end   = nextBranchOffset;
+
+        const float factor          = 1.f / (1u << (l + 1));
+        const float myLength        = baseLength * factor;
+        const Math::vec3 myBox      = box * factor * 2.f;
+        const Math::vec3 myBoxHalf  = box * factor;
+
+        #pragma omp parallel for schedule(static) num_threads(maxThreads)
+        for (int i = 0; i < nBranches; ++i) 
+        {
+            const uint32_t branchId = mLevels[mDeepestLevel].begin + i;
+            const uint32_t isBranch = mBranches[branchId].isBranchMask;
+            const Math::vec3 myCenter{mBranches[branchId].px, mBranches[branchId].px, mBranches[branchId].px};
+            const Math::vec3 myBoxOff  = boxOffset + myBox * floor((myCenter - boxOffset) / myBox);
+
+            mBranches[branchId].branchOffset = branchOffsets[i];
+
+            for (uint32_t o = 0; o < 8; ++o) 
+            {
+                if(isBranch & (1u << o))
+                {
+                    const uint32_t   idx  = branchOffsets[i];
+                    const Math::vec3 bOff = myBoxOff + Math::vec3
+                    (
+                        bool(o & 1u) ? myBoxHalf.x : 0.f,
+                        bool(o & 2u) ? myBoxHalf.y : 0.f,
+                        bool(o & 4u) ? myBoxHalf.z : 0.f
+                    );
+
+                    const Math::vec3 bCenter = bOff + myBoxHalf * 0.5f;
+
+                    mBranches[idx].px = bCenter.x;
+                    mBranches[idx].py = bCenter.y;
+                    mBranches[idx].pz = bCenter.z;
+                    mBranches[idx].mass = 0.f;
+                    mBranches[idx].boxLength = myLength;
+                    mBranches[idx].atomsOffset = atomOffsets[i][o];
+                    mBranches[idx].atomsSize   = atomSizes[i][o];
+                    mBranches[idx].branchOffset = nextBranchOffset;
+                    mBranches[idx].isBranchMask = 0;
+                    mBranches[idx].parent = branchId | (o << OctantOffsetBitNumber);
+                }
+            }
+        }
     }
 
-    const VkDeviceSize atomBytes    = VkDeviceSize(mNatoms) * sizeof(Atom);
-    const VkDeviceSize orderBytes   = VkDeviceSize(mNatoms) * sizeof(uint32_t);
-    const VkDeviceSize levelBytes   = VkDeviceSize(kMaxLevels) * sizeof(Level);
-    const VkDeviceSize controlBytes = sizeof(Controls);
+    
 
-    // Ein Branch hat mindestens zwei Atome; mehr als mNatoms + 1 Branches
-    // koennen deshalb nie entstehen.
-    mBranchCapacity = mNatoms;
-    const VkDeviceSize branchBytes = VkDeviceSize(mBranchCapacity) * sizeof(GpuBranch);
+    
+    auto start = std::chrono::steady_clock::now();
+    
 
-    // Pro Ebene gibt es hoechstens mNatoms / 2 Branches; der Root kommt
-    // separat dazu.
-    mCounterCapacity = mNatoms / 2u + 2u;
-    const VkDeviceSize counterBytes = VkDeviceSize(mCounterCapacity) * sizeof(GpuCounters);
+    auto end = std::chrono::steady_clock::now();
+    printf("findOct: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-    const VkMemoryPropertyFlags host =
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-    const VkBufferUsageFlags storage =
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    const VkBufferUsageFlags storageTransfer =
-        storage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-
-    std::vector<uint8_t> levelZeros(size_t(levelBytes), 0);
-    std::vector<uint8_t> controlZeros(size_t(controlBytes), 0);
-
-    const bool created =
-        factory->createBuffer
-        (
-            atomBytes, storageTransfer, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mAtoms
-        )
-        && factory->createBuffer
-        (
-            orderBytes, storageTransfer, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mOrder
-        )
-        && factory->createBuffer
-        (
-            orderBytes, storage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mNextOrder
-        )
-        && factory->createBuffer
-        (
-            levelBytes, storageTransfer, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mLevels
-        )
-        && factory->createBuffer
-        (
-            branchBytes, storageTransfer, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mBranches
-        )
-        && factory->createBuffer
-        (
-            controlBytes, storageTransfer, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mControls
-        )
-        && factory->createBuffer
-        (
-            counterBytes, storage, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-            &mCounters
-        )
-        && factory->createBuffer
-        (
-            atomBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host,
-            &mAtomsUpload, atoms.data(), atomBytes
-        )
-        && factory->createBuffer
-        (
-            levelBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host,
-            &mLevelsUpload, levelZeros.data(), levelBytes
-        )
-        && factory->createBuffer
-        (
-            levelBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, host,
-            &mLevelsReadback, levelZeros.data(), levelBytes
-        )
-        && factory->createBuffer
-        (
-            controlBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host,
-            &mControlsUpload, controlZeros.data(), controlBytes
-        );
-
-    if (!created)
-    {
-        fprintf(stderr, "TreeBuilder: could not create the tree buffers\n");
-        return false;
-    }
-
-    mHostLevels.assign(kMaxLevels, Level{});
-    mHostLevels[0] = {0u, 1u};
-    mLevelCount    = 0;
-
-    return true;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void TreeBuilder::releaseResources()
-{
-    mInitPipeline.reset();
-    mFindPipeline.reset();
-    mCountPipeline.reset();
-
-    auto* factory = (mEngine != nullptr) ? mEngine->bufferFactory() : nullptr;
-
-    if (factory != nullptr)
-    {
-        factory->destroyBuffer(&mAtoms);
-        factory->destroyBuffer(&mOrder);
-        factory->destroyBuffer(&mNextOrder);
-        factory->destroyBuffer(&mLevels);
-        factory->destroyBuffer(&mBranches);
-        factory->destroyBuffer(&mControls);
-        factory->destroyBuffer(&mCounters);
-
-        factory->destroyBuffer(&mAtomsUpload);
-        factory->destroyBuffer(&mLevelsUpload);
-        factory->destroyBuffer(&mLevelsReadback);
-        factory->destroyBuffer(&mControlsUpload);
-    }
-
-    mNatoms          = 0;
-    mBranchCapacity  = 0;
-    mCounterCapacity = 0;
-    mLevelCount      = 0;
-    mHostLevels.clear();
-    mIsValid         = false;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::bindDescriptors()
-{
-    return
-        mCompute->setStorageBuffer(*mInitPipeline, 0, mAtoms.buffer)     &&
-        mCompute->setStorageBuffer(*mInitPipeline, 1, mLevels.buffer)    &&
-        mCompute->setStorageBuffer(*mInitPipeline, 2, mOrder.buffer)     &&
-        mCompute->setStorageBuffer(*mInitPipeline, 3, mBranches.buffer)  &&
-        mCompute->setStorageBuffer(*mInitPipeline, 4, mControls.buffer)  &&
-        mCompute->setStorageBuffer(*mInitPipeline, 5, mNextOrder.buffer) &&
-
-        mCompute->setStorageBuffer(*mFindPipeline, 0, mAtoms.buffer)     &&
-        mCompute->setStorageBuffer(*mFindPipeline, 1, mLevels.buffer)    &&
-        mCompute->setStorageBuffer(*mFindPipeline, 2, mOrder.buffer)     &&
-        mCompute->setStorageBuffer(*mFindPipeline, 3, mBranches.buffer)  &&
-        mCompute->setStorageBuffer(*mFindPipeline, 4, mControls.buffer)  &&
-        mCompute->setStorageBuffer(*mFindPipeline, 5, mNextOrder.buffer) &&
-
-        mCompute->setStorageBuffer(*mCountPipeline, 0, mCounters.buffer) &&
-        mCompute->setStorageBuffer(*mCountPipeline, 1, mLevels.buffer)   &&
-        mCompute->setStorageBuffer(*mCountPipeline, 2, mBranches.buffer) &&
-        mCompute->setStorageBuffer(*mCountPipeline, 3, mAtoms.buffer)    &&
-        mCompute->setStorageBuffer(*mCountPipeline, 5, mOrder.buffer)    &&
-        mCompute->setStorageBuffer(*mCountPipeline, 6, mNextOrder.buffer)&&
-        mCompute->setStorageBuffer(*mCountPipeline, 7, mControls.buffer);
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::uploadAtoms(const std::vector<Atom>& atoms)
-{
-    auto* factory = mEngine->bufferFactory();
-    const VkDeviceSize bytes = VkDeviceSize(mNatoms) * sizeof(Atom);
-
-    if (factory == nullptr || mAtomsUpload.mappedMemory == nullptr)
-    {
-        return false;
-    }
-
-    std::memcpy(mAtomsUpload.mappedMemory, atoms.data(), size_t(bytes));
-
-    return factory->copyBuffer
-    (
-        mAtomsUpload.buffer, mAtoms.buffer, bytes,
-        VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_WRITE_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-        mEngine->computeQueue(), mEngine->computeQueueFamilyIndex()
-    );
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::uploadControls(const Controls& controls)
-{
-    auto* factory = mEngine->bufferFactory();
-
-    if (factory == nullptr || mControlsUpload.mappedMemory == nullptr)
-    {
-        return false;
-    }
-
-    std::memcpy(mControlsUpload.mappedMemory, &controls, sizeof(controls));
-
-    return factory->copyBuffer
-    (
-        mControlsUpload.buffer, mControls.buffer, sizeof(Controls),
-        VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_WRITE_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-        mEngine->computeQueue(), mEngine->computeQueueFamilyIndex()
-    );
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::uploadLevels()
-{
-    auto* factory = mEngine->bufferFactory();
-    const VkDeviceSize bytes = VkDeviceSize(kMaxLevels) * sizeof(Level);
-
-    if (factory == nullptr || mLevelsUpload.mappedMemory == nullptr)
-    {
-        return false;
-    }
-
-    std::memcpy(mLevelsUpload.mappedMemory, mHostLevels.data(), size_t(bytes));
-
-    return factory->copyBuffer
-    (
-        mLevelsUpload.buffer, mLevels.buffer, bytes,
-        VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_WRITE_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
-        mEngine->computeQueue(), mEngine->computeQueueFamilyIndex()
-    );
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::readLevels()
-{
-    auto* factory = mEngine->bufferFactory();
-    const VkDeviceSize bytes = VkDeviceSize(kMaxLevels) * sizeof(Level);
-
-    if (factory == nullptr || mLevelsReadback.mappedMemory == nullptr)
-    {
-        return false;
-    }
-
-    if (!factory->copyBuffer
-    (
-        mLevels.buffer, mLevelsReadback.buffer, bytes,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
-        VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT,
-        mEngine->computeQueue(), mEngine->computeQueueFamilyIndex()
-    ))
-    {
-        return false;
-    }
-
-    std::memcpy(mHostLevels.data(), mLevelsReadback.mappedMemory, size_t(bytes));
-
-    return true;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::run(const ComputePipeline& pipeline, uint32_t groupCount)
-{
-    if (groupCount == 0) return false;
-
-    if (!mCompute->begin())
-    {
-        return false;
-    }
-
-    // Macht die Schreibzugriffe des vorherigen Submits fuer diesen Pass
-    // sichtbar. Der Fence allein garantiert nur die Ausfuehrungsreihenfolge.
-    mCompute->computeBarrier();
-
-    mCompute->bind(pipeline);
-    mCompute->dispatch(groupCount);
-
-    return mCompute->submitAndWait();
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-bool TreeBuilder::buildGpuTree(const std::vector<Atom>& atoms, const Math::vec3& box)
-{
-    if (!mIsValid || mNatoms == 0 || atoms.size() != mNatoms)
-    {
-        return false;
-    }
-
-    if (box.x <= 0.f || box.y <= 0.f || box.z <= 0.f)
-    {
-        fprintf(stderr, "TreeBuilder: invalid simulation box\n");
-        return false;
-    }
-
+/*
     if (!uploadAtoms(atoms))
     {
         fprintf(stderr, "TreeBuilder: could not upload the atoms\n");
@@ -466,62 +287,35 @@ bool TreeBuilder::buildGpuTree(const std::vector<Atom>& atoms, const Math::vec3&
         return false;
     }
 
-    if (!readLevels())
-    {
-        fprintf(stderr, "TreeBuilder: could not read the levels\n");
-        return false;
-    }
-
-    uint32_t currentLevel = 0;
-
     // init, find octant, counting, und wieder von vorn. Der counting-Pass
     // legt level[currentLevel + 1] an. Ist die naechste Ebene leer, ist der
     // Baum fertig.
-    for (;;)
+    uint currentLevel = 0;
+    for (; currentLevel < kMaxLevels; ++currentLevel)
     {
-        if (currentLevel + 1u >= kMaxLevels)
-        {
-            fprintf
-            (
-                stderr,
-                "TreeBuilder: depth limit %u reached at level %u\n",
-                kMaxLevels, currentLevel
-            );
-            return false;
-        }
+        readLevels();
+        const auto begin = mHostLevels[currentLevel].begin;
+        const auto end = mHostLevels[currentLevel].end;
 
-        const uint32_t begin = mHostLevels[currentLevel].begin;
-        const uint32_t end   = mHostLevels[currentLevel].end;
+        if(end == begin) break;
 
-        if (!run(*mFindPipeline, atomGroups))
-        {
-            fprintf(stderr, "TreeBuilder: find-octant pass failed at level %u\n", currentLevel);
-            return false;
-        }
+        mCompute->begin();
+        //mCompute->computeBarrier();
+        
+        mCompute->bind(*mFindPipeline);
+        mCompute->dispatch(atomGroups);
 
-        if (!run(*mCountPipeline, (end - begin)*8))
-        {
-            fprintf(stderr, "TreeBuilder: counting pass failed at level %u\n", currentLevel);
-            return false;
-        }
+        mCompute->computeBarrier();
 
-        if (!readLevels())
-        {
-            fprintf(stderr, "TreeBuilder: could not read the levels\n");
-            return false;
-        }
+        mCompute->bind(*mCountPipeline);
+        mCompute->dispatch(end - begin);
 
-        const Level& next = mHostLevels[currentLevel + 1];
-
-        // level[next].end == level[next].begin: keine Kinder mehr.
-        if (next.end == next.begin)
-        {
-            mLevelCount = currentLevel + 1u;
-            return true;
-        }
-
-        ++currentLevel;
+        mCompute->submitAndWait();
+        //mCompute->computeBarrier();
     }
+    mLevelCount = currentLevel;
+*/
+    return true;
 }
 //----------------------------------------------------------------------------------------------------------------------
 

@@ -6,7 +6,7 @@
 
 #include "Simulation/Structures.h"
 
-layout(local_size_x = 64) in;
+layout(local_size_x = 128) in;
 
 layout(set = 0, binding = 0)          buffer Atoms      {Atom     data[];} atomBuf;
 layout(set = 0, binding = 1)          buffer Levels     {Level    data[];} levelBuf;

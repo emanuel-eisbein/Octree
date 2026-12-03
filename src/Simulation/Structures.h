@@ -38,6 +38,7 @@ namespace Simulation { //-------------------------------------------------------
 static constexpr const uint32_t OctantOffsetBitNumber = 8 * sizeof(uint32_t) - 3;
 static constexpr const uint32_t OctantMask = 0b111 << OctantOffsetBitNumber;
 static constexpr const uint32_t IndexMask = ~OctantMask; 
+static constexpr const uint32_t MaxLevels = 32; 
 //---------------------------------------------------------------------------------------------------------------------- 
 
 struct Atom
@@ -134,7 +135,7 @@ struct Node
 
 // Tiefenlimit. Bei 10^6 Atomen liegt die Tiefe praktisch bei ~20; 64 ist
 // reichlich Reserve und macht das Counters-Layout statisch.
-inline constexpr uint32_t kMaxLevels = 64;
+inline constexpr uint32_t kMaxLevels = 32;
 //----------------------------------------------------------------------------------------------------------------------
 
 // Globale Zaehler des Baumaufbaus.

@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <stdexcept>
+#include <cstring>
 
 using namespace Gpu::Meshes;
 
@@ -54,13 +55,12 @@ void Mesh::uploadBuffer
         size,
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        &staging,
-        data,
-        size
+        &staging
     ))
     {
         throw std::runtime_error("Mesh: could not create the staging buffer");
     }
+    std::memcpy(staging.mappedMemory, data, size_t(size));
 
     // 2. Ziel: schneller Device-Speicher (VRAM). TRANSFER_DST kommt dazu,
     //    weil der Inhalt gleich per vkCmdCopyBuffer hineinkopiert wird.

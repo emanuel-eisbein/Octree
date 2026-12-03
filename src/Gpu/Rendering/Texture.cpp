@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 #include <vulkan/vulkan_core.h>
 
@@ -359,14 +360,13 @@ bool Texture::uploadPixels(const uint8_t* rgbaPixels, uint32_t width, uint32_t h
         byteSize,
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        &staging,
-        rgbaPixels,
-        byteSize
+        &staging
     ))
     {
         fprintf(stderr, "Texture: could not create the staging buffer\n");
         return false;
     }
+    std::memcpy(staging.mappedMemory, rgbaPixels, byteSize);
 
     VkCommandBufferAllocateInfo allocateInfo = {};
     allocateInfo.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;

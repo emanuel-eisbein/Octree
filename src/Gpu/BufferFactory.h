@@ -50,8 +50,6 @@ class BufferFactory
             VkBufferUsageFlags usage,
             VkMemoryPropertyFlags memoryProperties, 
             Buffer* out,
-            const void* data = nullptr, 
-            VkDeviceSize dataSize = 0,
             const uint32_t* queueFamilyIndices = nullptr,
             uint32_t queueFamilyIndexCount = 0
         );

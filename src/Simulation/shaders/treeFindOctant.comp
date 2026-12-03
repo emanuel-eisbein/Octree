@@ -6,38 +6,37 @@
 
 #include "Simulation/Structures.h"
 
-layout(local_size_x = 64) in;
+layout(local_size_x = 128) in;
 
 layout(set = 0, binding = 0)          buffer Atoms      {Atom     data[];} atomBuf;
-layout(set = 0, binding = 1) readonly buffer Levels     {Level    data[];} levelBuf;
-layout(set = 0, binding = 2)          buffer Orders     {uint     data[];} orderBuf;
-layout(set = 0, binding = 3) readonly buffer Branches   {Branch   data[];} branchBuf;
-layout(set = 0, binding = 4) readonly buffer SimData    {Controls data;}   controlsBuf;
-layout(set = 0, binding = 5) readonly buffer NextOrders {uint     data[];} nextOrderBuf;
+layout(set = 0, binding = 1) readonly buffer Orders     {uint     data[];} orderBuf;
+layout(set = 0, binding = 2) readonly buffer Branches   {Branch   data[];} branchBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint rootId;
+} pc;
+
 //----------------------------------------------------------------------------------------------------------------------
 
 void main()
 {
     const uint threadId = gl_GlobalInvocationID.x;
-    if(threadId >= controlsBuf.data.nAtoms) return;
+    const uint rootId   = pc.rootId;
+    const uint nAtoms   = branchBuf.data[rootId].atomsSize;
 
-    orderBuf.data[threadId] = nextOrderBuf.data[threadId];
+    if(threadId >= nAtoms) return;
 
-    const uint atomId = nextOrderBuf.data[threadId];
-    const uint rootId = atomBuf.data[atomId].parent & IndexMask;
-    
-    // we are done
-    if(rootId < levelBuf.data[controlsBuf.data.currendLevel].begin) return;
+    const uint offset = branchBuf.data[rootId].atomsOffset;
+    const uint atomId = orderBuf.data[threadId + offset];
 
     // Genau zwei Atome: Sie werden direkt gegeneinander verglichen und
     // bekommen entgegengesetzte Oktanten. Damit terminiert der Baum auch bei
     // (fast) identischen Positionen; der Zellmittelpunkt bleibt geometrisch.
-    if(branchBuf.data[rootId].atomsSize == 2u)
+    if(nAtoms == 2)
     {
-        // nextOrder ist die stabile Quelle; order wird in diesem Pass erst
-        // geschrieben und ist fuer andere Threads noch nicht sichtbar.
-        const uint aId = nextOrderBuf.data[branchBuf.data[rootId].atomsOffset];
-        const uint bId = nextOrderBuf.data[branchBuf.data[rootId].atomsOffset + 1u];
+        const uint aId = orderBuf.data[offset];
+        const uint bId = orderBuf.data[offset + 1];
 
         const float ax = atomBuf.data[aId].px;
         const float ay = atomBuf.data[aId].py;
@@ -53,9 +52,9 @@ void main()
         return;
     }
 
-    const float cx = branchBuf.data[rootId].px;
-    const float cy = branchBuf.data[rootId].py;
-    const float cz = branchBuf.data[rootId].pz;
+    const float cx = branchBuf.data[pc.rootId].px;
+    const float cy = branchBuf.data[pc.rootId].py;
+    const float cz = branchBuf.data[pc.rootId].pz;
 
     const float px = atomBuf.data[atomId].px;
     const float py = atomBuf.data[atomId].py;
@@ -63,6 +62,6 @@ void main()
 
     const uint o = uint(px >= cx) | (uint(py >= cy) << 1) | (uint(pz >= cz) << 2);
 
-    atomBuf.data[atomId].parent = rootId | (o << OctantOffsetBitNumber);
+    atomBuf.data[atomId].parent = pc.rootId | (o << OctantOffsetBitNumber);
 }
 //----------------------------------------------------------------------------------------------------------------------

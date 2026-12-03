@@ -104,16 +104,13 @@ bool InOutPutManager::buildStagingBuffer(uint32_t nInstances)
     assert(factory != nullptr);
 
     const VkDeviceSize instanceSize = VkDeviceSize(nInstances * sizeof(InstanceCpuBuffer::value_type));
-    InstanceCpuBuffer tmp(nInstances);
 
     return factory->createBuffer
     (
         instanceSize,
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        &mGpuStagingInstances,
-        tmp.data(),
-        instanceSize
+        &mGpuStagingInstances
     );
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -147,8 +144,6 @@ bool InOutPutManager::buildGpuBuffer(uint32_t nInstances)
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
         &mGpuInstances,
-        nullptr,
-        0,
         instanceFamilies,
         instanceFamilyCount
     );

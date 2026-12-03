@@ -1,11 +1,10 @@
 #pragma once
 
-#include "Gpu/Buffer.h"
+#include "Gpu/GpuArray.hpp"
 #include "Simulation/Structures.h"
 
 #include <cstdint>
 #include <memory>
-#include <vector>
 
 namespace Gpu
 {
@@ -38,18 +37,18 @@ class TreeBuilder
     using VulkanEngine    = Gpu::VulkanEngine;
     using ComputeContext  = Gpu::ComputeContext;
     using ComputePipeline = Gpu::Pipeline::ComputePipeline;
-    using Buffer          = Gpu::Buffer;
+    using PipelinePtr     = std::unique_ptr<ComputePipeline>;
+    //------------------------------------------------------------------------------------------------------------------
+
+    using Atoms           = Gpu::GpuArray<Atom>;
+    using Levels          = Gpu::GpuArray<Level>;
+    using Orders          = Gpu::GpuArray<uint32_t>;
+    using Branches        = Gpu::GpuArray<GpuBranch>;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
 
-        // Muss zu local_size_x in treeInit/treeFindOctant passen.
-        static constexpr uint32_t kAtomLocalSize = 64;
-        // treeCountChilds verarbeitet einen Branch mit acht Invocations.
-        static constexpr uint32_t kBranchLocalSize = 8;
-        //--------------------------------------------------------------------------------------------------------------
-
-        TreeBuilder(const std::vector<Atom>& atoms, VulkanEngine* engine);
+        TreeBuilder(VulkanEngine* engine);
         ~TreeBuilder();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -59,81 +58,30 @@ class TreeBuilder
         TreeBuilder& operator =(TreeBuilder&&)      = delete;
         //--------------------------------------------------------------------------------------------------------------
 
-        bool isValid() const noexcept {return mIsValid;}
 
         // Die Box ist symmetrisch um den Ursprung. Ohne explizite Box wird
         // eine wuerfelfoermige Box berechnet, die alle Atome enthaelt.
         //bool buildTree(const std::vector<Atom>& atoms);
-        bool buildGpuTree(const std::vector<Atom>& atoms, const Math::vec3& box);
-        //--------------------------------------------------------------------------------------------------------------
-
-        // Ergebnis des letzten erfolgreichen buildGpuTree(). levels()[0] ist
-        // der Root; levelCount() ist die Anzahl belegter Ebenen.
-        const std::vector<Level>& levels() const noexcept {return mHostLevels;}
-        uint32_t levelCount() const noexcept {return mLevelCount;}
-        uint32_t branchCount() const noexcept
-        {
-            return (mLevelCount == 0) ? 0 : mHostLevels[mLevelCount - 1].end;
-        }
+        bool buildTree(const std::vector<Atom>& atoms, const Math::vec3& box);
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
-        bool createPipelines();
-        bool createBuffers(const std::vector<Atom>& atoms);
-        void releaseResources();
+        void createPipelines();
         //--------------------------------------------------------------------------------------------------------------
 
-        bool bindDescriptors();
-        bool uploadAtoms(const std::vector<Atom>& atoms);
-        bool uploadControls(const Controls& controls);
-        bool uploadLevels();
-        bool readLevels();
-        bool run(const ComputePipeline& pipeline, uint32_t groupCount);
-        //--------------------------------------------------------------------------------------------------------------
-
-        static Math::vec3 fitBoxToAtoms(const std::vector<Atom>& atoms);
-        //--------------------------------------------------------------------------------------------------------------
-
-        VulkanEngine* mEngine{nullptr};
+        VulkanEngine*   mEngine{nullptr};
         ComputeContext* mCompute{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
-        std::unique_ptr<ComputePipeline> mInitPipeline{};
-        std::unique_ptr<ComputePipeline> mFindPipeline{};
-        std::unique_ptr<ComputePipeline> mCountPipeline{};
+        PipelinePtr mFindPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
-        // Device-Buffer. mAtoms/mOrder werden im Konstruktor angelegt, die
-        // uebrigen Buffer folgen in createBuffers().
-        Buffer mAtoms{};
-        Buffer mOrder{};
-        Buffer mNextOrder{};
-        Buffer mLevels{};
-        Buffer mBranches{};
-        Buffer mControls{};
-        Buffer mCounters{};
-        //--------------------------------------------------------------------------------------------------------------
-
-        // Host-Staging fuer Upload und Readback.
-        Buffer mAtomsUpload{};
-        Buffer mLevelsUpload{};
-        Buffer mLevelsReadback{};
-        Buffer mControlsUpload{};
-        //--------------------------------------------------------------------------------------------------------------
-
-        uint32_t mNatoms{0};
-        uint32_t mBranchCapacity{0};
-        uint32_t mCounterCapacity{0};
-        //--------------------------------------------------------------------------------------------------------------
-
-        // Host-Kopie der Ebenen. Die Shader schreiben nur die GPU-Kopie; nach
-        // jedem counting-Pass wird sie zurueckgelesen.
-        std::vector<Level> mHostLevels{};
-        uint32_t mLevelCount{0};
-        //--------------------------------------------------------------------------------------------------------------
-
-        bool mIsValid{false};
+        Atoms    mAtoms;
+        Levels   mLevels;
+        Orders   mOrders;
+        Branches mBranches;
+        uint32_t mDeepestLevel{0};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
