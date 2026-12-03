@@ -160,6 +160,8 @@ set(SHADER_NAMES
     "Simulation/shaders/treeInit.comp"
     "Simulation/shaders/treeFindOctant.comp"
     "Simulation/shaders/treeCountChilds.comp"
+    "Simulation/shaders/treeBuildLevel.comp"
+    "Simulation/shaders/treePrepareLevel.comp"
 )
 
 set(SPIRV_FILES "")

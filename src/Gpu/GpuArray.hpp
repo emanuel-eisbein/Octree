@@ -67,17 +67,39 @@ template<typename T>
 bool 
 GpuArray<T>::allocate(size_t count)
 {
+    // Gleiche Groesse: Buffer wiederverwenden. Ohne das wuerde jeder
+    // Simulationsschritt alle Vulkan-Buffer neu anlegen.
+    if (mSize == count && mBuffer.buffer != VK_NULL_HANDLE)
+    {
+        return true;
+    }
+
     if(mBuffer.size != 0) mFactory->destroyBuffer(&mBuffer);
 
     bool ret = mFactory->createBuffer
     (
         count * sizeof(T), 
-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, 
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
         &mBuffer,
         mQueueFamilyIndices.data(),
         uint32_t(mQueueFamilyIndices.size())
     );
+
+    // Ohne host-visible Device-Local-Speicher (z. B. kleines BAR) auf den
+    // normalen host-sichtbaren Speicher ausweichen.
+    if (!ret)
+    {
+        ret = mFactory->createBuffer
+        (
+            count * sizeof(T), 
+            VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, 
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
+            &mBuffer,
+            mQueueFamilyIndices.data(),
+            uint32_t(mQueueFamilyIndices.size())
+        );
+    }
 
     if(ret)
     {

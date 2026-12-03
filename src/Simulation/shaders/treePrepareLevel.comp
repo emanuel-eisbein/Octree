@@ -1,0 +1,37 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Kleiner Pass zwischen zwei Baumebenen. Er liest den nach dem Level-Pass
+// stabilen Branch-Zaehler, schreibt die Range der naechsten Ebene und setzt
+// die Workgroup-Anzahl fuer den naechsten indirekten Dispatch.
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 0)          buffer Levels     {Level data[];} levelBuf;
+layout(set = 0, binding = 1) readonly buffer BranchAlloc{uint  data[];} branchAllocBuf;
+layout(set = 0, binding = 2) writeonly buffer DispatchArgs{uint data[];} argsBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint level;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint next  = pc.level + 1u;
+    const uint begin = levelBuf.data[pc.level].end;
+    const uint end   = branchAllocBuf.data[0];
+
+    levelBuf.data[next].begin = begin;
+    levelBuf.data[next].end   = end;
+
+    argsBuf.data[0] = end - begin;
+    argsBuf.data[1] = 1u;
+    argsBuf.data[2] = 1u;
+}
+//----------------------------------------------------------------------------------------------------------------------

@@ -312,6 +312,19 @@ void ComputeContext::dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void ComputeContext::dispatchIndirect(VkBuffer buffer, VkDeviceSize offset)
+{
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording || buffer == VK_NULL_HANDLE)
+    {
+        return;
+    }
+
+    vkCmdDispatchIndirect(frame->buffer, buffer, offset);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void ComputeContext::computeBarrier()
 {
     Frame* frame = currentFrame();
@@ -333,6 +346,40 @@ void ComputeContext::computeBarrier()
         frame->buffer,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        1,
+        &barrier,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void ComputeContext::prepareBarrier()
+{
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording)
+    {
+        return;
+    }
+
+    // Der vorherige Pass hat die Parameter fuer den naechsten indirekten
+    // Dispatch geschrieben. Der DRAW_INDIRECT-Zugriff ist keine Shader-Stage;
+    // deshalb braucht er eine eigene Senke. Der naechste Compute-Pass liest
+    // ausserdem die Level-Daten, daher ist COMPUTE_SHADER mit enthalten.
+    VkMemoryBarrier barrier = {};
+    barrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+
+    vkCmdPipelineBarrier
+    (
+        frame->buffer,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         0,
         1,
         &barrier,

@@ -1,0 +1,186 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Eine Workgroup pro Branch der aktuellen Ebene. Die Workgroup erledigt den
+// kompletten Schritt fuer diesen Branch:
+//
+//   1. Oktanten der Atome bestimmen und zaehlen
+//   2. Atom-Offsets und Kind-Maske berechnen
+//   3. Kind-Branches anlegen (Branch-Ids per globalem Atomar-Allokator)
+//   4. Atome nach Oktant in den naechsten order-Puffer scatteren
+//
+// Dadurch braucht der Host nur einen Dispatch pro Ebene statt einem pro
+// Branch. Die Dispatch-Groesse kommt per indirektem Dispatch aus dem
+// Prepare-Pass der vorherigen Ebene; alle Ebenen laufen in einem Command-
+// Buffer und brauchen nur ein Fence.
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0)          buffer Atoms      {Atom     data[];} atomBuf;
+layout(set = 0, binding = 1)          buffer Orders     {uint     data[];} orderBuf;
+layout(set = 0, binding = 2)          buffer Branches   {Branch   data[];} branchBuf;
+layout(set = 0, binding = 3)          buffer BranchAlloc{uint     data[];} branchAllocBuf;
+layout(set = 0, binding = 4) readonly buffer Levels     {Level    data[];} levelBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint level;
+    uint readBase;
+    uint writeBase;
+} pc;
+
+shared uint sSize[8];
+shared uint sOffset[8];
+shared uint sCursor[8];
+shared uint sMask;
+shared uint sBase;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint levelBegin = levelBuf.data[pc.level].begin;
+    const uint levelEnd   = levelBuf.data[pc.level].end;
+    const uint branchId   = levelBegin + gl_WorkGroupID.x;
+
+    if(branchId >= levelEnd) return;
+
+    const uint tid = gl_LocalInvocationID.x;
+
+    if(tid < 8u)
+    {
+        sSize[tid] = 0u;
+    }
+
+    barrier();
+
+    const uint  size   = branchBuf.data[branchId].atomsSize;
+    const uint  begin  = branchBuf.data[branchId].atomsOffset;
+    const float cx     = branchBuf.data[branchId].px;
+    const float cy     = branchBuf.data[branchId].py;
+    const float cz     = branchBuf.data[branchId].pz;
+
+    // ---- 1. Oktanten bestimmen und zaehlen --------------------------------
+    if(size == 2u)
+    {
+        // zwei Atome: direkt vergleichen und entgegengesetzte Oktanten
+        // vergeben, damit der Baum auch bei fast identischen Positionen
+        // terminiert.
+        if(tid == 0u)
+        {
+            const uint aId = (pc.level == 0u) ? (begin)      : orderBuf.data[pc.readBase + begin];
+            const uint bId = (pc.level == 0u) ? (begin + 1u) : orderBuf.data[pc.readBase + begin + 1u];
+
+            const uint o  = uint(atomBuf.data[aId].px >= atomBuf.data[bId].px)       |
+                            (uint(atomBuf.data[aId].py >= atomBuf.data[bId].py) << 1) |
+                            (uint(atomBuf.data[aId].pz >= atomBuf.data[bId].pz) << 2);
+
+            const uint bo = ~o & 7u;
+
+            atomBuf.data[aId].parent = branchId | (o  << OctantOffsetBitNumber);
+            atomBuf.data[bId].parent = branchId | (bo << OctantOffsetBitNumber);
+
+            sSize[o]  += 1u;
+            sSize[bo] += 1u;
+        }
+    }
+    else
+    {
+        for(uint i = begin + tid; i < begin + size; i += gl_WorkGroupSize.x)
+        {
+            const uint atomId = (pc.level == 0u) ? i : orderBuf.data[pc.readBase + i];
+
+            const uint o = uint(atomBuf.data[atomId].px >= cx)       |
+                           (uint(atomBuf.data[atomId].py >= cy) << 1) |
+                           (uint(atomBuf.data[atomId].pz >= cz) << 2);
+
+            atomBuf.data[atomId].parent = branchId | (o << OctantOffsetBitNumber);
+
+            atomicAdd(sSize[o], 1u);
+        }
+    }
+
+    memoryBarrierBuffer();
+    memoryBarrierShared();
+    barrier();
+
+    // ---- 2. Offsets, Kind-Maske und Branch-Basis bestimmen ----------------
+    if(tid == 0u)
+    {
+        uint offset = begin;
+        uint mask   = 0u;
+        uint count  = 0u;
+
+        for(uint o = 0u; o < 8u; ++o)
+        {
+            sOffset[o] = offset;
+            sCursor[o] = offset;
+
+            if(sSize[o] > 1u)
+            {
+                mask |= (1u << o);
+                ++count;
+            }
+
+            offset += sSize[o];
+        }
+
+        sMask = mask;
+        sBase = (count > 0u) ? atomicAdd(branchAllocBuf.data[0], count) : 0u;
+
+        branchBuf.data[branchId].isBranchMask = mask;
+    }
+
+    memoryBarrierBuffer();
+    memoryBarrierShared();
+    barrier();
+
+    // ---- 3. Kind-Branches anlegen -----------------------------------------
+    if(tid < 8u && (sMask & (1u << tid)) != 0u)
+    {
+        const uint o   = tid;
+        const uint idx = sBase + bitCount(sMask & ((1u << o) - 1u));
+
+        const float halfLen = branchBuf.data[branchId].boxLength * 0.5f;
+        const float q       = halfLen * 0.5f;
+
+        const float x = cx + ((o & 1u) != 0u ?  q : -q);
+        const float y = cy + ((o & 2u) != 0u ?  q : -q);
+        const float z = cz + ((o & 4u) != 0u ?  q : -q);
+
+        branchBuf.data[idx].px           = x;
+        branchBuf.data[idx].py           = y;
+        branchBuf.data[idx].pz           = z;
+        branchBuf.data[idx].mass         = 0.f;
+        branchBuf.data[idx].boxLength    = halfLen;
+        branchBuf.data[idx].atomsOffset  = sOffset[o];
+        branchBuf.data[idx].atomsSize    = sSize[o];
+        branchBuf.data[idx].branchOffset = 0u;
+        branchBuf.data[idx].isBranchMask = 0u;
+        branchBuf.data[idx].parent       = branchId | (o << OctantOffsetBitNumber);
+    }
+
+    memoryBarrierBuffer();
+    memoryBarrierShared();
+    barrier();
+
+    // ---- 4. Scatter und Parent-Verweise auf Kind-Branches umbiegen --------
+    for(uint i = begin + tid; i < begin + size; i += gl_WorkGroupSize.x)
+    {
+        const uint atomId = (pc.level == 0u) ? i : orderBuf.data[pc.readBase + i];
+        const uint o      = atomBuf.data[atomId].parent >> OctantOffsetBitNumber;
+        const uint dst    = atomicAdd(sCursor[o], 1u);
+
+        orderBuf.data[pc.writeBase + dst] = atomId;
+
+        if((sMask & (1u << o)) != 0u)
+        {
+            const uint idx = sBase + bitCount(sMask & ((1u << o) - 1u));
+            atomBuf.data[atomId].parent = idx | (o << OctantOffsetBitNumber);
+        }
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------

@@ -20,14 +20,16 @@ namespace Gpu::Pipeline
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-// Baut den BFS-Oktree mit den drei Compute-Passes auf der GPU:
+// Baut den BFS-Oktree vollstaendig auf der GPU:
 //
-//   treeInit.comp        -> Permutation, Root-Branch, Level 0
-//   treeFindOctant.comp  -> Oktant jedes Atoms der aktuellen Ebene
-//   treeCountChilds.comp -> Kinder zaehlen, Branch-Ranges anlegen, scatter
+//   treeBuildLevel.comp  -> pro Ebene: Oktanten bestimmen, zaehlen,
+//                           Kind-Branches anlegen und scatter
 //
-// find/count werden so lange wiederholt, bis die naechste Ebene keine
-// Branches mehr enthaelt (level[current + 1].begin == level[current + 1].end).
+// Pro Ebene wird genau ein indirekter Dispatch abgesetzt; eine Workgroup
+// bearbeitet einen Branch. Die Branch-Ids der naechsten Ebene werden auf der
+// GPU per atomarem Allokator vergeben. Ein kleiner Prepare-Pass schreibt die
+// Workgroup-Anzahl fuer die naechste Ebene, sodass alle Ebenen in einem
+// einzigen Command-Buffer laufen. Der Host wartet nur einmal auf das Fence.
 //
 // Die Atome bleiben an ihrem Index; nur order/nextOrder werden umsortiert.
 // Ein Branch besitzt einen zusammenhaengenden Atom-Range [atomsOffset,
@@ -74,12 +76,15 @@ class TreeBuilder
         ComputeContext* mCompute{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
-        PipelinePtr mFindPipeline{};
+        PipelinePtr mLevelPipeline{};
+        PipelinePtr mPreparePipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
         Atoms    mAtoms;
         Levels   mLevels;
         Orders   mOrders;
+        Orders   mDispatchArgs;
+        Orders   mBranchAlloc;
         Branches mBranches;
         uint32_t mDeepestLevel{0};
         //--------------------------------------------------------------------------------------------------------------

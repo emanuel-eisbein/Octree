@@ -87,11 +87,24 @@ class ComputeContext
         void dispatch(uint32_t groupCountX, uint32_t groupCountY = 1, uint32_t groupCountZ = 1);
         //--------------------------------------------------------------------------------------------------------------
 
+        // Wie dispatch(), aber die Workgroup-Anzahl steht in einem Buffer
+        // (drei uint32: x, y, z). So kann ein Compute-Pass die naechste
+        // Dispatch-Groesse selbst bestimmen.
+        void dispatchIndirect(VkBuffer buffer, VkDeviceSize offset = 0);
+        //--------------------------------------------------------------------------------------------------------------
+
         // Macht Schreibzugriffe vorheriger Compute-Dispatches fuer spaetere
         // Compute-Dispatches sichtbar. Notwendig, wenn mehrere Passes in
         // getrennten Submits laufen und der naechste Pass die Ergebnisse des
         // vorherigen liest (z. B. beim GPU-Oktree-Sort).
         void computeBarrier();
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Barriere nach einem Pass, der indirekte Dispatch-Parameter (und
+        // Level-Daten) fuer den naechsten Pass geschrieben hat. Deckt sowohl
+        // den naechsten indirekten Dispatch als auch den folgenden
+        // Compute-Shader ab.
+        void prepareBarrier();
         //--------------------------------------------------------------------------------------------------------------
 
         // Beendet den Command-Buffer, submitted ihn und wartet auf den Fence.
