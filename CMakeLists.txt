@@ -169,6 +169,7 @@ set(SHADER_NAMES
     "Simulation/shaders/firstIntegral.comp"
     "Simulation/shaders/secondIntegral.comp"
     "Simulation/shaders/reduceMaxError.comp"
+    "Simulation/shaders/reduceMaxAcceleration.comp"
     "Simulation/shaders/integrateVelocities.comp"
     "Simulation/shaders/wrapPositions.comp"
     "Simulation/shaders/updateInstances.comp"

@@ -15,7 +15,20 @@ struct Parameter
     std::atomic<float>      freelength{100};
     std::atomic<Math::vec3> box{{1.f, 1.f, 1.f}};
     std::atomic<float>      theta{1.f};
+
+    // Zeitschrittweite. dt ist der Start-/Basiswert; ist adaptiveDt gesetzt,
+    // passt der Simulator die tatsaechliche Schrittweite an die maximale
+    // Beschleunigung und die Zahl der Korrektor-Iterationen an.
+    // currentDt ist der zuletzt tatsaechlich benutzte Wert.
     std::atomic<float>      dt{5e-4};
+    std::atomic<bool>       adaptiveDt{true};
+    std::atomic<float>      dtMin{1e-6f};
+    std::atomic<float>      dtMax{1e-1f};
+    std::atomic<float>      currentDt{5e-4f};
+
+    // Erlaubte Verschiebung durch Beschleunigung pro Schritt (reduzierte
+    // Einheiten). Kleiner = konservativer. Wirkt als Obergrenze fuer dt.
+    std::atomic<float>      dtAccelerationTolerance{1e-1f};
 };
 //----------------------------------------------------------------------------------------------------------------------
 

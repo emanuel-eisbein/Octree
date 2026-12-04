@@ -1,5 +1,4 @@
 #include "Simulator.h"
-//#include "Gpu/VulkanEngine.h"
 #include "Simulation/Structures.h"
 #include "Simulation/TreeBuilder.h"
 #include "Simulation/Averager.h"
@@ -9,12 +8,14 @@
 #include "Gpu/ComputeContext.h"
 #include "Graphics/Vertices.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <glm/geometric.hpp>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -61,6 +62,37 @@ struct WrapPush
 static_assert(sizeof(WrapPush) == 16, "WrapPush must match wrapPositions.comp");
 //----------------------------------------------------------------------------------------------------------------------
 
+namespace
+{
+    // Zielbereich fuer die Zahl der Korrektor-Durchlaeufe. Der Regler
+    // versucht, im Mittel 2 bis 4 Durchlaeufe zu brauchen: weniger bedeutet
+    // verschenkte Genauigkeit/Zeit, mehr bedeutet zu grosses dt.
+    constexpr int   kMaxCorrectorIterations = 100;
+    constexpr float kIterationTargetLow     = 2.f;
+    constexpr float kIterationTargetHigh    = 5.f;
+
+    // Einzelne Ausreisser bis 20 Durchlaeufe werden toleriert. Darueber
+    // wird dt sofort deutlich reduziert. Zwischen Zielbereich und 20 wird
+    // gestuft zurueckgenommen, damit ein einzelner Ausreisser nicht sofort
+    // den ganzen Schritt halbiert.
+    constexpr float kIterationHighOutlier   = 10.f;
+    constexpr float kIterationOutlier       = 20.f;
+
+    // Glaettung der Iterationszahl (exponentielles Mittel).
+    constexpr float kIterationAverageAlpha  = 0.2f;
+
+    // Begrenzung der Aenderung pro Schritt, damit der Regler nicht schwingt.
+    constexpr float kDtIncreaseFactor       = 1.05f;
+    constexpr float kDtDecreaseFactor       = 0.90f;
+    constexpr float kDtHighOutlierFactor    = 0.75f;
+    constexpr float kDtOutlierFactor        = 0.50f;
+
+    // Sicherheitsfaktor der Beschleunigungsgrenze:
+    //   dt <= safety * sqrt(tolerance / aMax)
+    constexpr float kDtAccelerationSafety   = 0.5f;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     : mParameter(param)
     , mEngine(engine)
@@ -88,6 +120,7 @@ Simulator::~Simulator()
     mFirstIntegralPipeline.reset(nullptr);
     mSecondIntegralPipeline.reset(nullptr);
     mReduceMaxErrorPipeline.reset(nullptr);
+    mReduceMaxAccelerationPipeline.reset(nullptr);
     mIntegrateVelocitiesPipeline.reset(nullptr);
     mWrapPositionsPipeline.reset(nullptr);
 }
@@ -98,6 +131,7 @@ void Simulator::releaseBuffers()
     auto* factory = mEngine->bufferFactory();
 
     factory->destroyBuffer(&mGpuInstances);
+    factory->destroyBuffer(&mGpuMaxAcceleration);
     factory->destroyBuffer(&mGpuMaxError);
     factory->destroyBuffer(&mGpuErrors);
     factory->destroyBuffer(&mNextGpuAtoms);
@@ -236,6 +270,20 @@ bool Simulator::buildBuffers()
         return false;
     }
 
+    // Ergebnis der Beschleunigungs-Reduktion, ebenfalls host-sichtbar fuer
+    // die Zeitschritt-Steuerung.
+    if (!factory->createBuffer
+    (
+        sizeof(float), 
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
+        &mGpuMaxAcceleration
+    )) 
+    {
+        releaseBuffers();
+        return false;
+    }
+
     if (!factory->createBuffer
     (
         mTreeBuilder->branchCount() * sizeof(GpuBranch), 
@@ -343,6 +391,14 @@ void Simulator::createPipelines()
         sizeof(ReduceErrorPush)
     );
 
+    mReduceMaxAccelerationPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "reduceMaxAcceleration.comp.spv",
+        bindings,
+        2,
+        sizeof(ReduceErrorPush)
+    );
+
     mIntegrateVelocitiesPipeline = pipelines->createComputePipeline
     (
         shaderDir + "integrateVelocities.comp.spv",
@@ -362,9 +418,10 @@ void Simulator::createPipelines()
     assert(mUpdateInstancesPipeline     != nullptr);
     assert(mFirstIntegralPipeline       != nullptr);
     assert(mSecondIntegralPipeline      != nullptr);
-    assert(mReduceMaxErrorPipeline      != nullptr);
-    assert(mIntegrateVelocitiesPipeline != nullptr);
-    assert(mWrapPositionsPipeline       != nullptr);
+    assert(mReduceMaxErrorPipeline       != nullptr);
+    assert(mReduceMaxAccelerationPipeline != nullptr);
+    assert(mIntegrateVelocitiesPipeline  != nullptr);
+    assert(mWrapPositionsPipeline        != nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -472,7 +529,7 @@ void Simulator::genNormalDistribution()
     std::normal_distribution<float> distX(0.f, box.x * rStandard);
     std::normal_distribution<float> distY(0.f, box.y * rStandard);
     std::normal_distribution<float> distZ(0.f, box.z * rStandard);
-    //std::normal_distribution<float> distM(1.f, 1.f);
+    std::normal_distribution<float> distM(1.f, 25.f);
 
     // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
     for (int i = 0; i < int(nAtoms); ++i)
@@ -480,11 +537,14 @@ void Simulator::genNormalDistribution()
         while (true)
         {
             const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)};
+            const float r2 = dot(p, p);
 
-            if (dot(p, p) < rMax2)
+            if (r2 < rMax2)
             {
                 mCpuAtoms[i].pos  = p;
-                mCpuAtoms[i].mass = 1.f; //std::max(distM(mRandom), 1.f);
+                mCpuAtoms[i].mass = 1.0; //std::max(distM(mRandom), 1.f);
+                mCpuAtoms[i].vel = -glm::cross(p, {0.f, 0.f, 1.f}) * 1e-1f;
+
                 break;
             }
         }
@@ -658,6 +718,94 @@ float Simulator::reduceMaxError()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+float Simulator::reduceMaxAcceleration()
+{
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u) return 0.f;
+
+    const ReduceErrorPush push{atomCount};
+
+    // mNextGpuAtoms enthaelt nach dem letzten EnerGrad-Pass die aktuelle
+    // Beschleunigung jedes Atoms.
+    if (!mCompute->setStorageBuffer(*mReduceMaxAccelerationPipeline, 0, mNextGpuAtoms.buffer) ||
+        !mCompute->setStorageBuffer(*mReduceMaxAccelerationPipeline, 1, mGpuMaxAcceleration.buffer))
+    {
+        fprintf(stderr, "reduceMaxAcceleration: could not bind the buffers\n");
+        return 0.f;
+    }
+
+    if (!mCompute->begin()) return 0.f;
+
+    mCompute->bind(*mReduceMaxAccelerationPipeline);
+    mCompute->push(&push, sizeof(push));
+    mCompute->dispatch(1);
+
+    if (!mCompute->submitAndWait())
+    {
+        fprintf(stderr, "reduceMaxAcceleration: dispatch failed\n");
+        return 0.f;
+    }
+
+    if (mGpuMaxAcceleration.mappedMemory == nullptr) return 0.f;
+
+    return *static_cast<const float*>(mGpuMaxAcceleration.mappedMemory);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::updateTimestep(int correctorPasses, float maxAcceleration)
+{
+    const float passes = float(correctorPasses);
+
+    mAverageIterations += kIterationAverageAlpha * (passes - mAverageIterations);
+
+    float factor = 1.f;
+
+    if (passes > kIterationOutlier)
+    {
+        // Ausreisser: sofort deutlich kleiner, damit der naechste Schritt
+        // wieder in den Zielbereich kommt.
+        factor = kDtOutlierFactor;
+    }
+    else if (passes > kIterationHighOutlier)
+    {
+        factor = kDtHighOutlierFactor;
+    }
+    else if (passes > kIterationTargetHigh)
+    {
+        factor = kDtDecreaseFactor;
+    }
+    else if (mAverageIterations > kIterationTargetHigh)
+    {
+        factor = kDtDecreaseFactor;
+    }
+    else if (mAverageIterations < kIterationTargetLow)
+    {
+        factor = kDtIncreaseFactor;
+    }
+
+    float nextDt = mAdaptiveDt * factor;
+
+    // Beschleunigungsgrenze: begrenzt die durch Beschleunigung verursachte
+    // Verschiebung pro Schritt. Sehr enge Kontakte reduzieren dt damit
+    // unabhaengig von der Iterationszahl.
+    if (maxAcceleration > 0.f)
+    {
+        const float tolerance = mParameter->dtAccelerationTolerance.load(std::memory_order_relaxed);
+        const float dtAcc     = kDtAccelerationSafety * std::sqrt(tolerance / maxAcceleration);
+        nextDt = std::min(nextDt, dtAcc);
+    }
+
+    const float dtMin = mParameter->dtMin.load(std::memory_order_relaxed);
+    const float dtMax = mParameter->dtMax.load(std::memory_order_relaxed);
+
+    nextDt = std::clamp(nextDt, dtMin, dtMax);
+
+    mAdaptiveDt = nextDt;
+    mParameter->currentDt.store(nextDt, std::memory_order_relaxed);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void Simulator::integrateVelocities()
 {
     const uint32_t atomCount = mTreeBuilder->atomCount();
@@ -691,8 +839,26 @@ void Simulator::step()
 {
     // Parameter koennen sich zur Laufzeit aendern.
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
-    mDt    = mParameter->dt.load(std::memory_order_relaxed);
     mBox   = mParameter->box.load(std::memory_order_relaxed);
+
+    const float requestedDt = mParameter->dt.load(std::memory_order_relaxed);
+    const bool  adaptiveDt  = mParameter->adaptiveDt.load(std::memory_order_relaxed);
+
+    // Eine Aenderung an Parameter::dt setzt den Regler auf den neuen
+    // Startwert zurueck; sonst wuerde die Anpassung die Nutzereingabe
+    // ignorieren.
+    const float dtTolerance = 1e-9f * std::max(1.f, std::fabs(requestedDt));
+
+    if (!mAdaptiveDtInitialised || std::fabs(requestedDt - mRequestedDt) > dtTolerance)
+    {
+        mAdaptiveDt            = requestedDt;
+        mRequestedDt           = requestedDt;
+        mAverageIterations     = kIterationTargetLow;
+        mAdaptiveDtInitialised = true;
+    }
+
+    mDt = adaptiveDt ? mAdaptiveDt : requestedDt;
+    mParameter->currentDt.store(mDt, std::memory_order_relaxed);
 
     const uint32_t atomCount = mTreeBuilder->atomCount();
 
@@ -726,12 +892,15 @@ void Simulator::step()
         return;
     }
 
-    const int maxIterations = 100;
-    float oldError          = 1e5f;
+    float oldError = 1e5f;
 
-    int iteration = 0;
-    for (; iteration < maxIterations; ++iteration)
+    // Zaehlt die tatsaechlich ausgefuehrten Korrektor-Durchlaeufe. Der
+    // Regler bezieht sich auf diese Zahl (Ziel: im Mittel 2 bis 4).
+    int correctorPasses = 0;
+    while (correctorPasses < kMaxCorrectorIterations)
     {
+        ++correctorPasses;
+
         if (!mEnerGrad->calculate
             (
                 mNextGpuAtoms, 
@@ -770,7 +939,13 @@ void Simulator::step()
         oldError = error;
     }
 
-    printf("Iterationr: %5d ", iteration);
+    printf("Iterations: %2d dt: %14.7e ", correctorPasses, mDt);
+
+    if (adaptiveDt)
+    {
+        const float maxAcceleration = reduceMaxAcceleration();
+        updateTimestep(correctorPasses, maxAcceleration);
+    }
 
     integrateVelocities();
 

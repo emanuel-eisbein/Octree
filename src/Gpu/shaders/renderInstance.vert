@@ -61,7 +61,7 @@ void main()
     // Mesh-Position plus Instanz-Offset. Die Modellmatrix skaliert beides
     // gemeinsam in den sichtbaren Bereich.
     const vec3  local   = aPosition * pc.scale + aInstancePosition;
-    const float vSquare = dot(aInstanceVelosety, aInstanceVelosety) * 0.005f;
+    const float vSquare = dot(aInstanceVelosety, aInstanceVelosety) * 4e-4f;
 
     gl_Position = pc.pv * pc.rot * vec4(local, 1.0);
 

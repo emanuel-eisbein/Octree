@@ -11,8 +11,8 @@
 // die Workgroup-Anzahl fuer den naechsten indirekten Dispatch.
 layout(local_size_x = 1) in;
 
-layout(set = 0, binding = 0)          buffer Levels     {Level data[];} levelBuf;
-layout(set = 0, binding = 1) readonly buffer BranchAlloc{uint  data[];} branchAllocBuf;
+layout(set = 0, binding = 0)           buffer Levels     {Level data[];} levelBuf;
+layout(set = 0, binding = 1) readonly  buffer BranchAlloc{uint  data[];} branchAllocBuf;
 layout(set = 0, binding = 2) writeonly buffer DispatchArgs{uint data[];} argsBuf;
 
 layout(push_constant) uniform PushConstants

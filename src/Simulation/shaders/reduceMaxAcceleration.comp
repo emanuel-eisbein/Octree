@@ -1,0 +1,59 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Maximale Beschleunigungsmagnitude eines Schritts. Dient der adaptiven
+// Zeitschrittweite als Sicherheitsgrenze: Atome mit sehr grosser
+// Beschleunigung (enger Kontakt) duerfen den Schritt nicht dominieren.
+//
+// Wie reduceMaxError bewusst nur eine Workgroup; der Pass laeuft einmal pro
+// Schritt und ist im Vergleich zu COM/Kraft vernachlaessigbar.
+layout(local_size_x = WorkGroubSize) in;
+
+layout(set = 0, binding = 0) readonly buffer Atoms    {Atom  data[];} atomBuf;
+layout(set = 0, binding = 1) writeonly buffer MaxAccel{float data[];} maxBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint atomCount;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+shared float sMax[WorkGroubSize];
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint tid = gl_LocalInvocationID.x;
+
+    float localMax = 0.f;
+
+    for(uint i = tid; i < pc.atomCount; i += WorkGroubSize)
+    {
+        const Atom atom = atomBuf.data[i];
+        localMax = max(localMax, length(vec3(atom.ax, atom.ay, atom.az)));
+    }
+
+    sMax[tid] = localMax;
+    barrier();
+
+    for(uint stride = WorkGroubSize / 2u; stride > 0u; stride >>= 1u)
+    {
+        if(tid < stride)
+        {
+            sMax[tid] = max(sMax[tid], sMax[tid + stride]);
+        }
+
+        barrier();
+    }
+
+    if(tid == 0u)
+    {
+        maxBuf.data[0] = sMax[0];
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------

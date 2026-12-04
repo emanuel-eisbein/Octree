@@ -90,6 +90,8 @@ class Simulator
         void firstIntegral();
         void secondIntegral();
         float reduceMaxError();
+        float reduceMaxAcceleration();
+        void updateTimestep(int correctorPasses, float maxAcceleration);
         void integrateVelocities();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -104,6 +106,7 @@ class Simulator
         PipelinePtr    mFirstIntegralPipeline{};
         PipelinePtr    mSecondIntegralPipeline{};
         PipelinePtr    mReduceMaxErrorPipeline{};
+        PipelinePtr    mReduceMaxAccelerationPipeline{};
         PipelinePtr    mIntegrateVelocitiesPipeline{};
         PipelinePtr    mWrapPositionsPipeline{};
         //--------------------------------------------------------------------------------------------------------------
@@ -118,6 +121,7 @@ class Simulator
         Buffer      mNextGpuAtoms{};
         Buffer      mGpuErrors{};
         Buffer      mGpuMaxError{};
+        Buffer      mGpuMaxAcceleration{};
         CpuBranches mCpuBranches{};
         Buffer      mGpuBranches{};
         //--------------------------------------------------------------------------------------------------------------
@@ -129,6 +133,14 @@ class Simulator
         float       mTheta{0.5};
         float       mDt{1e-3};
         Math::vec3  mBox;
+
+        // Adaptive Zeitschrittweite. mAdaptiveDt ist der Wert fuer den
+        // naechsten Schritt; mRequestedDt erkennt Laufzeit-Aenderungen an
+        // Parameter::dt. mAverageIterations glaettet die Korrektor-Zahl.
+        float       mAdaptiveDt{5e-4f};
+        float       mRequestedDt{5e-4f};
+        float       mAverageIterations{2.f};
+        bool        mAdaptiveDtInitialised{false};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

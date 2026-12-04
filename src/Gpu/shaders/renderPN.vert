@@ -50,6 +50,6 @@ void main()
 
     // Modell -> Welt, ebenfalls als 4x4, damit die Translation mitkommt.
     vWorldPosition = (pc.rot * vec4(aPosition, 1.0)).xyz;
-    vColor = palette(0.5);
+    vColor = palette(log(2));
 }
 // ---------------------------------------------------------------------------------------------------------------------
