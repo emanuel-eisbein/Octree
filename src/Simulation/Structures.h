@@ -39,6 +39,7 @@ static constexpr const uint32_t OctantOffsetBitNumber = 8 * sizeof(uint32_t) - 3
 static constexpr const uint32_t OctantMask = 0b111 << OctantOffsetBitNumber;
 static constexpr const uint32_t IndexMask = ~OctantMask; 
 static constexpr const uint32_t MaxLevels = 32; 
+static constexpr const uint32_t WorkGroubSize = 128;
 //---------------------------------------------------------------------------------------------------------------------- 
 
 struct Atom

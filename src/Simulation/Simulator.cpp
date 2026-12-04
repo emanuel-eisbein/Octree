@@ -137,8 +137,8 @@ bool Simulator::buildBuffers()
         mTreeBuilder->gpuAtoms().buffer, 
         mGpuAtoms.buffer, 
         mTreeBuilder->atomCount() * sizeof(Atom), 
-        VK_PIPELINE_STAGE_HOST_BIT, 
-        VK_ACCESS_HOST_WRITE_BIT, 
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 
+        VK_ACCESS_SHADER_WRITE_BIT, 
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
         accessFlags, 
         mEngine->computeQueue(), 
@@ -167,9 +167,9 @@ bool Simulator::buildBuffers()
     (
         mTreeBuilder->gpuBranches().buffer, 
         mGpuBranches.buffer, 
-        mTreeBuilder->branchCount() * sizeof(Atom), 
-        VK_PIPELINE_STAGE_HOST_BIT, 
-        VK_ACCESS_HOST_WRITE_BIT, 
+        mTreeBuilder->branchCount() * sizeof(GpuBranch), 
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 
+        VK_ACCESS_SHADER_WRITE_BIT, 
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
         accessFlags, 
         mEngine->computeQueue(), 
@@ -380,7 +380,7 @@ void Simulator::updateInstances()
         mBox.z
     };
 
-    isOutPutReady = mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 0, mGpuAtoms.buffer) ||
+    isOutPutReady = mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 0, mGpuAtoms.buffer) &&
                     mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 1, mGpuInstances.buffer);
     
     if(!isOutPutReady) return;
@@ -390,6 +390,7 @@ void Simulator::updateInstances()
 
     mCompute->bind(*mUpdateInstancesPipeline);
     mCompute->push(&push, sizeof(Push));
+    mCompute->dispatch((push.atomCount + WorkGroubSize - 1u) / WorkGroubSize);
 
     isOutPutReady = mCompute->submitAndWait();
 
