@@ -85,6 +85,7 @@ class Simulator
         void genNormalDistribution();
         
         void updateInstances();
+        void wrapPositions();
         void step();
         void firstIntegral();
         void secondIntegral();
@@ -104,6 +105,7 @@ class Simulator
         PipelinePtr    mSecondIntegralPipeline{};
         PipelinePtr    mReduceMaxErrorPipeline{};
         PipelinePtr    mIntegrateVelocitiesPipeline{};
+        PipelinePtr    mWrapPositionsPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
         TreeBuilderPtr mTreeBuilder{nullptr};

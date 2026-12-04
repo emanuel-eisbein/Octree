@@ -10,7 +10,6 @@
 #include "Graphics/Vertices.h"
 
 #include <atomic>
-#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -52,6 +51,16 @@ struct ReduceErrorPush
 static_assert(sizeof(ReduceErrorPush) == 4, "ReduceErrorPush must match reduceMaxError.comp");
 //----------------------------------------------------------------------------------------------------------------------
 
+struct WrapPush
+{
+    uint32_t atomCount;
+    float    boxX;
+    float    boxY;
+    float    boxZ;
+};
+static_assert(sizeof(WrapPush) == 16, "WrapPush must match wrapPositions.comp");
+//----------------------------------------------------------------------------------------------------------------------
+
 Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     : mParameter(param)
     , mEngine(engine)
@@ -80,6 +89,7 @@ Simulator::~Simulator()
     mSecondIntegralPipeline.reset(nullptr);
     mReduceMaxErrorPipeline.reset(nullptr);
     mIntegrateVelocitiesPipeline.reset(nullptr);
+    mWrapPositionsPipeline.reset(nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -341,11 +351,20 @@ void Simulator::createPipelines()
         sizeof(AtomPassPush)
     );
 
+    mWrapPositionsPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "wrapPositions.comp.spv",
+        bindings,
+        1,
+        sizeof(WrapPush)
+    );
+
     assert(mUpdateInstancesPipeline     != nullptr);
     assert(mFirstIntegralPipeline       != nullptr);
     assert(mSecondIntegralPipeline      != nullptr);
     assert(mReduceMaxErrorPipeline      != nullptr);
     assert(mIntegrateVelocitiesPipeline != nullptr);
+    assert(mWrapPositionsPipeline       != nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -513,6 +532,38 @@ void Simulator::updateInstances()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void Simulator::wrapPositions()
+{
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u) return;
+
+    // Eine Box mit Kantenlaenge 0 wuerde in floor(p / 0) dividieren.
+    if (mBox.x <= 0.f || mBox.y <= 0.f || mBox.z <= 0.f) return;
+
+    const WrapPush push{atomCount, mBox.x, mBox.y, mBox.z};
+
+    // In-place auf dem aktuellen Zustand: Der Baum wird direkt danach aus den
+    // gefalteten Positionen neu aufgebaut.
+    if (!mCompute->setStorageBuffer(*mWrapPositionsPipeline, 0, mGpuAtoms.buffer))
+    {
+        fprintf(stderr, "wrapPositions: could not bind the buffer\n");
+        return;
+    }
+
+    if (!mCompute->begin()) return;
+
+    mCompute->bind(*mWrapPositionsPipeline);
+    mCompute->push(&push, sizeof(push));
+    mCompute->dispatch((atomCount + WorkGroubSize - 1u) / WorkGroubSize);
+
+    if (!mCompute->submitAndWait())
+    {
+        fprintf(stderr, "wrapPositions: dispatch failed\n");
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void Simulator::firstIntegral()
 {
     const uint32_t atomCount = mTreeBuilder->atomCount();
@@ -645,7 +696,9 @@ void Simulator::step()
 
     const uint32_t atomCount = mTreeBuilder->atomCount();
 
-    //wrapPositions();
+    // Wie in der CPU-Referenz zuerst in die periodische Box zurueckfalten,
+    // damit Baum und Minimum-Image-Distanzen gueltig bleiben.
+    wrapPositions();
 
     // Der Baum wird aus dem aktuellen (sortierten) Zustand neu aufgebaut. Die
     // frischen Branch-Records und Atome liegen danach in mTreeBuilder; die
