@@ -1,10 +1,12 @@
 #pragma once
 
-#include "Gpu/Buffer.h"
 #include "Simulation/Parameter.h"
+#include "Simulation/Structures.h"
 
-#include <cstdint>
+#include "Gpu/Buffer.h"
+
 #include <memory>
+#include <random>
 #include <thread>
 #include <vulkan/vulkan_core.h>
 
@@ -21,7 +23,9 @@ namespace Gpu::Pipeline
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-class Atom2OctantPass;
+class TreeBuilder;
+class Averager;
+class EnerGrad;
 
 // Compute-Simulation auf einem eigenen Thread.
 //
@@ -40,15 +44,20 @@ class Simulator
     using VulkanEngine    = Gpu::VulkanEngine;
     using ComputePipeline = Gpu::Pipeline::ComputePipeline;
     using ComputeContext  = Gpu::ComputeContext;
+    using TreeBuilderPtr  = std::unique_ptr<TreeBuilder>;
+    using AveragerPtr     = std::unique_ptr<Averager>;
+    using EnerGradPtr     = std::unique_ptr<EnerGrad>;
+    using PipelinePtr     = std::unique_ptr<ComputePipeline>;
+    //------------------------------------------------------------------------------------------------------------------
+
+    using CpuAtoms        = std::vector<Atom>;
+    using CpuBranches     = std::vector<GpuBranch>;
+    using Buffer          = Gpu::Buffer;
+    //------------------------------------------------------------------------------------------------------------------
 
     public:
-
-        static constexpr uint32_t kLocalSize = 64;
-        //--------------------------------------------------------------------------------------------------------------
-
-        // outputBuffer kommt von der Scene und bleibt dort im Besitz. Der
-        // Simulator merkt sich nur die Handles und schreibt per Compute hinein.
-        Simulator(Parameter* param, VulkanEngine* engine, const Gpu::Buffer& outputBuffer);
+        
+        Simulator(Parameter* param, VulkanEngine* engine);
         ~Simulator();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -62,34 +71,50 @@ class Simulator
         // fertig ist; danach greift niemand mehr auf die Vulkan-Handles zu.
         void start();
         void stop();
-        //--------------------------------------------------------------------------------------------------------------
-
-        // Nicht besitzender Handle auf den Instanz-Buffer der Scene.
-        Gpu::Buffer output() const {return mOutput;}
-        uint32_t    outputCount() const;
+        bool swapInstances(Buffer& buffer);
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
+        bool buildBuffers();
+        void createPipelines();
+
         void run();
-        bool createPublishPipeline();
-        bool puplishOutPut();
+        bool initialise();
+        void genNormalDistribution();
+        
+        void updateInstances();
+        void step();
         //--------------------------------------------------------------------------------------------------------------
 
         std::thread     mThread{};
         Parameter*      mParameter{nullptr};
+        std::mt19937    mRandom;
         VulkanEngine*   mEngine{nullptr};
         ComputeContext* mCompute{nullptr};   // gehoert der VulkanEngine
         //--------------------------------------------------------------------------------------------------------------
 
-        Gpu::Buffer     mAtoms{};    // gehoert dem Simulator
-        Gpu::Buffer     mBranches{}; // gehoert dem Simulator, entsteht auf der GPU
-        Gpu::Buffer     mOutput{};   // gehoert der Scene
-        uint32_t        mAtomCount{0};
+        PipelinePtr    mUpdateInstancesPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
-        std::unique_ptr<ComputePipeline> mPublishPipeline{};
-        std::unique_ptr<Atom2OctantPass> mAtom2Octant{};
+        TreeBuilderPtr mTreeBuilder{nullptr};
+        AveragerPtr    mAverager{nullptr};
+        EnerGradPtr    mEnerGrad{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        CpuAtoms    mCpuAtoms{};
+        Buffer      mGpuAtoms{};
+        CpuBranches mCpuBranches{};
+        Buffer      mGpuBranches{};
+        //--------------------------------------------------------------------------------------------------------------
+ 
+        Buffer      mGpuInstances{};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // local parameter
+        float       mTheta{0.5};
+        float       mDt{1e-3};
+        Math::vec3  mBox;
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -1,0 +1,42 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile, glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+layout(local_size_x = WorkGroubSize) in;
+
+layout(set = 0, binding = 0) readonly buffer Atoms      {Atom     data[];} atomBuf;
+layout(set = 0, binding = 1)          buffer Instances  {Output   data[];} instanceBuf;
+//----------------------------------------------------------------------------------------------------------------------
+
+layout(push_constant) uniform PushConstants
+{
+    uint atomCount;
+    float bx;
+    float by;
+    float bz;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint threadId = gl_GlobalInvocationID.x;
+
+    if(threadId >= pc.atomCount) return;
+
+    instanceBuf.data[threadId].ax = atomBuf.data[threadId].ax;
+    instanceBuf.data[threadId].ay = atomBuf.data[threadId].ay;
+    instanceBuf.data[threadId].az = atomBuf.data[threadId].az;
+
+    instanceBuf.data[threadId].vx = atomBuf.data[threadId].vx;
+    instanceBuf.data[threadId].vy = atomBuf.data[threadId].vy;
+    instanceBuf.data[threadId].vz = atomBuf.data[threadId].vz;
+
+    instanceBuf.data[threadId].px = atomBuf.data[threadId].px / pc.bx;
+    instanceBuf.data[threadId].py = atomBuf.data[threadId].py / pc.by;
+    instanceBuf.data[threadId].pz = atomBuf.data[threadId].pz / pc.bz;
+}
+//----------------------------------------------------------------------------------------------------------------------

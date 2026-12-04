@@ -25,6 +25,7 @@ layout(set = 0, binding = 1)          buffer Orders     {uint     data[];} order
 layout(set = 0, binding = 2)          buffer Branches   {Branch   data[];} branchBuf;
 layout(set = 0, binding = 3)          buffer BranchAlloc{uint     data[];} branchAllocBuf;
 layout(set = 0, binding = 4) readonly buffer Levels     {Level    data[];} levelBuf;
+layout(set = 0, binding = 5)          buffer SortPos    {uint     data[];} sortPosBuf;
 
 layout(push_constant) uniform PushConstants
 {
@@ -132,6 +133,15 @@ void main()
         sBase = (count > 0u) ? atomicAdd(branchAllocBuf.data[0], count) : 0u;
 
         branchBuf.data[branchId].isBranchMask = mask;
+        branchBuf.data[branchId].branchOffset = sBase;
+
+        // Startposition jedes Oktanten im globalen (sortierten) Atom-Array.
+        // Wird sowohl vom Sortier-Pass als auch von der Kraft-Traversierung
+        // gebraucht; Leaf-Oktanten (Groesse 1) sind damit direkt adressierbar.
+        for(uint o = 0u; o < 8u; ++o)
+        {
+            branchBuf.data[branchId].atomOffsets[o] = sOffset[o];
+        }
     }
 
     memoryBarrierBuffer();
@@ -180,6 +190,12 @@ void main()
         {
             const uint idx = sBase + bitCount(sMask & ((1u << o) - 1u));
             atomBuf.data[atomId].parent = idx | (o << OctantOffsetBitNumber);
+        }
+        else
+        {
+            // Leaf-Oktant: Die Position im order-Array ist endgueltig. Der
+            // Sortier-Pass kann das Atom damit ohne Baumwissen einsortieren.
+            sortPosBuf.data[atomId] = dst;
         }
     }
 }

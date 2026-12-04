@@ -5,6 +5,8 @@
 #include "Simulation/Structures.h"
 #include "Simulation/InOutPutManager.h"
 #include "Simulation/TreeBuilder.h"
+#include "Simulation/Averager.h"
+#include "Simulation/EnerGrad.h"
 
 #include <algorithm>
 #include <atomic>
@@ -203,6 +205,44 @@ void CpuSimulator::initialise()
     builder.buildTree(tmpAtoms, mBox);
 //    end = std::chrono::steady_clock::now();
 //    printf("buildGpuTree():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+
+    // Schwerpunkt/Masse je Branch auf der GPU. EnerGrad liest diese Werte
+    // spaeter direkt aus den Branch-Records.
+    Averager averager(mEngine);
+
+    start = std::chrono::steady_clock::now();
+    const bool gpuComOk = averager.calculate
+    (
+        builder.gpuAtoms(),
+        builder.gpuBranches(),
+        builder.branchCount(),
+        builder.gpuLevels(),
+        builder.levelCount()
+    );
+    end = std::chrono::steady_clock::now();
+    printf("gpu center of mass:      %lfms (%s)\n",
+           std::chrono::duration<double, std::milli>(end - start).count(),
+           gpuComOk ? "ok" : "failed");
+
+    // Kraft auf der GPU. Der Baum liefert die bereits sortierten Atome und
+    // die Branch-Records als Device-Buffer; der Sim-Thread startet nur den
+    // Dispatch.
+    EnerGrad enerGrad(mEngine);
+
+    start = std::chrono::steady_clock::now();
+    const bool gpuForceOk = enerGrad.calculate
+    (
+        builder.gpuAtoms(),
+        builder.atomCount(),
+        builder.gpuBranches(),
+        builder.branchCount(),
+        mBox,
+        mTheta
+    );
+    end = std::chrono::steady_clock::now();
+    printf("gpu acceleration:        %lfms (%s)\n",
+           std::chrono::duration<double, std::milli>(end - start).count(),
+           gpuForceOk ? "ok" : "failed");
 
 
     start = std::chrono::steady_clock::now();

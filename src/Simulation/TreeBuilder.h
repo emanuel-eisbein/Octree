@@ -31,9 +31,9 @@ namespace Simulation { //-------------------------------------------------------
 // Workgroup-Anzahl fuer die naechste Ebene, sodass alle Ebenen in einem
 // einzigen Command-Buffer laufen. Der Host wartet nur einmal auf das Fence.
 //
-// Die Atome bleiben an ihrem Index; nur order/nextOrder werden umsortiert.
-// Ein Branch besitzt einen zusammenhaengenden Atom-Range [atomsOffset,
-// atomsOffset + atomsSize).
+// Am Ende des Builds sortiert treeSortAtoms.comp die Atome in Baumordnung.
+// Die Ergebnis-Buffer (Atome, Branches, Level) bleiben device-lokal und
+// koennen direkt von weiteren Compute-Passes (z. B. EnerGrad) gelesen werden.
 class TreeBuilder
 {
     using VulkanEngine    = Gpu::VulkanEngine;
@@ -67,9 +67,34 @@ class TreeBuilder
         bool buildTree(const std::vector<Atom>& atoms, const Math::vec3& box);
         //--------------------------------------------------------------------------------------------------------------
 
+        // Wie oben, aber die Atome liegen bereits als Device-Buffer vor. Der
+        // Builder kopiert sie innerhalb seines Command-Buffers in seinen
+        // internen Arbeitsbuffer; der Aufrufer-Buffer bleibt unveraendert.
+        bool buildTree(const Gpu::Buffer& atoms, uint32_t atomCount, const Math::vec3& box);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Ergebnisse des letzten buildTree()-Aufrufs. Die Referenzen bleiben
+        // gueltig, bis der Builder zerstoert oder erneut gebaut wird.
+        [[nodiscard]] const Gpu::Buffer& gpuAtoms()    const noexcept {return mSortedAtoms.bufferRef();}
+        [[nodiscard]] const Gpu::Buffer& gpuBranches() const noexcept {return mBranches.bufferRef();}
+        [[nodiscard]] const Gpu::Buffer& gpuLevels()   const noexcept {return mLevels.bufferRef();}
+        [[nodiscard]] uint32_t           atomCount()   const noexcept {return mAtomCount;}
+        [[nodiscard]] uint32_t           branchCount() const noexcept {return mBranchCount;}
+        [[nodiscard]] uint32_t           levelCount()  const noexcept {return mLevelCount;}
+        //--------------------------------------------------------------------------------------------------------------
+
     private:
 
         void createPipelines();
+        //--------------------------------------------------------------------------------------------------------------
+
+        bool buildTreeImpl
+        (
+            uint32_t             atomCount,
+            const Math::vec3&    box,
+            const std::vector<Atom>* hostAtoms,
+            const Gpu::Buffer*   deviceAtoms
+        );
         //--------------------------------------------------------------------------------------------------------------
 
         VulkanEngine*   mEngine{nullptr};
@@ -78,14 +103,20 @@ class TreeBuilder
 
         PipelinePtr mLevelPipeline{};
         PipelinePtr mPreparePipeline{};
+        PipelinePtr mSortPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
-        Atoms    mAtoms;
+        Atoms    mAtoms;          // Arbeitskopie waehrend des Builds
+        Atoms    mSortedAtoms;    // Atome in Baumordnung (Ergebnis)
         Levels   mLevels;
         Orders   mOrders;
+        Orders   mSortPos;
         Orders   mDispatchArgs;
         Orders   mBranchAlloc;
         Branches mBranches;
+        uint32_t mAtomCount{0};
+        uint32_t mBranchCount{0};
+        uint32_t mLevelCount{0};
         uint32_t mDeepestLevel{0};
         //--------------------------------------------------------------------------------------------------------------
 };

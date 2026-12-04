@@ -107,6 +107,20 @@ class ComputeContext
         void prepareBarrier();
         //--------------------------------------------------------------------------------------------------------------
 
+        // Kopiert einen Buffer innerhalb des aktuell aufgezeichneten
+        // Command-Buffers. Vor und nach der Kopie werden Speicherbarrieren
+        // gesetzt: vorherige Compute-Schreibzugriffe auf die Quelle werden
+        // sichtbar, das Ziel ist anschliessend wieder fuer Compute lesbar.
+        void copyBuffer
+        (
+            VkBuffer     source,
+            VkBuffer     destination,
+            VkDeviceSize size,
+            VkDeviceSize sourceOffset      = 0,
+            VkDeviceSize destinationOffset = 0
+        );
+        //--------------------------------------------------------------------------------------------------------------
+
         // Beendet den Command-Buffer, submitted ihn und wartet auf den Fence.
         bool submitAndWait();
         //--------------------------------------------------------------------------------------------------------------

@@ -391,6 +391,74 @@ void ComputeContext::prepareBarrier()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void ComputeContext::copyBuffer
+(
+    VkBuffer     source,
+    VkBuffer     destination,
+    VkDeviceSize size,
+    VkDeviceSize sourceOffset,
+    VkDeviceSize destinationOffset
+)
+{
+    Frame* frame = currentFrame();
+
+    if (frame == nullptr || !frame->recording || source == VK_NULL_HANDLE ||
+        destination == VK_NULL_HANDLE || size == 0)
+    {
+        return;
+    }
+
+    // Quelle wurde ggf. in einem frueheren Submit von einem Compute-Shader
+    // geschrieben. Die Barriere deckt wegen der Submission-Reihenfolge auch
+    // diesen Submit ab.
+    VkMemoryBarrier toTransfer = {};
+    toTransfer.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toTransfer.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    toTransfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+
+    vkCmdPipelineBarrier
+    (
+        frame->buffer,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0,
+        1,
+        &toTransfer,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+
+    VkBufferCopy region = {};
+    region.srcOffset = sourceOffset;
+    region.dstOffset = destinationOffset;
+    region.size      = size;
+
+    vkCmdCopyBuffer(frame->buffer, source, destination, 1, &region);
+
+    // Das Ziel wird anschliessend von Compute gelesen und beschrieben.
+    VkMemoryBarrier toCompute = {};
+    toCompute.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    toCompute.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toCompute.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+
+    vkCmdPipelineBarrier
+    (
+        frame->buffer,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        0,
+        1,
+        &toCompute,
+        0,
+        nullptr,
+        0,
+        nullptr
+    );
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 bool ComputeContext::submitAndWait()
 {
     Frame* frame = currentFrame();

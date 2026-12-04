@@ -1,0 +1,35 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Bringt die Atome am Ende des Baum-Baus in die Reihenfolge des Baums.
+//
+// Der Level-Pass schreibt fuer jedes Atom, das in einem Leaf-Oktanten landet,
+// seine endgueltige Position in sortPos. Das ist fuer alle Atome der Fall,
+// sobald der Baum fertig ist. Der Pass kopiert sie deshalb einfach an diese
+// Position; ein zweiter order-Puffer oder ein Ping-Pong-Halbieren entfaellt.
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly  buffer AtomsIn {Atom data[];} atomInBuf;
+layout(set = 0, binding = 1) writeonly buffer AtomsOut{Atom data[];} atomOutBuf;
+layout(set = 0, binding = 2) readonly  buffer SortPos {uint data[];} sortPosBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint atomCount;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint atomId = gl_GlobalInvocationID.x;
+
+    if(atomId >= pc.atomCount) return;
+
+    atomOutBuf.data[sortPosBuf.data[atomId]] = atomInBuf.data[atomId];
+}
+//----------------------------------------------------------------------------------------------------------------------

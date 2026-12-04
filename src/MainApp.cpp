@@ -392,7 +392,7 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
     if (!mEngine->bufferFactory()->createBuffer
     (
         instanceSize,
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
         &scene->instances,
         instanceFamilies,
@@ -402,18 +402,12 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
         throw std::runtime_error("MainApp: could not create the instance buffer");
     }
 
-    // TODO wieder einkommentieren wen GpuSimulator fertig ist
     // Der Simulator schreibt spaeter in scene->instances. Er wird hier
     // angelegt, aber erst durch den Start/Stop-Button gestartet.
-    //mSimulation = std::make_unique<Simulation::Simulator>
-    //(
-    //    &mWindow->guiParameter()->simulationParam,
-    //    mEngine,
-    //    scene->instances
-    //);
+    mSimulation = std::make_unique<Simulation::Simulator>(&mWindow->guiParameter()->simulationParam, mEngine);
 
     // TODO rausnehmen, wenn GpuSimulator fertig ist
-    mSimulation = std::make_unique<Simulation::CpuSimulator>(&mWindow->guiParameter()->simulationParam, mEngine);
+    //mSimulation = std::make_unique<Simulation::CpuSimulator>(&mWindow->guiParameter()->simulationParam, mEngine);
 
     return scene;
 }

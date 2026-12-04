@@ -33,6 +33,7 @@ class GpuArray
         [[nodiscard]] inline       T* data()         noexcept{return reinterpret_cast<      T*>( mBuffer.mappedMemory);}
         [[nodiscard]] inline const T* data()   const noexcept{return reinterpret_cast<const T*>( mBuffer.mappedMemory);}
         [[nodiscard]] inline VkBuffer buffer() const noexcept{return mBuffer.buffer;}
+        [[nodiscard]] inline const Buffer& bufferRef() const noexcept{return mBuffer;}
         //--------------------------------------------------------------------------------------------------------------
 
         [[nodiscard]] inline uint32_t size()  const noexcept { return mSize; }

@@ -1,91 +1,67 @@
 #include "Simulator.h"
-#include "Simulation/Atom2OctantPass.h"
-#include "Simulation/Inizialiser.h"
+//#include "Gpu/VulkanEngine.h"
+#include "Simulation/Structures.h"
+#include "Simulation/TreeBuilder.h"
+#include "Simulation/Averager.h"
+#include "Simulation/EnerGrad.h"
 #include "Gpu/BufferFactory.h"
-#include "Gpu/ComputeContext.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
-#include "Gpu/VulkanEngine.h"
+#include "Gpu/ComputeContext.h"
+#include "Graphics/Vertices.h"
 
 #include <atomic>
+#include <cassert>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
-#include <exception>
+#include <memory>
 #include <thread>
+#include <vulkan/vulkan_core.h>
 
 using namespace Simulation;
 using namespace Gpu;
 
-Simulator::Simulator(Parameter* param, VulkanEngine* engine, const Gpu::Buffer& outputBuffer)
+VkDescriptorSetLayoutBinding makeStorageBinding(uint32_t binding)
+{
+    VkDescriptorSetLayoutBinding result = {};
+
+    result.binding         = binding;
+    result.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    result.descriptorCount = 1;
+    result.stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
+
+    return result;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     : mParameter(param)
     , mEngine(engine)
     , mCompute((engine != nullptr) ? engine->computeContext() : nullptr)
-    , mOutput(outputBuffer)
+    , mRandom(std::random_device{}())
 {
-    // Die Publish-Pipeline wird hier auf dem aufrufenden (GUI-)Thread angelegt,
-    // nicht im Worker. Der Descriptor-Set wird erst in puplishOutPut() mit den
-    // tatsaechlichen Buffern beschrieben, weil mAtoms erst nach der
-    // Initialisierung existiert.
-    if (!createPublishPipeline())
-    {
-        fprintf(stderr, "Simulator: publish pipeline is not available\n");
-    }
+    assert(param != nullptr && engine != nullptr && mCompute != nullptr);
 
-    // Erster Pass der GPU-Simulation. Die Pipeline wird wie die Publish-
-    // Pipeline hier auf dem GUI-Thread gebaut; der Atom-Buffer existiert erst
-    // nach der Initialisierung im Worker.
-    mAtom2Octant = std::make_unique<Atom2OctantPass>(mEngine);
+    mTreeBuilder = std::make_unique<TreeBuilder>(engine);
+    mAverager    = std::make_unique<Averager>(engine);
+    mEnerGrad    = std::make_unique<EnerGrad>(engine);
 
-    if (!mAtom2Octant->isValid())
-    {
-        fprintf(stderr, "Simulator: atoms2Octant pipeline is not available\n");
-    }
+    createPipelines();
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 Simulator::~Simulator()
 {
     // Erst den Worker anhalten; danach greift niemand mehr auf die Handles zu.
-    stop();
+    stop(); 
 
-    // mAtoms und mBranches gehoeren dem Simulator. mOutput gehoert der Scene
-    // und wird dort freigegeben. Die Engine muss beim Abbau noch leben.
-    if (mEngine != nullptr && mEngine->bufferFactory() != nullptr)
-    {
-        mEngine->bufferFactory()->destroyBuffer(&mAtoms);
-        mEngine->bufferFactory()->destroyBuffer(&mBranches);
-    }
+    auto* factory = mEngine->bufferFactory();
 
-    // Die Pipeline muss vor der Engine zerstoert werden. Der unique_ptr macht
-    // das automatisch; die Factory lebt zu diesem Zeitpunkt noch, weil
-    // VulkanWindow die Simulation vor der Engine freigibt.
-}
-//----------------------------------------------------------------------------------------------------------------------
+    factory->destroyBuffer(&mGpuInstances);
+    factory->destroyBuffer(&mGpuBranches);
+    factory->destroyBuffer(&mGpuAtoms);
 
-bool Simulator::createPublishPipeline()
-{
-    // Set 0, Binding 0 = Atome (Storage, nur lesen)
-    // Set 0, Binding 1 = Output/Instanzen (Storage, nur schreiben)
-    VkDescriptorSetLayoutBinding bindings[2] = {};
-
-    bindings[0].binding         = 0;
-    bindings[0].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    bindings[0].descriptorCount = 1;
-    bindings[0].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
-
-    bindings[1].binding         = 1;
-    bindings[1].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    bindings[1].descriptorCount = 1;
-    bindings[1].stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
-
-    mPublishPipeline = mEngine->pipelineFactory()->createComputePipeline
-    (
-        mEngine->renderShaderDir() + "publish.comp.spv",
-        bindings,
-        2,
-        sizeof(Math::vec3) + sizeof(uint32_t)
-    );
-
-    return mPublishPipeline != nullptr;
+    mUpdateInstancesPipeline.reset(nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -120,9 +96,143 @@ void Simulator::stop()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-uint32_t Simulator::outputCount() const
+bool Simulator::buildBuffers()
 {
-    return mAtomCount;
+    auto* factory = mEngine->bufferFactory();
+
+    const VkFlags usage =   VK_BUFFER_USAGE_TRANSFER_SRC_BIT | 
+                            VK_BUFFER_USAGE_TRANSFER_DST_BIT | 
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+
+    const VkFlags accessFlags = VK_ACCESS_SHADER_READ_BIT   |
+                                VK_ACCESS_SHADER_WRITE_BIT  |
+                                VK_ACCESS_TRANSFER_READ_BIT |
+                                VK_ACCESS_TRANSFER_WRITE_BIT;
+
+    uint32_t instanceFamilies[2] =
+    {
+        mEngine->graphicsQueueFamilyIndex(),
+        mEngine->computeQueueFamilyIndex()
+    };
+
+    uint32_t instanceFamilyCount = 0;
+
+    if (mEngine->hasComputeQueue() && instanceFamilies[0] != instanceFamilies[1])
+    {
+        instanceFamilyCount = 2;
+    }
+
+    if (!factory->createBuffer
+    (
+        mTreeBuilder->atomCount() * sizeof(Atom), 
+        usage, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mGpuAtoms,
+        instanceFamilies,
+        instanceFamilyCount
+    )) return false;
+
+    if(!factory->copyBuffer
+    (
+        mTreeBuilder->gpuAtoms().buffer, 
+        mGpuAtoms.buffer, 
+        mTreeBuilder->atomCount() * sizeof(Atom), 
+        VK_PIPELINE_STAGE_HOST_BIT, 
+        VK_ACCESS_HOST_WRITE_BIT, 
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
+        accessFlags, 
+        mEngine->computeQueue(), 
+        mEngine->computeQueueFamilyIndex()
+    )) 
+    {
+        factory->destroyBuffer(&mGpuAtoms);
+        return false;
+    }
+
+    if (!factory->createBuffer
+    (
+        mTreeBuilder->branchCount() * sizeof(GpuBranch), 
+        usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mGpuBranches,
+        instanceFamilies,
+        instanceFamilyCount
+    )) 
+    {
+        factory->destroyBuffer(&mGpuAtoms);
+        return false;
+    }
+
+    if(!factory->copyBuffer
+    (
+        mTreeBuilder->gpuBranches().buffer, 
+        mGpuBranches.buffer, 
+        mTreeBuilder->branchCount() * sizeof(Atom), 
+        VK_PIPELINE_STAGE_HOST_BIT, 
+        VK_ACCESS_HOST_WRITE_BIT, 
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
+        accessFlags, 
+        mEngine->computeQueue(), 
+        mEngine->computeQueueFamilyIndex()
+    ))
+    {
+        factory->destroyBuffer(&mGpuAtoms);
+        factory->destroyBuffer(&mGpuBranches);
+        return false;
+    }
+
+    if(!factory->createBuffer
+    (
+        mTreeBuilder->atomCount() * sizeof(Graphics::RenderInstanceVertex), 
+        usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mGpuInstances,
+        instanceFamilies,
+        instanceFamilyCount
+    ))
+    {
+        factory->destroyBuffer(&mGpuBranches);
+        factory->destroyBuffer(&mGpuAtoms);
+        return false;
+    }
+
+    return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool Simulator::swapInstances(Buffer& buffer)
+{
+    if (mGpuInstances.size != buffer.size) return false;
+    if (mGpuInstances.buffer == VK_NULL_HANDLE) return false;
+    if (buffer.buffer == VK_NULL_HANDLE) return false;
+
+    // Nicht nur das Memory-Handle tauschen: vkBindBufferMemory bindet den
+    // Speicher dauerhaft an einen konkreten VkBuffer. Ein Tausch der
+    // Memory-Handles wuerde den Renderer weiterhin auf den alten (leeren)
+    // VkBuffer zeigen lassen - alle Instanzen landen dann bei (0,0,0).
+    // Der komplette Buffer wird getauscht, damit der Renderer den Buffer mit
+    // den hochgeladenen Daten sieht und der naechste Upload in den alten
+    // Renderer-Buffer schreibt (Double-Buffering).
+    std::swap(mGpuInstances, buffer);
+    return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::createPipelines()
+{
+    auto* pipelines = mEngine->pipelineFactory();
+    const std::string& shaderDir = mEngine->renderShaderDir();
+
+    VkDescriptorSetLayoutBinding bindings[2];
+    for (uint32_t i = 0; i < 2; ++i) bindings[i] = makeStorageBinding(i);
+
+    mUpdateInstancesPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "updateInstances.comp.spv",
+        bindings,
+        2,
+        sizeof(float) * 4
+    );
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -134,56 +244,12 @@ void Simulator::run()
 
     if (!isInitzialsed)
     {
-        Initializer initer(mParameter, mEngine);
-
-        // Buffer-Erzeugung kann fehlschlagen (kein Speichertyp, Vulkan-Fehler).
-        // Eine Exception darf den Thread nicht verlassen, sonst beendet
-        // std::terminate das ganze Programm.
-        try
+        if(initialise())
         {
-            initer.genNormalDistribution();
-            mAtoms     = initer.createAtomsBuffer();
-            mAtomCount = initer.atomCount();
+            mParameter->isInitzialsed.store(true, std::memory_order_release);
+            updateInstances();
         }
-        catch (const std::exception& error)
-        {
-            fprintf(stderr, "Simulator: initialization failed: %s\n", error.what());
-            mParameter->isRunning.store(false, std::memory_order_release);
-            return;
-        }
-
-        // Erster GPU-Pass: Oktant jedes Atoms bezueglich der Boxmitte. Die
-        // Atome liegen symmetrisch um den Ursprung (genNormalDistribution),
-        // der Mittelpunkt der Box ist deshalb (0,0,0). Das Ergebnis steht in
-        // Atom::parent; der folgende Oktree-Sort laesst das Feld unveraendert.
-        if (mAtom2Octant == nullptr || !mAtom2Octant->run(mAtoms, mAtomCount, 0, Math::vec3{0.f}))
-        {
-            fprintf(stderr, "Simulator: atoms2Octant pass failed\n");
-            mParameter->isRunning.store(false, std::memory_order_release);
-            return;
-        }
-
-        // Sortieren und Oktree-Bau komplett auf der GPU. Der Atom-Buffer
-        // wird dabei in-place umsortiert; es gibt keinen Readback.
-        mBranches = initer.sortAtomsOnGpu(mAtoms);
-
-        if (mBranches.buffer == VK_NULL_HANDLE)
-        {
-            fprintf(stderr, "Simulator: GPU octree sort failed\n");
-            mParameter->isRunning.store(false, std::memory_order_release);
-            return;
-        }
-
-        // Atome -> Output auf der GPU kopieren. Weil vorher sortiert wurde,
-        // stimmt die Reihenfolge im Instanz-Buffer mit den Branch-Ranges
-        // im Oktree ueberein.
-        if (!puplishOutPut())
-        {
-            mParameter->isRunning.store(false, std::memory_order_release);
-            return;
-        }
-
-        mParameter->isInitzialsed.store(true, std::memory_order_release);
+        else isRunning = false;
     }
 
     while (isRunning)
@@ -199,63 +265,140 @@ void Simulator::run()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool Simulator::puplishOutPut()
+bool Simulator::initialise()
 {
-    const Math::vec3 box = mParameter->box.load(std::memory_order_relaxed);
+    auto start = std::chrono::steady_clock::now();
+    genNormalDistribution();
+    auto end = std::chrono::steady_clock::now();
+    printf("genNormalDistribution(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-    if (mCompute == nullptr || !mCompute->isValid())
-    {
-        fprintf(stderr, "Simulator: no compute context for publishing\n");
-        return false;
-    }
+    // genNormalDistribution() legt die Box fest; die lokalen Parameter
+    // muessen deshalb erst danach geladen werden.
+    mTheta = mParameter->theta.load(std::memory_order_relaxed);
+    mBox   = mParameter->box.load(std::memory_order_relaxed);
+    mDt    = mParameter->dt.load(std::memory_order_relaxed);
 
-    if (mPublishPipeline == nullptr)
-    {
-        fprintf(stderr, "Simulator: no publish pipeline\n");
-        return false;
-    }
+    start = std::chrono::steady_clock::now();
+    if (!mTreeBuilder->buildTree(mCpuAtoms, mBox)) return false;
+    end = std::chrono::steady_clock::now();
+    printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-    if (mAtoms.buffer == VK_NULL_HANDLE || mOutput.buffer == VK_NULL_HANDLE || mAtomCount == 0)
-    {
-        fprintf(stderr, "Simulator: atom or output buffer is missing\n");
-        return false;
-    }
+    start = std::chrono::steady_clock::now();
+    if (!buildBuffers()) return false;
+    end = std::chrono::steady_clock::now();
+    printf("buildBuffers():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-    // Set 0, Binding 0 = Atome, Binding 1 = Output. Die Descriptor-Sets werden
-    // hier geschrieben, nicht pro Frame; der Context kennt nur das Device.
-    if (!mCompute->setStorageBuffer(*mPublishPipeline, 0, mAtoms.buffer) ||
-        !mCompute->setStorageBuffer(*mPublishPipeline, 1, mOutput.buffer))
-    {
-        fprintf(stderr, "Simulator: could not bind the publish buffers\n");
-        return false;
-    }
+    start = std::chrono::steady_clock::now();
+    if (!mAverager->calculate
+        (
+            mGpuAtoms, 
+            mGpuBranches, 
+            mTreeBuilder->branchCount(), 
+            mTreeBuilder->gpuLevels(), 
+            mTreeBuilder->levelCount()
+        )
+    ) return false;
+    end = std::chrono::steady_clock::now();
+    printf("calculateCom():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-    const uint32_t groupCount = (mAtomCount + kLocalSize - 1) / kLocalSize;
+    start = std::chrono::steady_clock::now();
+    if (!mEnerGrad->calculate
+        (
+            mGpuAtoms, 
+            mTreeBuilder->atomCount(), 
+            mGpuBranches,
+            mTreeBuilder->branchCount(),
+            mBox, 
+            mTheta
+        ) 
+    ) return false;
+    end = std::chrono::steady_clock::now();
+    printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-    if (!mCompute->begin())
-    {
-        return false;
-    }
-
-    mCompute->bind(*mPublishPipeline);
-
-    // Box zuerst (Offset 0), count direkt dahinter (Offset 12). push() zaehlt
-    // den Offset selbst weiter; die Reihenfolge entspricht dem Shader.
-    mCompute->push(&box, sizeof(box));
-    mCompute->push(&mAtomCount, sizeof(mAtomCount));
-    mCompute->dispatch(groupCount);
-
-    // Keine Barrier hier: Die reine Compute-Familie unterstuetzt die
-    // VERTEX_INPUT-Stage nicht. Der Host wartet im Context per Fence; die
-    // Sichtbarmachung fuer den Vertex-Input passiert im Renderer auf der
-    // Graphics-Queue (siehe VulkanRenderer::startNextFrame).
-    if (!mCompute->submitAndWait())
-    {
-        fprintf(stderr, "Simulator: publishing failed\n");
-        return false;
-    }
-
-    printf("Simulator: published %u atom instances to the GPU\n", mAtomCount);
     return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::genNormalDistribution()
+{
+    using namespace Math;
+
+    const auto  nAtoms = mParameter->nAtoms.load(std::memory_order_relaxed);
+    const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
+    const float boxDim = cbrt(1.f*nAtoms) * freelength;
+    const auto  box = vec3(boxDim, boxDim, boxDim);
+    const float rStandard = 0.05f;
+    const float rMax2     = boxDim * boxDim * 1.f / 16;
+
+    mParameter->box.store(box, std::memory_order_relaxed);
+    mCpuAtoms.clear();
+    mCpuAtoms.resize(nAtoms);
+
+    // Die Verteilungen einmal anlegen statt pro Atom und Versuch.
+    std::normal_distribution<float> distX(0.f, box.x * rStandard);
+    std::normal_distribution<float> distY(0.f, box.y * rStandard);
+    std::normal_distribution<float> distZ(0.f, box.z * rStandard);
+    //std::normal_distribution<float> distM(1.f, 1.f);
+
+    // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
+    for (int i = 0; i < int(nAtoms); ++i)
+    {
+        while (true)
+        {
+            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)};
+
+            if (dot(p, p) < rMax2)
+            {
+                mCpuAtoms[i].pos  = p;
+                mCpuAtoms[i].mass = 1.f; //std::max(distM(mRandom), 1.f);
+                break;
+            }
+        }
+    }
+
+    printf("Atoms ready!\n");
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::updateInstances()
+{
+    bool isOutPutReady = mParameter->isOutPutReady.load(std::memory_order_relaxed);
+    
+    if(isOutPutReady) return;
+
+    const struct Push
+    {
+        uint32_t atomCount;
+        float bx; 
+        float by; 
+        float bz;
+    } push
+    {
+        mTreeBuilder->atomCount(), 
+        mBox.x, 
+        mBox.y, 
+        mBox.z
+    };
+
+    isOutPutReady = mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 0, mGpuAtoms.buffer) ||
+                    mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 1, mGpuInstances.buffer);
+    
+    if(!isOutPutReady) return;
+
+    isOutPutReady = mCompute->begin();
+    if(!isOutPutReady) return;
+
+    mCompute->bind(*mUpdateInstancesPipeline);
+    mCompute->push(&push, sizeof(Push));
+
+    isOutPutReady = mCompute->submitAndWait();
+
+    mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::step()
+{
+
 }
 //----------------------------------------------------------------------------------------------------------------------

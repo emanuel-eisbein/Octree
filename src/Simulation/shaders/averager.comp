@@ -1,0 +1,91 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Schwerpunkt und Gesamtmasse je Branch.
+//
+// Ein Thread berechnet genau einen Branch. Der Host dispatcht die Ebenen von
+// der tiefsten zur Wurzel; zwischen den Ebenen macht eine Speicherbarriere
+// die Kind-Werte sichtbar. Ein Branch summiert deshalb nur bereits fertige
+// Beitraege:
+//
+//   - Kind-Branch:  mass und Schwerpunkt des Kindes,
+//   - Leaf-Oktant:  das eine Atom, das in diesem Oktanten liegt.
+//
+// Danach gilt Branch.px/py/pz = Summe(m_i * x_i) / Summe(m_i) und
+// Branch.mass = Summe(m_i).
+layout(local_size_x = 128) in;
+
+layout(set = 0, binding = 0) readonly buffer Atoms   {Atom   data[];} atomBuf;
+layout(set = 0, binding = 1)          buffer Branches{Branch data[];} branchBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint begin;
+    uint end;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint branchId = pc.begin + gl_GlobalInvocationID.x;
+
+    if(branchId >= pc.end) return;
+
+    const uint  mask = branchBuf.data[branchId].isBranchMask;
+    const uint  base = branchBuf.data[branchId].atomsOffset;
+    const uint  size = branchBuf.data[branchId].atomsSize;
+    const uint  childBase = branchBuf.data[branchId].branchOffset;
+
+    float mass = 0.f;
+    vec3  com  = vec3(0.f);
+
+    for(uint o = 0u; o < 8u; ++o)
+    {
+        const uint off  = branchBuf.data[branchId].atomOffsets[o];
+        const uint next = (o < 7u)
+                        ? branchBuf.data[branchId].atomOffsets[o + 1u]
+                        : base + size;
+
+        if(next == off) continue; // leerer Oktant
+
+        if((mask & (1u << o)) != 0u)
+        {
+            // Kind-Branch: bereits im vorherigen (tieferen) Level berechnet.
+            const uint child = childBase + bitCount(mask & ((1u << o) - 1u));
+
+            const float childMass = branchBuf.data[child].mass;
+
+            mass += childMass;
+            com  += vec3(branchBuf.data[child].px,
+                         branchBuf.data[child].py,
+                         branchBuf.data[child].pz) * childMass;
+        }
+        else
+        {
+            // Leaf-Oktant enthaelt genau ein Atom.
+            const float atomMass = atomBuf.data[off].mass;
+
+            mass += atomMass;
+            com  += vec3(atomBuf.data[off].px,
+                         atomBuf.data[off].py,
+                         atomBuf.data[off].pz) * atomMass;
+        }
+    }
+
+    branchBuf.data[branchId].mass = mass;
+
+    if(mass > 0.f)
+    {
+        com /= mass;
+
+        branchBuf.data[branchId].px = com.x;
+        branchBuf.data[branchId].py = com.y;
+        branchBuf.data[branchId].pz = com.z;
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
