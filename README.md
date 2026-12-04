@@ -10,6 +10,9 @@ The project started as a hands-on Vulkan/Qt port of a Metal tutorial and grew
 into a GPU compute playground. The German companion documents live in
 [`docs/`](docs/).
 
+> **Branch note:** This is the Linux/Vulkan implementation (`linux-vulkan`).
+> The early macOS/Metal prototypes are not part of this repository.
+
 ## Features
 
 - **GPU-resident Barnes–Hut simulation** with a BFS octree built entirely in
@@ -166,7 +169,6 @@ src/
 docs/
   vulkan-qt-tutorial.md      German Vulkan/Qt tutorial
   gpu-simulation-guide.md    German guide to the GPU Barnes–Hut port
-MacSources/       early Metal prototypes (not part of the build)
 ```
 
 ## Documentation
@@ -178,8 +180,8 @@ MacSources/       early Metal prototypes (not part of the build)
 
 ## Notes and limitations
 
-- The macOS/Metal backend is only stubbed (`MacSources/`); the CMake target
-  builds the Vulkan backend.
+- This branch targets Linux/Vulkan only; the early macOS/Metal prototypes are
+  not included in the repository.
 - Simulation data is single precision (FP32) with 32-bit atomics for broad
   desktop-GPU compatibility.
 - `CpuSimulator` is kept as a reference implementation and is not wired into
