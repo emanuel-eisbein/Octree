@@ -1,0 +1,55 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Zweiter Teil des Predictor-Corrector-Schritts:
+//
+//   acc   = old.acc / 3 + next.acc / 6
+//   next.pos = old.pos + old.vel * dt + acc * dt^2
+//   error = |next.pos - alter next.pos| / dt
+//
+// old ist der sortierte Baum-Zustand, next der aktuelle Praediktor/Korrektor.
+// Die Fehler landen pro Atom in einem separaten Buffer; reduceMaxError.comp
+// reduziert sie anschliessend auf das Maximum.
+layout(local_size_x = WorkGroubSize) in;
+
+layout(set = 0, binding = 0) readonly buffer AtomsOld {Atom data[];} oldBuf;
+layout(set = 0, binding = 1)          buffer AtomsNext{Atom data[];} nextBuf;
+layout(set = 0, binding = 2) writeonly buffer Errors  {float data[];} errorBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint  atomCount;
+    float dt;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint atomId = gl_GlobalInvocationID.x;
+
+    if(atomId >= pc.atomCount) return;
+
+    const Atom oldAtom = oldBuf.data[atomId];
+    Atom       nextAtom = nextBuf.data[atomId];
+
+    const vec3 acc = vec3(oldAtom.ax, oldAtom.ay, oldAtom.az) / 3.f +
+                     vec3(nextAtom.ax, nextAtom.ay, nextAtom.az) / 6.f;
+
+    const vec3 oldPos = vec3(nextAtom.px, nextAtom.py, nextAtom.pz);
+    const vec3 newPos = vec3(oldAtom.px, oldAtom.py, oldAtom.pz) +
+                        vec3(oldAtom.vx, oldAtom.vy, oldAtom.vz) * pc.dt +
+                        acc * (pc.dt * pc.dt);
+
+    nextAtom.px = newPos.x;
+    nextAtom.py = newPos.y;
+    nextAtom.pz = newPos.z;
+
+    nextBuf.data[atomId] = nextAtom;
+    errorBuf.data[atomId] = length(newPos - oldPos) / pc.dt;
+}
+//----------------------------------------------------------------------------------------------------------------------

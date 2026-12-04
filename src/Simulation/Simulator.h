@@ -77,6 +77,7 @@ class Simulator
     private:
 
         bool buildBuffers();
+        void releaseBuffers();
         void createPipelines();
 
         void run();
@@ -99,6 +100,10 @@ class Simulator
         //--------------------------------------------------------------------------------------------------------------
 
         PipelinePtr    mUpdateInstancesPipeline{};
+        PipelinePtr    mFirstIntegralPipeline{};
+        PipelinePtr    mSecondIntegralPipeline{};
+        PipelinePtr    mReduceMaxErrorPipeline{};
+        PipelinePtr    mIntegrateVelocitiesPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
         TreeBuilderPtr mTreeBuilder{nullptr};
@@ -109,6 +114,8 @@ class Simulator
         CpuAtoms    mCpuAtoms{};
         Buffer      mGpuAtoms{};
         Buffer      mNextGpuAtoms{};
+        Buffer      mGpuErrors{};
+        Buffer      mGpuMaxError{};
         CpuBranches mCpuBranches{};
         Buffer      mGpuBranches{};
         //--------------------------------------------------------------------------------------------------------------

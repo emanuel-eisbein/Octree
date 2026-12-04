@@ -1,0 +1,56 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Maximaler Fehler eines Iterationsschritts. Bewusst nur eine Workgroup:
+// Der Fehler-Buffer ist hoechstens ein float pro Atom, und die Reduktion ist
+// im Vergleich zu COM/Kraft vernachlaessigbar. Dafuer braucht der Pass keine
+// Atomics und kein Reset des Ziel-Buffers.
+layout(local_size_x = WorkGroubSize) in;
+
+layout(set = 0, binding = 0) readonly buffer Errors  {float data[];} errorBuf;
+layout(set = 0, binding = 1) writeonly buffer MaxError{float data[];} maxBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint atomCount;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+shared float sMax[WorkGroubSize];
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint tid = gl_LocalInvocationID.x;
+
+    float localMax = 0.f;
+
+    for(uint i = tid; i < pc.atomCount; i += WorkGroubSize)
+    {
+        localMax = max(localMax, errorBuf.data[i]);
+    }
+
+    sMax[tid] = localMax;
+    barrier();
+
+    for(uint stride = WorkGroubSize / 2u; stride > 0u; stride >>= 1u)
+    {
+        if(tid < stride)
+        {
+            sMax[tid] = max(sMax[tid], sMax[tid + stride]);
+        }
+
+        barrier();
+    }
+
+    if(tid == 0u)
+    {
+        maxBuf.data[0] = sMax[0];
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------

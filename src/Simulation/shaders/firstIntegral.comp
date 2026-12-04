@@ -1,0 +1,44 @@
+#version 450
+
+// Schaltet #include fuer glslangValidator frei. glslc erlaubt Includes ohne
+// diese Zeile; glslangValidator (Fallback in CMakeLists.txt) nicht.
+#extension GL_GOOGLE_include_directive : require
+
+#include "Simulation/Structures.h"
+
+// Erster Teil des Predictor-Corrector-Schritts:
+//
+//   next.pos = old.pos + old.vel * dt + old.acc * dt^2 / 2
+//
+// old ist der sortierte Baum-Zustand (TreeBuilder::gpuAtoms()), next der
+// Praediktor-Buffer. Alle uebrigen Felder (vel, acc, mass, parent, ...)
+// werden unveraendert uebernommen.
+layout(local_size_x = WorkGroubSize) in;
+
+layout(set = 0, binding = 0) readonly buffer AtomsOld {Atom data[];} oldBuf;
+layout(set = 0, binding = 1) writeonly buffer AtomsNext{Atom data[];} nextBuf;
+
+layout(push_constant) uniform PushConstants
+{
+    uint  atomCount;
+    float dt;
+} pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+void main()
+{
+    const uint atomId = gl_GlobalInvocationID.x;
+
+    if(atomId >= pc.atomCount) return;
+
+    Atom atom = oldBuf.data[atomId];
+
+    const float dt2 = pc.dt * pc.dt;
+
+    atom.px += atom.vx * pc.dt + atom.ax * dt2 * 0.5f;
+    atom.py += atom.vy * pc.dt + atom.ay * dt2 * 0.5f;
+    atom.pz += atom.vz * pc.dt + atom.az * dt2 * 0.5f;
+
+    nextBuf.data[atomId] = atom;
+}
+//----------------------------------------------------------------------------------------------------------------------

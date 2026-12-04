@@ -166,6 +166,10 @@ set(SHADER_NAMES
     "Simulation/shaders/treeSortAtoms.comp"
     "Simulation/shaders/averager.comp"
     "Simulation/shaders/enerGrad.comp"
+    "Simulation/shaders/firstIntegral.comp"
+    "Simulation/shaders/secondIntegral.comp"
+    "Simulation/shaders/reduceMaxError.comp"
+    "Simulation/shaders/integrateVelocities.comp"
     "Simulation/shaders/updateInstances.comp"
 )
 

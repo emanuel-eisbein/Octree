@@ -10,8 +10,10 @@
 #include "Graphics/Vertices.h"
 
 #include <atomic>
+#include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -35,6 +37,21 @@ VkDescriptorSetLayoutBinding makeStorageBinding(uint32_t binding)
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+struct AtomPassPush
+{
+    uint32_t atomCount;
+    float    dt;
+};
+static_assert(sizeof(AtomPassPush) == 8, "AtomPassPush must match the integral shaders");
+//----------------------------------------------------------------------------------------------------------------------
+
+struct ReduceErrorPush
+{
+    uint32_t atomCount;
+};
+static_assert(sizeof(ReduceErrorPush) == 4, "ReduceErrorPush must match reduceMaxError.comp");
+//----------------------------------------------------------------------------------------------------------------------
+
 Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     : mParameter(param)
     , mEngine(engine)
@@ -56,13 +73,26 @@ Simulator::~Simulator()
     // Erst den Worker anhalten; danach greift niemand mehr auf die Handles zu.
     stop(); 
 
+    releaseBuffers();
+
+    mUpdateInstancesPipeline.reset(nullptr);
+    mFirstIntegralPipeline.reset(nullptr);
+    mSecondIntegralPipeline.reset(nullptr);
+    mReduceMaxErrorPipeline.reset(nullptr);
+    mIntegrateVelocitiesPipeline.reset(nullptr);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::releaseBuffers()
+{
     auto* factory = mEngine->bufferFactory();
 
     factory->destroyBuffer(&mGpuInstances);
+    factory->destroyBuffer(&mGpuMaxError);
+    factory->destroyBuffer(&mGpuErrors);
+    factory->destroyBuffer(&mNextGpuAtoms);
     factory->destroyBuffer(&mGpuBranches);
     factory->destroyBuffer(&mGpuAtoms);
-
-    mUpdateInstancesPipeline.reset(nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -123,9 +153,14 @@ bool Simulator::buildBuffers()
         instanceFamilyCount = 2;
     }
 
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    // Aktueller Zustand (sortiert, Baumordnung) und Praediktor-/Korrektor-
+    // Ziel. Beide werden im Schritt getauscht; deshalb identische Groesse,
+    // Nutzung und Queue-Familien.
     if (!factory->createBuffer
     (
-        mTreeBuilder->atomCount() * sizeof(Atom), 
+        atomCount * sizeof(Atom), 
         usage, 
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
         &mGpuAtoms,
@@ -137,7 +172,7 @@ bool Simulator::buildBuffers()
     (
         mTreeBuilder->gpuAtoms().buffer, 
         mGpuAtoms.buffer, 
-        mTreeBuilder->atomCount() * sizeof(Atom), 
+        atomCount * sizeof(Atom), 
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 
         VK_ACCESS_SHADER_WRITE_BIT, 
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
@@ -146,7 +181,48 @@ bool Simulator::buildBuffers()
         mEngine->computeQueueFamilyIndex()
     )) 
     {
-        factory->destroyBuffer(&mGpuAtoms);
+        releaseBuffers();
+        return false;
+    }
+
+    if (!factory->createBuffer
+    (
+        atomCount * sizeof(Atom), 
+        usage, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mNextGpuAtoms,
+        instanceFamilies,
+        instanceFamilyCount
+    )) 
+    {
+        releaseBuffers();
+        return false;
+    }
+
+    // Ein Fehler pro Atom, den reduceMaxError.comp auf ein Maximum reduziert.
+    if (!factory->createBuffer
+    (
+        atomCount * sizeof(float), 
+        usage, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mGpuErrors
+    )) 
+    {
+        releaseBuffers();
+        return false;
+    }
+
+    // Kleines Ergebnis-Buffer, host-sichtbar und coherent: Der Simulator-Thread
+    // liest den maximalen Fehler nach dem Fence direkt aus dem Mapping.
+    if (!factory->createBuffer
+    (
+        sizeof(float), 
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
+        &mGpuMaxError
+    )) 
+    {
+        releaseBuffers();
         return false;
     }
 
@@ -160,7 +236,7 @@ bool Simulator::buildBuffers()
         instanceFamilyCount
     )) 
     {
-        factory->destroyBuffer(&mGpuAtoms);
+        releaseBuffers();
         return false;
     }
 
@@ -177,14 +253,13 @@ bool Simulator::buildBuffers()
         mEngine->computeQueueFamilyIndex()
     ))
     {
-        factory->destroyBuffer(&mGpuAtoms);
-        factory->destroyBuffer(&mGpuBranches);
+        releaseBuffers();
         return false;
     }
 
     if(!factory->createBuffer
     (
-        mTreeBuilder->atomCount() * sizeof(Graphics::RenderInstanceVertex), 
+        atomCount * sizeof(Graphics::RenderInstanceVertex), 
         usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
         &mGpuInstances,
@@ -192,8 +267,7 @@ bool Simulator::buildBuffers()
         instanceFamilyCount
     ))
     {
-        factory->destroyBuffer(&mGpuBranches);
-        factory->destroyBuffer(&mGpuAtoms);
+        releaseBuffers();
         return false;
     }
 
@@ -224,8 +298,8 @@ void Simulator::createPipelines()
     auto* pipelines = mEngine->pipelineFactory();
     const std::string& shaderDir = mEngine->renderShaderDir();
 
-    VkDescriptorSetLayoutBinding bindings[2];
-    for (uint32_t i = 0; i < 2; ++i) bindings[i] = makeStorageBinding(i);
+    VkDescriptorSetLayoutBinding bindings[3];
+    for (uint32_t i = 0; i < 3; ++i) bindings[i] = makeStorageBinding(i);
 
     mUpdateInstancesPipeline = pipelines->createComputePipeline
     (
@@ -234,6 +308,44 @@ void Simulator::createPipelines()
         2,
         sizeof(float) * 4
     );
+
+    mFirstIntegralPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "firstIntegral.comp.spv",
+        bindings,
+        2,
+        sizeof(AtomPassPush)
+    );
+
+    mSecondIntegralPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "secondIntegral.comp.spv",
+        bindings,
+        3,
+        sizeof(AtomPassPush)
+    );
+
+    mReduceMaxErrorPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "reduceMaxError.comp.spv",
+        bindings,
+        2,
+        sizeof(ReduceErrorPush)
+    );
+
+    mIntegrateVelocitiesPipeline = pipelines->createComputePipeline
+    (
+        shaderDir + "integrateVelocities.comp.spv",
+        bindings,
+        2,
+        sizeof(AtomPassPush)
+    );
+
+    assert(mUpdateInstancesPipeline     != nullptr);
+    assert(mFirstIntegralPipeline       != nullptr);
+    assert(mSecondIntegralPipeline      != nullptr);
+    assert(mReduceMaxErrorPipeline      != nullptr);
+    assert(mIntegrateVelocitiesPipeline != nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -255,7 +367,11 @@ void Simulator::run()
 
     while (isRunning)
     {
+        auto start = std::chrono::steady_clock::now();
         step();
+        auto end = std::chrono::steady_clock::now();
+        printf("simulation step: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+
         updateInstances();
         
         // hier nicht blockierend lesen, wenn gerade geschrieben wird weiter machen und beim nächsten mal lesen
@@ -397,25 +513,165 @@ void Simulator::updateInstances()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+void Simulator::firstIntegral()
+{
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u) return;
+
+    const AtomPassPush push{atomCount, mDt};
+
+    // old = frisch sortierter Baum-Zustand, next = Praediktor.
+    if (!mCompute->setStorageBuffer(*mFirstIntegralPipeline, 0, mTreeBuilder->gpuAtoms().buffer) ||
+        !mCompute->setStorageBuffer(*mFirstIntegralPipeline, 1, mNextGpuAtoms.buffer))
+    {
+        fprintf(stderr, "firstIntegral: could not bind the buffers\n");
+        return;
+    }
+
+    if (!mCompute->begin()) return;
+
+    mCompute->bind(*mFirstIntegralPipeline);
+    mCompute->push(&push, sizeof(push));
+    mCompute->dispatch((atomCount + WorkGroubSize - 1u) / WorkGroubSize);
+
+    if (!mCompute->submitAndWait())
+    {
+        fprintf(stderr, "firstIntegral: dispatch failed\n");
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::secondIntegral()
+{
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u) return;
+
+    const AtomPassPush push{atomCount, mDt};
+
+    // old = Baum-Zustand, next = aktueller Praediktor/Korrektor,
+    // errors = Fehler pro Atom fuer reduceMaxError().
+    if (!mCompute->setStorageBuffer(*mSecondIntegralPipeline, 0, mTreeBuilder->gpuAtoms().buffer) ||
+        !mCompute->setStorageBuffer(*mSecondIntegralPipeline, 1, mNextGpuAtoms.buffer)    ||
+        !mCompute->setStorageBuffer(*mSecondIntegralPipeline, 2, mGpuErrors.buffer))
+    {
+        fprintf(stderr, "secondIntegral: could not bind the buffers\n");
+        return;
+    }
+
+    if (!mCompute->begin()) return;
+
+    mCompute->bind(*mSecondIntegralPipeline);
+    mCompute->push(&push, sizeof(push));
+    mCompute->dispatch((atomCount + WorkGroubSize - 1u) / WorkGroubSize);
+
+    if (!mCompute->submitAndWait())
+    {
+        fprintf(stderr, "secondIntegral: dispatch failed\n");
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+float Simulator::reduceMaxError()
+{
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u) return 0.f;
+
+    const ReduceErrorPush push{atomCount};
+
+    if (!mCompute->setStorageBuffer(*mReduceMaxErrorPipeline, 0, mGpuErrors.buffer) ||
+        !mCompute->setStorageBuffer(*mReduceMaxErrorPipeline, 1, mGpuMaxError.buffer))
+    {
+        fprintf(stderr, "reduceMaxError: could not bind the buffers\n");
+        return 0.f;
+    }
+
+    if (!mCompute->begin()) return 0.f;
+
+    mCompute->bind(*mReduceMaxErrorPipeline);
+    mCompute->push(&push, sizeof(push));
+    mCompute->dispatch(1);
+
+    if (!mCompute->submitAndWait())
+    {
+        fprintf(stderr, "reduceMaxError: dispatch failed\n");
+        return 0.f;
+    }
+
+    if (mGpuMaxError.mappedMemory == nullptr) return 0.f;
+
+    // HOST_COHERENT: nach dem Fence ist der Shader-Wert direkt lesbar.
+    return *static_cast<const float*>(mGpuMaxError.mappedMemory);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::integrateVelocities()
+{
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u) return;
+
+    const AtomPassPush push{atomCount, mDt};
+
+    // old = Baum-Zustand, next = fertiger neuer Zustand.
+    if (!mCompute->setStorageBuffer(*mIntegrateVelocitiesPipeline, 0, mTreeBuilder->gpuAtoms().buffer) ||
+        !mCompute->setStorageBuffer(*mIntegrateVelocitiesPipeline, 1, mNextGpuAtoms.buffer))
+    {
+        fprintf(stderr, "integrateVelocities: could not bind the buffers\n");
+        return;
+    }
+
+    if (!mCompute->begin()) return;
+
+    mCompute->bind(*mIntegrateVelocitiesPipeline);
+    mCompute->push(&push, sizeof(push));
+    mCompute->dispatch((atomCount + WorkGroubSize - 1u) / WorkGroubSize);
+
+    if (!mCompute->submitAndWait())
+    {
+        fprintf(stderr, "integrateVelocities: dispatch failed\n");
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void Simulator::step()
 {
     // Parameter koennen sich zur Laufzeit aendern.
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
     mDt    = mParameter->dt.load(std::memory_order_relaxed);
+    mBox   = mParameter->box.load(std::memory_order_relaxed);
 
-    mTreeBuilder->buildTree(mGpuAtoms, mTreeBuilder->atomCount(), mBox);
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    //wrapPositions();
+
+    // Der Baum wird aus dem aktuellen (sortierten) Zustand neu aufgebaut. Die
+    // frischen Branch-Records und Atome liegen danach in mTreeBuilder; die
+    // alten mGpuAtoms/mGpuBranches duerfen nicht mehr benutzt werden.
+    if (!mTreeBuilder->buildTree(mGpuAtoms, atomCount, mBox))
+    {
+        fprintf(stderr, "Simulator::step: buildTree failed\n");
+        return;
+    }
 
     firstIntegral();
 
-    // center of mass
-    mAverager->calculate
-    (
-        mNextGpuAtoms, 
-        mGpuBranches, 
-        mTreeBuilder->branchCount(), 
-        mTreeBuilder->gpuLevels(), 
-        mTreeBuilder->levelCount()
-    );
+    // center of mass des Praediktors
+    if (!mAverager->calculate
+        (
+            mNextGpuAtoms, 
+            mTreeBuilder->gpuBranches(), 
+            mTreeBuilder->branchCount(), 
+            mTreeBuilder->gpuLevels(), 
+            mTreeBuilder->levelCount()
+        )
+    )
+    {
+        fprintf(stderr, "Simulator::step: calculateCom (predictor) failed\n");
+        return;
+    }
 
     const int maxIterations = 100;
     float oldError          = 1e5f;
@@ -423,26 +679,36 @@ void Simulator::step()
     int iteration = 0;
     for (; iteration < maxIterations; ++iteration)
     {
-        mEnerGrad->calculate
-        (
-            mNextGpuAtoms, 
-            mTreeBuilder->atomCount(), 
-            mGpuBranches,
-            mTreeBuilder->branchCount(),
-            mBox, 
-            mTheta
-        );
+        if (!mEnerGrad->calculate
+            (
+                mNextGpuAtoms, 
+                atomCount, 
+                mTreeBuilder->gpuBranches(),
+                mTreeBuilder->branchCount(),
+                mBox, 
+                mTheta
+            )
+        )
+        {
+            fprintf(stderr, "Simulator::step: calculateAcceleration failed\n");
+            return;
+        }
 
         secondIntegral();
 
-        mAverager->calculate
-        (
-            mNextGpuAtoms, 
-            mGpuBranches, 
-            mTreeBuilder->branchCount(), 
-            mTreeBuilder->gpuLevels(), 
-            mTreeBuilder->levelCount()
-        );
+        if (!mAverager->calculate
+            (
+                mNextGpuAtoms, 
+                mTreeBuilder->gpuBranches(), 
+                mTreeBuilder->branchCount(), 
+                mTreeBuilder->gpuLevels(), 
+                mTreeBuilder->levelCount()
+            )
+        )
+        {
+            fprintf(stderr, "Simulator::step: calculateCom (corrector) failed\n");
+            return;
+        }
 
         const float error = reduceMaxError();
 
@@ -451,10 +717,11 @@ void Simulator::step()
         oldError = error;
     }
 
-    //printf("Iterationr: %5d ", iteration);
+    printf("Iterationr: %5d ", iteration);
 
     integrateVelocities();
 
     std::swap(mGpuAtoms, mNextGpuAtoms);
+
 }
 //----------------------------------------------------------------------------------------------------------------------

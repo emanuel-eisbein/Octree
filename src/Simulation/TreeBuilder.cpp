@@ -147,6 +147,35 @@ bool TreeBuilder::buildTreeImpl
     {
         std::memcpy(mAtoms.data(), hostAtoms->data(), mAtoms.bytes());
     }
+    else if (deviceAtoms != nullptr)
+    {
+        // Die Atome liegen bereits auf der GPU (z. B. aus dem vorherigen
+        // Simulationsschritt). Sie muessen trotzdem in den internen
+        // Arbeitsbuffer kopiert werden, weil der Baum-Build mAtoms liest und
+        // der Aufrufer-Buffer unveraendert bleiben soll.
+        auto* factory = mEngine->bufferFactory();
+
+        const VkFlags accessFlags = VK_ACCESS_SHADER_READ_BIT   |
+                                    VK_ACCESS_SHADER_WRITE_BIT  |
+                                    VK_ACCESS_TRANSFER_READ_BIT |
+                                    VK_ACCESS_TRANSFER_WRITE_BIT;
+
+        if (!factory->copyBuffer
+        (
+            deviceAtoms->buffer,
+            mAtoms.buffer(),
+            VkDeviceSize(atomCount) * sizeof(Atom),
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            accessFlags,
+            mEngine->computeQueue(),
+            mEngine->computeQueueFamilyIndex()
+        ))
+        {
+            return false;
+        }
+    }
 
     if (!mLevels.allocate(MaxLevels)) return false;
     mLevels[0] = Level{0u, 1u};
