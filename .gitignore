@@ -4,4 +4,5 @@
 /.cache/
 /.vscode/
 /.idea/
+# Early Metal/macOS prototypes; not part of the Linux/Vulkan build.
 /MacSources
