@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vulkan/vulkan_core.h>
 
 using namespace Simulation;
@@ -254,11 +255,9 @@ void Simulator::run()
 
     while (isRunning)
     {
-        printf("I'm working!\n");
-
-        // to simulate havy work
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-
+        step();
+        updateInstances();
+        
         // hier nicht blockierend lesen, wenn gerade geschrieben wird weiter machen und beim nächsten mal lesen
         isRunning = mParameter->isRunning.load(std::memory_order_relaxed);
     }
@@ -400,6 +399,62 @@ void Simulator::updateInstances()
 
 void Simulator::step()
 {
+    // Parameter koennen sich zur Laufzeit aendern.
+    mTheta = mParameter->theta.load(std::memory_order_relaxed);
+    mDt    = mParameter->dt.load(std::memory_order_relaxed);
 
+    mTreeBuilder->buildTree(mGpuAtoms, mTreeBuilder->atomCount(), mBox);
+
+    firstIntegral();
+
+    // center of mass
+    mAverager->calculate
+    (
+        mNextGpuAtoms, 
+        mGpuBranches, 
+        mTreeBuilder->branchCount(), 
+        mTreeBuilder->gpuLevels(), 
+        mTreeBuilder->levelCount()
+    );
+
+    const int maxIterations = 100;
+    float oldError          = 1e5f;
+
+    int iteration = 0;
+    for (; iteration < maxIterations; ++iteration)
+    {
+        mEnerGrad->calculate
+        (
+            mNextGpuAtoms, 
+            mTreeBuilder->atomCount(), 
+            mGpuBranches,
+            mTreeBuilder->branchCount(),
+            mBox, 
+            mTheta
+        );
+
+        secondIntegral();
+
+        mAverager->calculate
+        (
+            mNextGpuAtoms, 
+            mGpuBranches, 
+            mTreeBuilder->branchCount(), 
+            mTreeBuilder->gpuLevels(), 
+            mTreeBuilder->levelCount()
+        );
+
+        const float error = reduceMaxError();
+
+        if (error < 1e-5f || std::fabs(error - oldError) < 1e-5f) break;
+
+        oldError = error;
+    }
+
+    //printf("Iterationr: %5d ", iteration);
+
+    integrateVelocities();
+
+    std::swap(mGpuAtoms, mNextGpuAtoms);
 }
 //----------------------------------------------------------------------------------------------------------------------

@@ -85,6 +85,10 @@ class Simulator
         
         void updateInstances();
         void step();
+        void firstIntegral();
+        void secondIntegral();
+        float reduceMaxError();
+        void integrateVelocities();
         //--------------------------------------------------------------------------------------------------------------
 
         std::thread     mThread{};
@@ -104,6 +108,7 @@ class Simulator
 
         CpuAtoms    mCpuAtoms{};
         Buffer      mGpuAtoms{};
+        Buffer      mNextGpuAtoms{};
         CpuBranches mCpuBranches{};
         Buffer      mGpuBranches{};
         //--------------------------------------------------------------------------------------------------------------
