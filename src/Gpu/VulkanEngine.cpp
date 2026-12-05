@@ -93,6 +93,15 @@ VulkanEngine::VulkanEngine
         reset();
         return;
     }
+
+    if (!createLightSetLayout())
+    {
+        fprintf(stderr, "Could not create the light descriptor set layout!\n");
+        mBufferFactory.reset(nullptr);
+        mPipelineFactory.reset(nullptr);
+        reset();
+        return;
+    }
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -121,6 +130,17 @@ VulkanEngine::~VulkanEngine()
         );
 
         mTextureSetLayout = VK_NULL_HANDLE;
+    }
+
+    if (mLightSetLayout != VK_NULL_HANDLE)
+    {
+        vkDestroyDescriptorSetLayout(
+        mDevice,
+        mLightSetLayout,
+        nullptr
+        );
+
+        mLightSetLayout = VK_NULL_HANDLE;
     }
 
     reset();
@@ -163,6 +183,33 @@ bool VulkanEngine::createTextureSetLayout() noexcept
         &info,
         nullptr,
         &mTextureSetLayout
+    );
+
+    return result == VK_SUCCESS;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool VulkanEngine::createLightSetLayout() noexcept
+{
+    // Die Lichtparameter liegen in einem host-sichtbaren, gemappten
+    // Storage-Buffer. Der Fragment-Shader liest ihn; ein Set reicht, weil der
+    // Buffer pro Frame aktualisiert wird.
+    VkDescriptorSetLayoutBinding binding{};
+    binding.binding         = 0;
+    binding.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    binding.descriptorCount = 1;
+    binding.stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+    VkDescriptorSetLayoutCreateInfo info{};
+    info.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    info.bindingCount = 1;
+    info.pBindings    = &binding;
+
+    VkResult result = vkCreateDescriptorSetLayout(
+        mDevice,
+        &info,
+        nullptr,
+        &mLightSetLayout
     );
 
     return result == VK_SUCCESS;

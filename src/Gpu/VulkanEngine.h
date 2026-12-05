@@ -99,12 +99,14 @@ class VulkanEngine
         VkSampleCountFlagBits sampleCountFlagBits() const noexcept  {return mSampleCountFlagBits;}
         const std::string&    renderShaderDir()     const noexcept  {return mRenderShaderDir;}
         VkDescriptorSetLayout textureSetLayout()    const noexcept  {return mTextureSetLayout;}
+        VkDescriptorSetLayout lightSetLayout()      const noexcept  {return mLightSetLayout;}
         //--------------------------------------------------------------------------------------------------------------
 
     private:
 
         void reset();
         bool createTextureSetLayout() noexcept;
+        bool createLightSetLayout() noexcept;
         //--------------------------------------------------------------------------------------------------------------
 
         VkDevice         mDevice{VK_NULL_HANDLE}; 
@@ -121,6 +123,7 @@ class VulkanEngine
         VkSampleCountFlagBits mSampleCountFlagBits{};
         std::string           mRenderShaderDir{};
         VkDescriptorSetLayout mTextureSetLayout{VK_NULL_HANDLE};
+        VkDescriptorSetLayout mLightSetLayout{VK_NULL_HANDLE};
         //--------------------------------------------------------------------------------------------------------------
         
         bool             mIsvalid{false};

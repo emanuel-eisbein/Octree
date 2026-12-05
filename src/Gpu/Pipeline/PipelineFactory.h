@@ -129,6 +129,9 @@ class PipelineFactory
             uint32_t                                 attributeCount = 0;
             VertexFormat                             format = VertexFormat::NoVertex;
             bool                                     withTexture = false;
+            // PN-Shader lesen die Lichtparameter aus einem Storage-Buffer
+            // (Set 0). Dann muss das Pipeline-Layout das Light-Set enthalten.
+            bool                                     withLight = false;
             // Instanced-Rendering: Binding 1 beschreibt den Instanz-Buffer,
             // der pro Instanz um instanceStride Bytes weiterrueckt.
             bool                                     instanced = false;
