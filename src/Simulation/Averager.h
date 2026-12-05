@@ -27,8 +27,8 @@ namespace Simulation { //-------------------------------------------------------
 // spaeteren Ebenen; nach dem Pass einer Ebene sind alle Kind-Werte fertig.
 //
 // Erwartete Eingaben:
-//   - atoms    : Atome in Baumordnung (TreeBuilder::gpuAtoms()).
-//   - branches : GpuBranch-Array (TreeBuilder::gpuBranches()).
+//   - atoms    : Atome in Baumordnung (Simulator-Atom-Buffer).
+//   - branches : GpuBranch-Array (Simulator-Branch-Buffer).
 //                octantMask trennt Branch- und Leaf-Oktanten; Leaf-Offsets
 //                werden aus atomsOffset laufend aufsummiert,
 //                branchOffset + popcount(...) liefert den Kind-Branch.

@@ -28,11 +28,11 @@ namespace Simulation { //-------------------------------------------------------
 // Kind-Branch als Schwerpunkt genommen, sonst weiter abgestiegen.
 //
 // Erwartete Eingaben:
-//   - atoms    : Atome in Baumordnung (TreeBuilder::gpuAtoms()).
+//   - atoms    : Atome in Baumordnung (Simulator-Atom-Buffer).
 //                Atom.parent zeigt auf den tiefsten Branch + Oktanten.
 //                Die Beschleunigung/Energie wird in dieselben Atome
 //                zurueckgeschrieben (ax/ay/az, epot).
-//   - branches : GpuBranch-Array (TreeBuilder::gpuBranches()).
+//   - branches : GpuBranch-Array (Simulator-Branch-Buffer).
 //                octantMask trennt Branch- und Leaf-Oktanten; der Atom-Offset
 //                eines Oktanten wird aus atomsOffset laufend aufsummiert.
 //

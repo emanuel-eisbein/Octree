@@ -135,6 +135,7 @@ void Simulator::releaseBuffers()
     factory->destroyBuffer(&mGpuMaxError);
     factory->destroyBuffer(&mGpuErrors);
     factory->destroyBuffer(&mNextGpuAtoms);
+    factory->destroyBuffer(&mSortedGpuAtoms);
     factory->destroyBuffer(&mGpuBranches);
     factory->destroyBuffer(&mGpuAtoms);
 }
@@ -179,11 +180,6 @@ bool Simulator::buildBuffers()
                             VK_BUFFER_USAGE_TRANSFER_DST_BIT | 
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
-    const VkFlags accessFlags = VK_ACCESS_SHADER_READ_BIT   |
-                                VK_ACCESS_SHADER_WRITE_BIT  |
-                                VK_ACCESS_TRANSFER_READ_BIT |
-                                VK_ACCESS_TRANSFER_WRITE_BIT;
-
     uint32_t instanceFamilies[2] =
     {
         mEngine->graphicsQueueFamilyIndex(),
@@ -197,11 +193,12 @@ bool Simulator::buildBuffers()
         instanceFamilyCount = 2;
     }
 
-    const uint32_t atomCount = mTreeBuilder->atomCount();
+    const uint32_t atomCount = uint32_t(mCpuAtoms.size());
 
-    // Aktueller Zustand (sortiert, Baumordnung) und Praediktor-/Korrektor-
-    // Ziel. Beide werden im Schritt getauscht; deshalb identische Groesse,
-    // Nutzung und Queue-Familien.
+    // mGpuAtoms ist der aktuelle Zustand, mNextGpuAtoms nimmt den neuen
+    // Zustand (Praediktor/Korrektor) auf, mSortedGpuAtoms die Baumordnung des
+    // Schritts. Alle drei bleiben device-lokal; der TreeBuilder arbeitet
+    // direkt auf ihnen, es gibt keine Kopie mehr pro Schritt.
     if (!factory->createBuffer
     (
         atomCount * sizeof(Atom), 
@@ -212,29 +209,28 @@ bool Simulator::buildBuffers()
         instanceFamilyCount
     )) return false;
 
-    if(!factory->copyBuffer
-    (
-        mTreeBuilder->gpuAtoms().buffer, 
-        mGpuAtoms.buffer, 
-        atomCount * sizeof(Atom), 
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 
-        VK_ACCESS_SHADER_WRITE_BIT, 
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
-        accessFlags, 
-        mEngine->computeQueue(), 
-        mEngine->computeQueueFamilyIndex()
-    )) 
-    {
-        releaseBuffers();
-        return false;
-    }
-
     if (!factory->createBuffer
     (
         atomCount * sizeof(Atom), 
         usage, 
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
         &mNextGpuAtoms,
+        instanceFamilies,
+        instanceFamilyCount
+    )) 
+    {
+        releaseBuffers();
+        return false;
+    }
+
+    // Baumordnung des aktuellen Schritts. Wird vom TreeBuilder beschrieben und
+    // von den Integratoren als "alter" Zustand gelesen.
+    if (!factory->createBuffer
+    (
+        atomCount * sizeof(Atom), 
+        usage, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        &mSortedGpuAtoms,
         instanceFamilies,
         instanceFamilyCount
     )) 
@@ -284,35 +280,40 @@ bool Simulator::buildBuffers()
         return false;
     }
 
+    // Branch-Buffer: Der TreeBuilder schreibt die Records direkt hier hinein.
+    // Er muss host-sichtbar sein, weil der Root-Branch pro Build vom Host
+    // initialisiert wird. Bevorzugt device-lokal, sonst host-sichtbar.
+    const VkDeviceSize branchBytes = VkDeviceSize(atomCount + 1u) * sizeof(GpuBranch);
+
     if (!factory->createBuffer
     (
-        mTreeBuilder->branchCount() * sizeof(GpuBranch), 
+        branchBytes,
         usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 
-        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
         &mGpuBranches,
         instanceFamilies,
         instanceFamilyCount
     )) 
     {
-        releaseBuffers();
-        return false;
-    }
-
-    if(!factory->copyBuffer
-    (
-        mTreeBuilder->gpuBranches().buffer, 
-        mGpuBranches.buffer, 
-        mTreeBuilder->branchCount() * sizeof(GpuBranch), 
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 
-        VK_ACCESS_SHADER_WRITE_BIT, 
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 
-        accessFlags, 
-        mEngine->computeQueue(), 
-        mEngine->computeQueueFamilyIndex()
-    ))
-    {
-        releaseBuffers();
-        return false;
+        // Ohne host-sichtbaren Device-Local-Speicher (z. B. kleines BAR) auf
+        // normalen host-sichtbaren Speicher ausweichen. Mappbar muss er
+        // bleiben, damit der Root geschrieben werden kann.
+        if (!factory->createBuffer
+        (
+            branchBytes,
+            usage | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            &mGpuBranches,
+            instanceFamilies,
+            instanceFamilyCount
+        ))
+        {
+            releaseBuffers();
+            return false;
+        }
     }
 
     if(!factory->createBuffer
@@ -470,14 +471,17 @@ bool Simulator::initialise()
     mDt    = mParameter->dt.load(std::memory_order_relaxed);
 
     start = std::chrono::steady_clock::now();
-    if (!mTreeBuilder->buildTree(mCpuAtoms, mBox)) return false;
-    end = std::chrono::steady_clock::now();
-    printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
-
-    start = std::chrono::steady_clock::now();
     if (!buildBuffers()) return false;
     end = std::chrono::steady_clock::now();
     printf("buildBuffers():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+
+    // Erster Build direkt aus den Host-Atomen. Das Ergebnis landet in
+    // mGpuAtoms, die Branch-Records in mGpuBranches. Danach arbeiten alle
+    // Schritte ohne Kopie direkt auf den Simulator-Buffern.
+    start = std::chrono::steady_clock::now();
+    if (!mTreeBuilder->buildTree(mCpuAtoms, mGpuAtoms, mGpuBranches, mBox)) return false;
+    end = std::chrono::steady_clock::now();
+    printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     start = std::chrono::steady_clock::now();
     if (!mAverager->calculate
@@ -636,8 +640,8 @@ void Simulator::firstIntegral()
 
     const AtomPassPush push{atomCount, mDt};
 
-    // old = frisch sortierter Baum-Zustand, next = Praediktor.
-    if (!mCompute->setStorageBuffer(*mFirstIntegralPipeline, 0, mTreeBuilder->gpuAtoms().buffer) ||
+    // old = Baum-Zustand in mSortedGpuAtoms, next = Praediktor in mNextGpuAtoms.
+    if (!mCompute->setStorageBuffer(*mFirstIntegralPipeline, 0, mSortedGpuAtoms.buffer) ||
         !mCompute->setStorageBuffer(*mFirstIntegralPipeline, 1, mNextGpuAtoms.buffer))
     {
         fprintf(stderr, "firstIntegral: could not bind the buffers\n");
@@ -665,9 +669,10 @@ void Simulator::secondIntegral()
 
     const AtomPassPush push{atomCount, mDt};
 
-    // old = Baum-Zustand, next = aktueller Praediktor/Korrektor,
-    // errors = Fehler pro Atom fuer reduceMaxError().
-    if (!mCompute->setStorageBuffer(*mSecondIntegralPipeline, 0, mTreeBuilder->gpuAtoms().buffer) ||
+    // old = Baum-Zustand (mSortedGpuAtoms), next = aktueller
+    // Praediktor/Korrektor (mNextGpuAtoms), errors = Fehler pro Atom fuer
+    // reduceMaxError().
+    if (!mCompute->setStorageBuffer(*mSecondIntegralPipeline, 0, mSortedGpuAtoms.buffer) ||
         !mCompute->setStorageBuffer(*mSecondIntegralPipeline, 1, mNextGpuAtoms.buffer)    ||
         !mCompute->setStorageBuffer(*mSecondIntegralPipeline, 2, mGpuErrors.buffer))
     {
@@ -818,8 +823,9 @@ void Simulator::integrateVelocities()
 
     const AtomPassPush push{atomCount, mDt};
 
-    // old = Baum-Zustand, next = fertiger neuer Zustand.
-    if (!mCompute->setStorageBuffer(*mIntegrateVelocitiesPipeline, 0, mTreeBuilder->gpuAtoms().buffer) ||
+    // old = Baum-Zustand (mSortedGpuAtoms), next = fertiger neuer Zustand
+    // (mNextGpuAtoms).
+    if (!mCompute->setStorageBuffer(*mIntegrateVelocitiesPipeline, 0, mSortedGpuAtoms.buffer) ||
         !mCompute->setStorageBuffer(*mIntegrateVelocitiesPipeline, 1, mNextGpuAtoms.buffer))
     {
         fprintf(stderr, "integrateVelocities: could not bind the buffers\n");
@@ -870,22 +876,23 @@ void Simulator::step()
     // damit Baum und Minimum-Image-Distanzen gueltig bleiben.
     wrapPositions();
 
-    // Der Baum wird aus dem aktuellen (sortierten) Zustand neu aufgebaut. Die
-    // frischen Branch-Records und Atome liegen danach in mTreeBuilder; die
-    // alten mGpuAtoms/mGpuBranches duerfen nicht mehr benutzt werden.
-    if (!mTreeBuilder->buildTree(mGpuAtoms, atomCount, mBox))
+    // Der Baum wird direkt aus dem aktuellen Zustand (mGpuAtoms) gebaut. Die
+    // Baumordnung landet in mSortedGpuAtoms, die Branch-Records in mGpuBranches.
+    // Es wird kein Atom-/Branch-Buffer mehr kopiert.
+    if (!mTreeBuilder->buildTree(mGpuAtoms, mSortedGpuAtoms, mGpuBranches, atomCount, mBox))
     {
         fprintf(stderr, "Simulator::step: buildTree failed\n");
         return;
     }
 
+    // mSortedGpuAtoms (Baumordnung) -> mNextGpuAtoms (Praediktor).
     firstIntegral();
 
     // center of mass des Praediktors
     if (!mAverager->calculate
         (
             mNextGpuAtoms, 
-            mTreeBuilder->gpuBranches(), 
+            mGpuBranches, 
             mTreeBuilder->branchCount(), 
             mTreeBuilder->gpuLevels(), 
             mTreeBuilder->levelCount()
@@ -909,7 +916,7 @@ void Simulator::step()
             (
                 mNextGpuAtoms, 
                 atomCount, 
-                mTreeBuilder->gpuBranches(),
+                mGpuBranches,
                 mTreeBuilder->branchCount(),
                 mBox, 
                 mTheta
@@ -925,7 +932,7 @@ void Simulator::step()
         if (!mAverager->calculate
             (
                 mNextGpuAtoms, 
-                mTreeBuilder->gpuBranches(), 
+                mGpuBranches, 
                 mTreeBuilder->branchCount(), 
                 mTreeBuilder->gpuLevels(), 
                 mTreeBuilder->levelCount()
@@ -953,7 +960,8 @@ void Simulator::step()
 
     integrateVelocities();
 
+    // mGpuAtoms (alter Zustand) und mNextGpuAtoms (neuer Zustand) tauschen,
+    // damit im naechsten Schritt wieder mGpuAtoms der aktuelle Zustand ist.
     std::swap(mGpuAtoms, mNextGpuAtoms);
-
 }
 //----------------------------------------------------------------------------------------------------------------------

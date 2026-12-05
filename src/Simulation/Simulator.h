@@ -118,6 +118,7 @@ class Simulator
 
         CpuAtoms    mCpuAtoms{};
         Buffer      mGpuAtoms{};
+        Buffer      mSortedGpuAtoms{};
         Buffer      mNextGpuAtoms{};
         Buffer      mGpuErrors{};
         Buffer      mGpuMaxError{};

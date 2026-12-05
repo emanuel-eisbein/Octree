@@ -18,7 +18,7 @@
 // Branch. Die Dispatch-Groesse kommt per indirektem Dispatch aus dem
 // Prepare-Pass der vorherigen Ebene; alle Ebenen laufen in einem Command-
 // Buffer und brauchen nur ein Fence.
-layout(local_size_x = 128) in;
+layout(local_size_x = WorkGroubSize) in;
 
 layout(set = 0, binding = 0)          buffer Atoms      {Atom     data[];} atomBuf;
 layout(set = 0, binding = 1)          buffer Orders     {uint     data[];} orderBuf;

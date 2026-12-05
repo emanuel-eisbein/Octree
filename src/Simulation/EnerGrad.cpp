@@ -115,7 +115,7 @@ bool EnerGrad::calculate
 
     mCompute->bind(*mPipeline);
     mCompute->push(&push, sizeof(push));
-    mCompute->dispatch((atomCount + 127u) / 128u);
+    mCompute->dispatch((atomCount + WorkGroubSize - 1u) / WorkGroubSize);
 
     return mCompute->submitAndWait();
 }

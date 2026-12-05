@@ -33,14 +33,11 @@ namespace Simulation { //-------------------------------------------------------
 
 TreeBuilder::TreeBuilder(VulkanEngine* engine)
 : mEngine(engine)
-, mAtoms(engine->bufferFactory())
-, mSortedAtoms(engine->bufferFactory())
 , mLevels(engine->bufferFactory())
 , mOrders(engine->bufferFactory())
 , mSortPos(engine->bufferFactory())
 , mDispatchArgs(engine->bufferFactory())
 , mBranchAlloc(engine->bufferFactory())
-, mBranches(engine->bufferFactory())
 {
     assert(engine != nullptr);
 
@@ -111,75 +108,72 @@ void TreeBuilder::createPipelines()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool TreeBuilder::buildTree(const std::vector<Atom>& atoms, const Math::vec3& box)
+bool TreeBuilder::buildTree
+(
+    const std::vector<Atom>& atoms,
+    const Gpu::Buffer&       atomsOut,
+    const Gpu::Buffer&       branches,
+    const Math::vec3&        box
+)
 {
-    return buildTreeImpl(uint32_t(atoms.size()), box, &atoms, nullptr);
+    if (atoms.empty()) return false;
+
+    // Einmaliger Host-Upload: der Staging-Buffer lebt nur fuer diesen Build
+    // und wird danach wieder freigegeben. Alle weiteren Builds lesen direkt
+    // aus dem Simulator-Buffer.
+    Atoms staging(mEngine->bufferFactory());
+
+    if (!staging.allocate(atoms.size())) return false;
+
+    std::memcpy(staging.data(), atoms.data(), staging.bytes());
+
+    return buildTreeImpl(uint32_t(atoms.size()), box, staging.bufferRef(), atomsOut, branches);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool TreeBuilder::buildTree(const Gpu::Buffer& atoms, uint32_t atomCount, const Math::vec3& box)
+bool TreeBuilder::buildTree
+(
+    const Gpu::Buffer& atomsIn,
+    const Gpu::Buffer& atomsOut,
+    const Gpu::Buffer& branches,
+    uint32_t           atomCount,
+    const Math::vec3&  box
+)
 {
-    return buildTreeImpl(atomCount, box, nullptr, &atoms);
+    return buildTreeImpl(atomCount, box, atomsIn, atomsOut, branches);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
 bool TreeBuilder::buildTreeImpl
 (
-    uint32_t             atomCount,
-    const Math::vec3&    box,
-    const std::vector<Atom>* hostAtoms,
-    const Gpu::Buffer*   deviceAtoms
+    uint32_t           atomCount,
+    const Math::vec3&  box,
+    const Gpu::Buffer& atomsIn,
+    const Gpu::Buffer& atomsOut,
+    const Gpu::Buffer& branches
 )
 {
     if (atomCount == 0) return false;
 
-    if (hostAtoms != nullptr && hostAtoms->size() != atomCount) return false;
-    if (hostAtoms == nullptr && (deviceAtoms == nullptr || deviceAtoms->buffer == VK_NULL_HANDLE))
+    if (atomsIn.buffer  == VK_NULL_HANDLE ||
+        atomsOut.buffer == VK_NULL_HANDLE ||
+        branches.buffer == VK_NULL_HANDLE)
     {
         return false;
     }
 
-    // ---- Buffers ----------------------------------------------------------
-    if (!mAtoms.allocate(atomCount))       return false;
-    if (!mSortedAtoms.allocate(atomCount)) return false;
-
-    if (hostAtoms != nullptr)
+    // Der Root wird vom Host geschrieben; dafuer muss der Branch-Buffer
+    // host-sichtbar (und damit gemappt) sein.
+    if (branches.mappedMemory == nullptr)
     {
-        std::memcpy(mAtoms.data(), hostAtoms->data(), mAtoms.bytes());
-    }
-    else if (deviceAtoms != nullptr)
-    {
-        // Die Atome liegen bereits auf der GPU (z. B. aus dem vorherigen
-        // Simulationsschritt). Sie muessen trotzdem in den internen
-        // Arbeitsbuffer kopiert werden, weil der Baum-Build mAtoms liest und
-        // der Aufrufer-Buffer unveraendert bleiben soll.
-        auto* factory = mEngine->bufferFactory();
-
-        const VkFlags accessFlags = VK_ACCESS_SHADER_READ_BIT   |
-                                    VK_ACCESS_SHADER_WRITE_BIT  |
-                                    VK_ACCESS_TRANSFER_READ_BIT |
-                                    VK_ACCESS_TRANSFER_WRITE_BIT;
-
-        if (!factory->copyBuffer
-        (
-            deviceAtoms->buffer,
-            mAtoms.buffer(),
-            VkDeviceSize(atomCount) * sizeof(Atom),
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_ACCESS_SHADER_WRITE_BIT,
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-            accessFlags,
-            mEngine->computeQueue(),
-            mEngine->computeQueueFamilyIndex()
-        ))
-        {
-            return false;
-        }
+        fprintf(stderr, "TreeBuilder: branch buffer is not host-visible\n");
+        return false;
     }
 
+    // ---- Scratch-Buffer ---------------------------------------------------
     if (!mLevels.allocate(MaxLevels)) return false;
     mLevels[0] = Level{0u, 1u};
-    mLevelCount  = 0;
+    mLevelCount   = 0;
     mDeepestLevel = 0;
 
     if (!mOrders.allocate(2u * atomCount)) return false;
@@ -196,7 +190,15 @@ bool TreeBuilder::buildTreeImpl
     mDispatchArgs[1] = 1u;
     mDispatchArgs[2] = 1u;
 
-    if (!mBranches.allocate(atomCount + 1u)) return false;
+    // ---- Branch-Buffer ----------------------------------------------------
+    const uint32_t branchCapacity = uint32_t(branches.size / sizeof(GpuBranch));
+
+    if (branchCapacity < atomCount + 1u)
+    {
+        fprintf(stderr, "TreeBuilder: branch buffer too small (%u < %u)\n",
+                branchCapacity, atomCount + 1u);
+        return false;
+    }
 
     const float baseLength = std::max(std::max(box.x, box.y), box.z);
 
@@ -211,28 +213,26 @@ bool TreeBuilder::buildTreeImpl
     root.branchOffset = 1u;
     root.octantMask   = 0u;
     root.parent       = IndexMask;
-    mBranches[0] = root;
+    static_cast<GpuBranch*>(branches.mappedMemory)[0] = root;
 
     mAtomCount   = atomCount;
     mBranchCount = 1u;
 
     // ---- Descriptor-Sets --------------------------------------------------
-    bool valid = mCompute->setStorageBuffer(*mLevelPipeline,   0, mAtoms.buffer())        &&
+    bool valid = mCompute->setStorageBuffer(*mLevelPipeline,   0, atomsIn.buffer)       &&
                  mCompute->setStorageBuffer(*mLevelPipeline,   1, mOrders.buffer())       &&
-                 mCompute->setStorageBuffer(*mLevelPipeline,   2, mBranches.buffer())     &&
+                 mCompute->setStorageBuffer(*mLevelPipeline,   2, branches.buffer)        &&
                  mCompute->setStorageBuffer(*mLevelPipeline,   3, mBranchAlloc.buffer())  &&
                  mCompute->setStorageBuffer(*mLevelPipeline,   4, mLevels.buffer())       &&
                  mCompute->setStorageBuffer(*mLevelPipeline,   5, mSortPos.buffer())      &&
                  mCompute->setStorageBuffer(*mPreparePipeline, 0, mLevels.buffer())       &&
                  mCompute->setStorageBuffer(*mPreparePipeline, 1, mBranchAlloc.buffer())  &&
                  mCompute->setStorageBuffer(*mPreparePipeline, 2, mDispatchArgs.buffer()) &&
-                 mCompute->setStorageBuffer(*mSortPipeline,    0, mAtoms.buffer())        &&
-                 mCompute->setStorageBuffer(*mSortPipeline,    1, mSortedAtoms.buffer())  &&
+                 mCompute->setStorageBuffer(*mSortPipeline,    0, atomsIn.buffer)         &&
+                 mCompute->setStorageBuffer(*mSortPipeline,    1, atomsOut.buffer)        &&
                  mCompute->setStorageBuffer(*mSortPipeline,    2, mSortPos.buffer());
 
     if (!valid) return false;
-
-    //auto start = std::chrono::steady_clock::now();
 
     // Alle Ebenen in einen Command-Buffer: Die Workgroup-Anzahl der naechsten
     // Ebene steht erst nach dem aktuellen Pass fest. Deshalb wird sie per
@@ -269,16 +269,16 @@ bool TreeBuilder::buildTreeImpl
 
     mCompute->bind(*mSortPipeline);
     mCompute->push(sortPush, sizeof(sortPush));
-    mCompute->dispatch((atomCount + 127u) / 128u);
+    mCompute->dispatch((atomCount + WorkGroubSize - 1u) / WorkGroubSize);
 
     if (!mCompute->submitAndWait()) return false;
 
     const uint32_t branchCount = mBranchAlloc[0];
 
-    if (branchCount > mBranches.size())
+    if (branchCount > branchCapacity)
     {
         fprintf(stderr, "TreeBuilder: branch capacity exceeded (%u > %u)\n",
-                branchCount, mBranches.size());
+                branchCount, branchCapacity);
         return false;
     }
 
@@ -292,11 +292,8 @@ bool TreeBuilder::buildTreeImpl
         ++levels;
     }
 
-    mLevelCount  = levels;
+    mLevelCount   = levels;
     mDeepestLevel = (levels > 0u) ? levels - 1u : 0u;
-
-    //auto end = std::chrono::steady_clock::now();
-    //printf("gpu build: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     return true;
 }

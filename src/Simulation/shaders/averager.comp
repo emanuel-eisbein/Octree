@@ -18,7 +18,7 @@
 //
 // Danach gilt Branch.px/py/pz = Summe(m_i * x_i) / Summe(m_i) und
 // Branch.mass = Summe(m_i).
-layout(local_size_x = 128) in;
+layout(local_size_x = WorkGroubSize) in;
 
 layout(set = 0, binding = 0) readonly buffer Atoms   {Atom   data[];} atomBuf;
 layout(set = 0, binding = 1)          buffer Branches{Branch data[];} branchBuf;

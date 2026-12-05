@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace Gpu
 {
@@ -32,8 +33,16 @@ namespace Simulation { //-------------------------------------------------------
 // einzigen Command-Buffer laufen. Der Host wartet nur einmal auf das Fence.
 //
 // Am Ende des Builds sortiert treeSortAtoms.comp die Atome in Baumordnung.
-// Die Ergebnis-Buffer (Atome, Branches, Level) bleiben device-lokal und
-// koennen direkt von weiteren Compute-Passes (z. B. EnerGrad) gelesen werden.
+//
+// Der Builder besitzt nur noch Scratch-Buffer (Level, Order, Sortier-
+// Positionen). Atom- und Branch-Buffer gehoeren dem Simulator und werden pro
+// Build uebergeben: gelesen wird atomsIn (dort wird auch Atom.parent
+// geschrieben), die Baumordnung landet in atomsOut, die Branch-Records direkt
+// in branches. Dadurch entfaellt das Kopieren dieser Buffer pro Schritt.
+//
+// Nur der erste Build kommt aus Host-Daten. Dafuer legt der Builder einen
+// kurzlebigen, gemappten Staging-Buffer an, der nach dem Build wieder frei
+// ist; danach arbeiten alle Builds direkt auf den Simulator-Buffern.
 class TreeBuilder
 {
     using VulkanEngine    = Gpu::VulkanEngine;
@@ -45,7 +54,6 @@ class TreeBuilder
     using Atoms           = Gpu::GpuArray<Atom>;
     using Levels          = Gpu::GpuArray<Level>;
     using Orders          = Gpu::GpuArray<uint32_t>;
-    using Branches        = Gpu::GpuArray<GpuBranch>;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
@@ -61,22 +69,34 @@ class TreeBuilder
         //--------------------------------------------------------------------------------------------------------------
 
 
-        // Die Box ist symmetrisch um den Ursprung. Ohne explizite Box wird
-        // eine wuerfelfoermige Box berechnet, die alle Atome enthaelt.
-        //bool buildTree(const std::vector<Atom>& atoms);
-        bool buildTree(const std::vector<Atom>& atoms, const Math::vec3& box);
+        // Erster Build aus Host-Atomen. Die Atome werden einmal in einen
+        // gemappten Staging-Buffer kopiert und von dort sortiert. atomsOut und
+        // branches muessen device-seitig beschreibbar sein; branches zusaetzlich
+        // host-sichtbar, weil der Root vom Host initialisiert wird.
+        bool buildTree
+        (
+            const std::vector<Atom>& atoms,
+            const Gpu::Buffer&       atomsOut,
+            const Gpu::Buffer&       branches,
+            const Math::vec3&        box
+        );
         //--------------------------------------------------------------------------------------------------------------
 
-        // Wie oben, aber die Atome liegen bereits als Device-Buffer vor. Der
-        // Builder kopiert sie innerhalb seines Command-Buffers in seinen
-        // internen Arbeitsbuffer; der Aufrufer-Buffer bleibt unveraendert.
-        bool buildTree(const Gpu::Buffer& atoms, uint32_t atomCount, const Math::vec3& box);
+        // Folge-Builds direkt aus dem Simulator-Zustand. atomsIn wird gelesen
+        // (und bekommt Atom.parent geschrieben), atomsOut nimmt die
+        // Baumordnung auf, branches die Branch-Records.
+        bool buildTree
+        (
+            const Gpu::Buffer& atomsIn,
+            const Gpu::Buffer& atomsOut,
+            const Gpu::Buffer& branches,
+            uint32_t           atomCount,
+            const Math::vec3&  box
+        );
         //--------------------------------------------------------------------------------------------------------------
 
-        // Ergebnisse des letzten buildTree()-Aufrufs. Die Referenzen bleiben
+        // Ergebnisse des letzten buildTree()-Aufrufs. gpuLevels() bleibt
         // gueltig, bis der Builder zerstoert oder erneut gebaut wird.
-        [[nodiscard]] const Gpu::Buffer& gpuAtoms()    const noexcept {return mSortedAtoms.bufferRef();}
-        [[nodiscard]] const Gpu::Buffer& gpuBranches() const noexcept {return mBranches.bufferRef();}
         [[nodiscard]] const Gpu::Buffer& gpuLevels()   const noexcept {return mLevels.bufferRef();}
         [[nodiscard]] uint32_t           atomCount()   const noexcept {return mAtomCount;}
         [[nodiscard]] uint32_t           branchCount() const noexcept {return mBranchCount;}
@@ -90,10 +110,11 @@ class TreeBuilder
 
         bool buildTreeImpl
         (
-            uint32_t             atomCount,
-            const Math::vec3&    box,
-            const std::vector<Atom>* hostAtoms,
-            const Gpu::Buffer*   deviceAtoms
+            uint32_t           atomCount,
+            const Math::vec3&  box,
+            const Gpu::Buffer& atomsIn,
+            const Gpu::Buffer& atomsOut,
+            const Gpu::Buffer& branches
         );
         //--------------------------------------------------------------------------------------------------------------
 
@@ -106,14 +127,11 @@ class TreeBuilder
         PipelinePtr mSortPipeline{};
         //--------------------------------------------------------------------------------------------------------------
 
-        Atoms    mAtoms;          // Arbeitskopie waehrend des Builds
-        Atoms    mSortedAtoms;    // Atome in Baumordnung (Ergebnis)
         Levels   mLevels;
         Orders   mOrders;
         Orders   mSortPos;
         Orders   mDispatchArgs;
         Orders   mBranchAlloc;
-        Branches mBranches;
         uint32_t mAtomCount{0};
         uint32_t mBranchCount{0};
         uint32_t mLevelCount{0};

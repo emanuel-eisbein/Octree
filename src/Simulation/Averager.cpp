@@ -123,7 +123,7 @@ bool Averager::calculate
 
         mCompute->bind(*mPipeline);
         mCompute->push(&push, sizeof(push));
-        mCompute->dispatch((count + 127u) / 128u);
+        mCompute->dispatch((count + WorkGroubSize - 1u) / WorkGroubSize);
     }
 
     return mCompute->submitAndWait();

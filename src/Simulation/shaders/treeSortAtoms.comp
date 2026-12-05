@@ -12,7 +12,7 @@
 // seine endgueltige Position in sortPos. Das ist fuer alle Atome der Fall,
 // sobald der Baum fertig ist. Der Pass kopiert sie deshalb einfach an diese
 // Position; ein zweiter order-Puffer oder ein Ping-Pong-Halbieren entfaellt.
-layout(local_size_x = 128) in;
+layout(local_size_x = WorkGroubSize) in;
 
 layout(set = 0, binding = 0) readonly  buffer AtomsIn {Atom data[];} atomInBuf;
 layout(set = 0, binding = 1) writeonly buffer AtomsOut{Atom data[];} atomOutBuf;
