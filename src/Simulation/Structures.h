@@ -68,13 +68,15 @@ struct Branch
 };
 //----------------------------------------------------------------------------------------------------------------------
 
-// Layout von Branch im GLSL-Zweig. Der Shader arbeitet mit acht Oktanten,
-// speichert die Kind-Maske, den Beginn der Kind-Range und die Startposition
-// jedes Oktanten im (sortierten) Atom-Array.
+// Layout von Branch im GLSL-Zweig. Der Shader arbeitet mit acht Oktanten und
+// speichert den Beginn der Kind-Range sowie eine Oktanten-Maske.
 //
-// atomOffsets[o] ist der globale Index des ersten Atoms von Oktant o. Damit
-// kann die Kraft-Traversierung einen Leaf-Oktanten direkt adressieren, ohne
-// die Groessen aller vorherigen Oktanten aufzuaddieren.
+// octantMask enthaelt in den unteren 8 Bit die Branch-Oktanten (Groesse > 1,
+// haben einen Kind-Branch) und in den naechsten 8 Bit die Leaf-Oktanten
+// (Groesse == 1). Ein leerer Oktant hat in beiden Masken kein Bit. Der
+// Atom-Offset eines Oktanten wird beim Durchlaufen der Oktanten aus
+// atomsOffset plus den Groessen der vorherigen Oktanten aufsummiert; damit
+// braucht der Branch keine acht Offsets mehr.
 //
 // branchOffset ist der erste Kind-Branch; die Kinder eines Branches liegen
 // zusammenhaengend in Oktant-Reihenfolge. Kinder werden nach ihren Parents
@@ -90,9 +92,8 @@ struct GpuBranch
     uint32_t atomsOffset{0};
     uint32_t atomsSize{0};
     uint32_t branchOffset{0};
-    uint32_t isBranchMask{0};
+    uint32_t octantMask{0};   // Bits 0-7: Branch-Oktanten, Bits 8-15: Leaf-Oktanten
     uint32_t parent{0};
-    uint32_t atomOffsets[8]{};
 };
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -191,15 +192,14 @@ static_assert(offsetof(Branch, branchIds)    == 72, "Simulation::Branch.branchId
 static_assert(offsetof(Branch, parent)       == 104, "Simulation::Branch.parent offset");
 static_assert(offsetof(Branch, mass)         == 108, "Simulation::Branch.mass offset");
 
-static_assert(sizeof(GpuBranch) == 72, "Simulation::GpuBranch must match the GLSL Branch layout (72 bytes)");
+static_assert(sizeof(GpuBranch) == 40, "Simulation::GpuBranch must match the GLSL Branch layout (40 bytes)");
 static_assert(offsetof(GpuBranch, mass)         == 12, "Simulation::GpuBranch.mass offset");
 static_assert(offsetof(GpuBranch, boxLength)    == 16, "Simulation::GpuBranch.boxLength offset");
 static_assert(offsetof(GpuBranch, atomsOffset)  == 20, "Simulation::GpuBranch.atomsOffset offset");
 static_assert(offsetof(GpuBranch, atomsSize)    == 24, "Simulation::GpuBranch.atomsSize offset");
 static_assert(offsetof(GpuBranch, branchOffset) == 28, "Simulation::GpuBranch.branchOffset offset");
-static_assert(offsetof(GpuBranch, isBranchMask) == 32, "Simulation::GpuBranch.isBranchMask offset");
+static_assert(offsetof(GpuBranch, octantMask)   == 32, "Simulation::GpuBranch.octantMask offset");
 static_assert(offsetof(GpuBranch, parent)       == 36, "Simulation::GpuBranch.parent offset");
-static_assert(offsetof(GpuBranch, atomOffsets)  == 40, "Simulation::GpuBranch.atomOffsets offset");
 
 static_assert(sizeof(Controls) == 24, "Simulation::Controls must match the GLSL layout (24 bytes)");
 static_assert(sizeof(GpuCounters) == 72, "Simulation::GpuCounters must match the GLSL Counters layout (72 bytes)");
@@ -236,9 +236,9 @@ struct Atom
     uint  parent;
 };
 
-// 112 Byte. Entspricht dem aktuellen C++-Branch. Die im Guide beschriebene
-// 88-Byte-Variante (childMask + branchesOffset) ist eine spaetere Optimierung
-// und muss dann hier UND in Structures.h gleichzeitig umgestellt werden.
+// 40 Byte. Entspricht GpuBranch im C++-Zweig. octantMask traegt in den
+// unteren 8 Bit die Branch-Oktanten (Groesse > 1) und in den naechsten 8 Bit
+// die Leaf-Oktanten (Groesse == 1).
 struct Branch
 {
     float px, py, pz;
@@ -247,9 +247,8 @@ struct Branch
     uint  atomsOffset;
     uint  atomsSize;
     uint  branchOffset;
-    uint  isBranchMask;
+    uint  octantMask;
     uint  parent;
-    uint  atomOffsets[8];
 };
 
 struct Level

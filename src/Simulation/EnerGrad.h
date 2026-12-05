@@ -33,7 +33,8 @@ namespace Simulation { //-------------------------------------------------------
 //                Die Beschleunigung/Energie wird in dieselben Atome
 //                zurueckgeschrieben (ax/ay/az, epot).
 //   - branches : GpuBranch-Array (TreeBuilder::gpuBranches()).
-//                atomOffsets[o] adressiert den Oktanten direkt.
+//                octantMask trennt Branch- und Leaf-Oktanten; der Atom-Offset
+//                eines Oktanten wird aus atomsOffset laufend aufsummiert.
 //
 // Wichtig: Der Baum-Builder fuellt px/py/pz mit dem geometrischen Zentrum
 // und mass mit 0. Vor diesem Pass muss deshalb ein Schwerpunkt-Pass laufen,

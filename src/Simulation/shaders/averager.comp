@@ -36,27 +36,27 @@ void main()
 
     if(branchId >= pc.end) return;
 
-    const uint  mask = branchBuf.data[branchId].isBranchMask;
-    const uint  base = branchBuf.data[branchId].atomsOffset;
-    const uint  size = branchBuf.data[branchId].atomsSize;
-    const uint  childBase = branchBuf.data[branchId].branchOffset;
+    const uint  octantMask = branchBuf.data[branchId].octantMask;
+    const uint  branchMask = octantMask & 0xFFu;
+    const uint  leafMask   = (octantMask >> 8u) & 0xFFu;
+    const uint  base       = branchBuf.data[branchId].atomsOffset;
+    const uint  childBase  = branchBuf.data[branchId].branchOffset;
 
     float mass = 0.f;
     vec3  com  = vec3(0.f);
+    uint  off  = base;
 
     for(uint o = 0u; o < 8u; ++o)
     {
-        const uint off  = branchBuf.data[branchId].atomOffsets[o];
-        const uint next = (o < 7u)
-                        ? branchBuf.data[branchId].atomOffsets[o + 1u]
-                        : base + size;
+        const bool isBranch = (branchMask & (1u << o)) != 0u;
+        const bool isLeaf   = (leafMask   & (1u << o)) != 0u;
 
-        if(next == off) continue; // leerer Oktant
+        if(!isBranch && !isLeaf) continue; // leerer Oktant, off bleibt stehen
 
-        if((mask & (1u << o)) != 0u)
+        if(isBranch)
         {
             // Kind-Branch: bereits im vorherigen (tieferen) Level berechnet.
-            const uint child = childBase + bitCount(mask & ((1u << o) - 1u));
+            const uint child = childBase + bitCount(branchMask & ((1u << o) - 1u));
 
             const float childMass = branchBuf.data[child].mass;
 
@@ -64,6 +64,8 @@ void main()
             com  += vec3(branchBuf.data[child].px,
                          branchBuf.data[child].py,
                          branchBuf.data[child].pz) * childMass;
+
+            off += branchBuf.data[child].atomsSize;
         }
         else
         {
@@ -74,6 +76,8 @@ void main()
             com  += vec3(atomBuf.data[off].px,
                          atomBuf.data[off].py,
                          atomBuf.data[off].pz) * atomMass;
+
+            off += 1u;
         }
     }
 

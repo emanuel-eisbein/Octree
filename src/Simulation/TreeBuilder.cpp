@@ -209,9 +209,8 @@ bool TreeBuilder::buildTreeImpl
     root.atomsOffset  = 0u;
     root.atomsSize    = atomCount;
     root.branchOffset = 1u;
-    root.isBranchMask = 0u;
+    root.octantMask   = 0u;
     root.parent       = IndexMask;
-    for (uint32_t o = 0; o < 8; ++o) root.atomOffsets[o] = 0u;
     mBranches[0] = root;
 
     mAtomCount   = atomCount;

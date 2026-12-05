@@ -29,8 +29,9 @@ namespace Simulation { //-------------------------------------------------------
 // Erwartete Eingaben:
 //   - atoms    : Atome in Baumordnung (TreeBuilder::gpuAtoms()).
 //   - branches : GpuBranch-Array (TreeBuilder::gpuBranches()).
-//                atomOffsets[o] adressiert Leaf-Oktanten direkt,
-//                branchOffset + popcount(...) den Kind-Branch.
+//                octantMask trennt Branch- und Leaf-Oktanten; Leaf-Offsets
+//                werden aus atomsOffset laufend aufsummiert,
+//                branchOffset + popcount(...) liefert den Kind-Branch.
 //   - levels   : Level-Array (TreeBuilder::gpuLevels()).
 //
 // Ergebnis: Branch.px/py/pz = Schwerpunkt, Branch.mass = Gesamtmasse.

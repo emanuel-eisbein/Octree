@@ -17,8 +17,9 @@
 //   - Nach acht Oktanten eine Ebene hochsteigen und beim naechsten Oktanten
 //     des Eltern-Branches weitermachen.
 //
-// Erwartet einen sortierten Atom-Buffer: atomOffsets[o] zeigt direkt auf das
-// erste Atom des Oktanten. Ausserdem muss ein Schwerpunkt-Pass vorher
+// Erwartet einen sortierten Atom-Buffer: die Atome eines Oktanten liegen
+// zusammenhaengend; der Start ergibt sich aus atomsOffset plus den Groessen
+// der vorherigen Oktanten. Ausserdem muss ein Schwerpunkt-Pass vorher
 // Branch.px/py/pz (Schwerpunkt) und Branch.mass (Gesamtmasse) gefuellt haben.
 layout(local_size_x = 128) in;
 
@@ -33,6 +34,11 @@ layout(push_constant) uniform PushConstants
     float boxY;
     float boxZ;
 } pc;
+//----------------------------------------------------------------------------------------------------------------------
+
+// Tiefe des Abstiegs-Stacks: ein Eintrag pro Ebene. MaxLevels im Builder ist
+// 32, etwas Reserve schadet nicht.
+const uint OffsetStackSize = 40u;
 //----------------------------------------------------------------------------------------------------------------------
 
 vec3 periodicDistance(const vec3 a, const vec3 b)
@@ -89,6 +95,15 @@ void main()
     float epot = 0.f;
     const float thetaSquare = pc.theta * pc.theta;
 
+    // Laufender Atom-Offset im aktuellen Branch: Start des aktuellen Oktanten.
+    // Er wird pro Oktant um dessen Groesse weitergezaehlt, damit die frueheren
+    // atomOffsets entfallen. Beim Abstieg merkt sich ein kleiner Stack, wo der
+    // Eltern-Branch nach dem Kind weiterzaehlt.
+    uint off = branchBuf.data[wBranch].atomsOffset;
+
+    uint savedOff[OffsetStackSize];
+    uint sp = 0u;
+
     // Schutz gegen fehlerhafte Parent-Ketten: lieber ein unvollstaendiges
     // Ergebnis als ein haengender Compute-Dispatch.
     uint guard = 0u;
@@ -97,41 +112,57 @@ void main()
     {
         bool descended = false;
 
+        const uint branchMask = branchBuf.data[wBranch].octantMask & 0xFFu;
+        const uint leafMask   = (branchBuf.data[wBranch].octantMask >> 8u) & 0xFFu;
+
         for(; octant < 8u; ++octant)
         {
-            // Eigenen Leaf bzw. bereits abgearbeiteten Teilbaum ueberspringen.
-            if(wBranch == startBranch && octant == skipOctant) continue;
+            const bool isBranch = (branchMask & (1u << octant)) != 0u;
+            const bool isLeaf   = (leafMask   & (1u << octant)) != 0u;
 
-            const uint off     = branchBuf.data[wBranch].atomOffsets[octant];
-            const uint nextOff = (octant < 7u)
-                               ? branchBuf.data[wBranch].atomOffsets[octant + 1u]
-                               : branchBuf.data[wBranch].atomsOffset +
-                                 branchBuf.data[wBranch].atomsSize;
+            if(!isBranch && !isLeaf) continue; // leerer Oktant, off bleibt stehen
 
-            if(nextOff == off) continue; // leerer Oktant
-
-            const uint  mask      = branchBuf.data[wBranch].isBranchMask;
-            const bool  isBranch  = (mask & (1u << octant)) != 0u;
+            // Eigenen Leaf bzw. bereits abgearbeiteten Teilbaum ueberspringen,
+            // den Offset aber weiterzaehlen.
+            if(wBranch == startBranch && octant == skipOctant)
+            {
+                if(isBranch)
+                {
+                    const uint child = branchBuf.data[wBranch].branchOffset +
+                                       bitCount(branchMask & ((1u << octant) - 1u));
+                    off += branchBuf.data[child].atomsSize;
+                }
+                else
+                {
+                    off += 1u;
+                }
+                continue;
+            }
 
             if(isBranch)
             {
                 const uint child = branchBuf.data[wBranch].branchOffset +
-                                   bitCount(mask & ((1u << octant) - 1u));
+                                   bitCount(branchMask & ((1u << octant) - 1u));
 
                 const vec3  childPos  = vec3(branchBuf.data[child].px,
                                              branchBuf.data[child].py,
                                              branchBuf.data[child].pz);
                 const float childMass = branchBuf.data[child].mass;
                 const float childBox  = branchBuf.data[child].boxLength;
+                const uint  childSize = branchBuf.data[child].atomsSize;
 
                 const vec3  r     = periodicDistance(selfPos, childPos);
                 const float tet2  = (3.f * childBox * childBox) / dot(r, r);
 
                 if(tet2 > thetaSquare)
                 {
-                    // Abstieg in den Kind-Branch.
-                    wBranch  = child;
-                    octant   = 0u;
+                    // Abstieg in den Kind-Branch. Der Eltern-Branch macht beim
+                    // naechsten Oktanten an off + childSize weiter.
+                    if(sp < OffsetStackSize) savedOff[sp] = off + childSize;
+                    ++sp;
+                    wBranch   = child;
+                    octant    = 0u;
+                    off       = branchBuf.data[child].atomsOffset;
                     descended = true;
                     break;
                 }
@@ -140,10 +171,11 @@ void main()
 
                 acc  += eGrad.xyz;
                 epot += eGrad.w * selfMass;
+                off  += childSize;
             }
             else
             {
-                // Leaf-Oktant mit genau einem Atom.
+                // Leaf-Oktant mit genau einem Atom an Position off.
                 const vec3  otherPos  = vec3(atomBuf.data[off].px,
                                              atomBuf.data[off].py,
                                              atomBuf.data[off].pz);
@@ -154,6 +186,7 @@ void main()
 
                 acc  += eGrad.xyz;
                 epot += eGrad.w * selfMass;
+                off  += 1u;
             }
         }
 
@@ -173,6 +206,7 @@ void main()
             skipOctant  = parent >> OctantOffsetBitNumber;
             wBranch     = up;
             octant      = 0u;
+            off         = branchBuf.data[up].atomsOffset;
         }
         else
         {
@@ -180,6 +214,7 @@ void main()
             // des Eltern-Branches weitermachen.
             octant  = (parent >> OctantOffsetBitNumber) + 1u;
             wBranch = up;
+            off     = savedOff[--sp];
         }
     }
 

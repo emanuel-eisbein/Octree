@@ -111,9 +111,10 @@ void main()
     // ---- 2. Offsets, Kind-Maske und Branch-Basis bestimmen ----------------
     if(tid == 0u)
     {
-        uint offset = begin;
-        uint mask   = 0u;
-        uint count  = 0u;
+        uint offset     = begin;
+        uint branchMask = 0u;
+        uint leafMask   = 0u;
+        uint count      = 0u;
 
         for(uint o = 0u; o < 8u; ++o)
         {
@@ -122,26 +123,22 @@ void main()
 
             if(sSize[o] > 1u)
             {
-                mask |= (1u << o);
+                branchMask |= (1u << o);
                 ++count;
+            }
+            else if(sSize[o] == 1u)
+            {
+                leafMask |= (1u << o);
             }
 
             offset += sSize[o];
         }
 
-        sMask = mask;
+        sMask = branchMask;
         sBase = (count > 0u) ? atomicAdd(branchAllocBuf.data[0], count) : 0u;
 
-        branchBuf.data[branchId].isBranchMask = mask;
+        branchBuf.data[branchId].octantMask   = branchMask | (leafMask << 8u);
         branchBuf.data[branchId].branchOffset = sBase;
-
-        // Startposition jedes Oktanten im globalen (sortierten) Atom-Array.
-        // Wird sowohl vom Sortier-Pass als auch von der Kraft-Traversierung
-        // gebraucht; Leaf-Oktanten (Groesse 1) sind damit direkt adressierbar.
-        for(uint o = 0u; o < 8u; ++o)
-        {
-            branchBuf.data[branchId].atomOffsets[o] = sOffset[o];
-        }
     }
 
     memoryBarrierBuffer();
@@ -169,7 +166,7 @@ void main()
         branchBuf.data[idx].atomsOffset  = sOffset[o];
         branchBuf.data[idx].atomsSize    = sSize[o];
         branchBuf.data[idx].branchOffset = 0u;
-        branchBuf.data[idx].isBranchMask = 0u;
+        branchBuf.data[idx].octantMask   = 0u;
         branchBuf.data[idx].parent       = branchId | (o << OctantOffsetBitNumber);
     }
 
