@@ -89,8 +89,6 @@ class Simulator
         void step();
         void firstIntegral();
         void secondIntegral();
-        float reduceMaxError();
-        float reduceMaxAcceleration();
         void updateTimestep(int correctorPasses, float maxAcceleration);
         void integrateVelocities();
         //--------------------------------------------------------------------------------------------------------------
@@ -105,8 +103,6 @@ class Simulator
         PipelinePtr    mUpdateInstancesPipeline{};
         PipelinePtr    mFirstIntegralPipeline{};
         PipelinePtr    mSecondIntegralPipeline{};
-        PipelinePtr    mReduceMaxErrorPipeline{};
-        PipelinePtr    mReduceMaxAccelerationPipeline{};
         PipelinePtr    mIntegrateVelocitiesPipeline{};
         PipelinePtr    mWrapPositionsPipeline{};
         //--------------------------------------------------------------------------------------------------------------
@@ -121,8 +117,6 @@ class Simulator
         Buffer      mSortedGpuAtoms{};
         Buffer      mNextGpuAtoms{};
         Buffer      mGpuErrors{};
-        Buffer      mGpuMaxError{};
-        Buffer      mGpuMaxAcceleration{};
         CpuBranches mCpuBranches{};
         Buffer      mGpuBranches{};
         //--------------------------------------------------------------------------------------------------------------

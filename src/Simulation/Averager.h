@@ -36,6 +36,12 @@ namespace Simulation { //-------------------------------------------------------
 //
 // Ergebnis: Branch.px/py/pz = Schwerpunkt, Branch.mass = Gesamtmasse.
 // Ein anschliessender Kraft-Pass (EnerGrad) kann damit direkt arbeiten.
+//
+// Zusaetzlich liegen hier die beiden Reduktions-Pipelines des Schritts:
+//   - maxError()        : groesster Korrektor-Fehler pro Atom -> ein float
+//   - maxAcceleration() : groesste Beschleunigungsmagnitude   -> ein float
+// Beide lesen einen Eingabe-Buffer und schreiben in einen kleinen,
+// host-sichtbaren Ergebnis-Buffer, der dem Averager gehoert.
 class Averager
 {
     using VulkanEngine    = Gpu::VulkanEngine;
@@ -68,8 +74,19 @@ class Averager
         );
         //--------------------------------------------------------------------------------------------------------------
 
+        // Maximaler Fehler eines Korrektor-Durchlaufs. errors enthaelt ein
+        // float pro Atom (zweiter Integrator). Rueckgabe 0 bei Fehlern.
+        float maxError(const Gpu::Buffer& errors, uint32_t atomCount);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Maximale Beschleunigungsmagnitude der Atome (ax/ay/az). Dient der
+        // adaptiven Zeitschrittweite als Sicherheitsgrenze.
+        float maxAcceleration(const Gpu::Buffer& atoms, uint32_t atomCount);
+        //--------------------------------------------------------------------------------------------------------------
+
     private:
 
+        void createBuffers();
         void createPipelines();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -78,6 +95,13 @@ class Averager
         //--------------------------------------------------------------------------------------------------------------
 
         PipelinePtr mPipeline{};
+        PipelinePtr mReduceMaxErrorPipeline{};
+        PipelinePtr mReduceMaxAccelerationPipeline{};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Kleine, host-sichtbare Ergebnis-Buffer der Reduktionen.
+        Gpu::Buffer mMaxError{};
+        Gpu::Buffer mMaxAcceleration{};
         //--------------------------------------------------------------------------------------------------------------
 };
 

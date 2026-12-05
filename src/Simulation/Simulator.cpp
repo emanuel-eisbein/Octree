@@ -45,13 +45,6 @@ struct AtomPassPush
 static_assert(sizeof(AtomPassPush) == 8, "AtomPassPush must match the integral shaders");
 //----------------------------------------------------------------------------------------------------------------------
 
-struct ReduceErrorPush
-{
-    uint32_t atomCount;
-};
-static_assert(sizeof(ReduceErrorPush) == 4, "ReduceErrorPush must match reduceMaxError.comp");
-//----------------------------------------------------------------------------------------------------------------------
-
 struct WrapPush
 {
     uint32_t atomCount;
@@ -119,8 +112,6 @@ Simulator::~Simulator()
     mUpdateInstancesPipeline.reset(nullptr);
     mFirstIntegralPipeline.reset(nullptr);
     mSecondIntegralPipeline.reset(nullptr);
-    mReduceMaxErrorPipeline.reset(nullptr);
-    mReduceMaxAccelerationPipeline.reset(nullptr);
     mIntegrateVelocitiesPipeline.reset(nullptr);
     mWrapPositionsPipeline.reset(nullptr);
 }
@@ -131,8 +122,6 @@ void Simulator::releaseBuffers()
     auto* factory = mEngine->bufferFactory();
 
     factory->destroyBuffer(&mGpuInstances);
-    factory->destroyBuffer(&mGpuMaxAcceleration);
-    factory->destroyBuffer(&mGpuMaxError);
     factory->destroyBuffer(&mGpuErrors);
     factory->destroyBuffer(&mNextGpuAtoms);
     factory->destroyBuffer(&mSortedGpuAtoms);
@@ -252,34 +241,6 @@ bool Simulator::buildBuffers()
         return false;
     }
 
-    // Kleines Ergebnis-Buffer, host-sichtbar und coherent: Der Simulator-Thread
-    // liest den maximalen Fehler nach dem Fence direkt aus dem Mapping.
-    if (!factory->createBuffer
-    (
-        sizeof(float), 
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
-        &mGpuMaxError
-    )) 
-    {
-        releaseBuffers();
-        return false;
-    }
-
-    // Ergebnis der Beschleunigungs-Reduktion, ebenfalls host-sichtbar fuer
-    // die Zeitschritt-Steuerung.
-    if (!factory->createBuffer
-    (
-        sizeof(float), 
-        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
-        &mGpuMaxAcceleration
-    )) 
-    {
-        releaseBuffers();
-        return false;
-    }
-
     // Branch-Buffer: Der TreeBuilder schreibt die Records direkt hier hinein.
     // Er muss host-sichtbar sein, weil der Root-Branch pro Build vom Host
     // initialisiert wird. Bevorzugt device-lokal, sonst host-sichtbar.
@@ -384,22 +345,6 @@ void Simulator::createPipelines()
         sizeof(AtomPassPush)
     );
 
-    mReduceMaxErrorPipeline = pipelines->createComputePipeline
-    (
-        shaderDir + "reduceMaxError.comp.spv",
-        bindings,
-        2,
-        sizeof(ReduceErrorPush)
-    );
-
-    mReduceMaxAccelerationPipeline = pipelines->createComputePipeline
-    (
-        shaderDir + "reduceMaxAcceleration.comp.spv",
-        bindings,
-        2,
-        sizeof(ReduceErrorPush)
-    );
-
     mIntegrateVelocitiesPipeline = pipelines->createComputePipeline
     (
         shaderDir + "integrateVelocities.comp.spv",
@@ -419,8 +364,6 @@ void Simulator::createPipelines()
     assert(mUpdateInstancesPipeline     != nullptr);
     assert(mFirstIntegralPipeline       != nullptr);
     assert(mSecondIntegralPipeline      != nullptr);
-    assert(mReduceMaxErrorPipeline       != nullptr);
-    assert(mReduceMaxAccelerationPipeline != nullptr);
     assert(mIntegrateVelocitiesPipeline  != nullptr);
     assert(mWrapPositionsPipeline        != nullptr);
 }
@@ -671,7 +614,7 @@ void Simulator::secondIntegral()
 
     // old = Baum-Zustand (mSortedGpuAtoms), next = aktueller
     // Praediktor/Korrektor (mNextGpuAtoms), errors = Fehler pro Atom fuer
-    // reduceMaxError().
+    // mAverager->maxError().
     if (!mCompute->setStorageBuffer(*mSecondIntegralPipeline, 0, mSortedGpuAtoms.buffer) ||
         !mCompute->setStorageBuffer(*mSecondIntegralPipeline, 1, mNextGpuAtoms.buffer)    ||
         !mCompute->setStorageBuffer(*mSecondIntegralPipeline, 2, mGpuErrors.buffer))
@@ -690,75 +633,6 @@ void Simulator::secondIntegral()
     {
         fprintf(stderr, "secondIntegral: dispatch failed\n");
     }
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-float Simulator::reduceMaxError()
-{
-    const uint32_t atomCount = mTreeBuilder->atomCount();
-
-    if (atomCount == 0u) return 0.f;
-
-    const ReduceErrorPush push{atomCount};
-
-    if (!mCompute->setStorageBuffer(*mReduceMaxErrorPipeline, 0, mGpuErrors.buffer) ||
-        !mCompute->setStorageBuffer(*mReduceMaxErrorPipeline, 1, mGpuMaxError.buffer))
-    {
-        fprintf(stderr, "reduceMaxError: could not bind the buffers\n");
-        return 0.f;
-    }
-
-    if (!mCompute->begin()) return 0.f;
-
-    mCompute->bind(*mReduceMaxErrorPipeline);
-    mCompute->push(&push, sizeof(push));
-    mCompute->dispatch(1);
-
-    if (!mCompute->submitAndWait())
-    {
-        fprintf(stderr, "reduceMaxError: dispatch failed\n");
-        return 0.f;
-    }
-
-    if (mGpuMaxError.mappedMemory == nullptr) return 0.f;
-
-    // HOST_COHERENT: nach dem Fence ist der Shader-Wert direkt lesbar.
-    return *static_cast<const float*>(mGpuMaxError.mappedMemory);
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-float Simulator::reduceMaxAcceleration()
-{
-    const uint32_t atomCount = mTreeBuilder->atomCount();
-
-    if (atomCount == 0u) return 0.f;
-
-    const ReduceErrorPush push{atomCount};
-
-    // mNextGpuAtoms enthaelt nach dem letzten EnerGrad-Pass die aktuelle
-    // Beschleunigung jedes Atoms.
-    if (!mCompute->setStorageBuffer(*mReduceMaxAccelerationPipeline, 0, mNextGpuAtoms.buffer) ||
-        !mCompute->setStorageBuffer(*mReduceMaxAccelerationPipeline, 1, mGpuMaxAcceleration.buffer))
-    {
-        fprintf(stderr, "reduceMaxAcceleration: could not bind the buffers\n");
-        return 0.f;
-    }
-
-    if (!mCompute->begin()) return 0.f;
-
-    mCompute->bind(*mReduceMaxAccelerationPipeline);
-    mCompute->push(&push, sizeof(push));
-    mCompute->dispatch(1);
-
-    if (!mCompute->submitAndWait())
-    {
-        fprintf(stderr, "reduceMaxAcceleration: dispatch failed\n");
-        return 0.f;
-    }
-
-    if (mGpuMaxAcceleration.mappedMemory == nullptr) return 0.f;
-
-    return *static_cast<const float*>(mGpuMaxAcceleration.mappedMemory);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -943,7 +817,7 @@ void Simulator::step()
             return;
         }
 
-        const float error = reduceMaxError();
+        const float error = mAverager->maxError(mGpuErrors, atomCount);
 
         if (error < 1e-5f || std::fabs(error - oldError) < 1e-5f) break;
 
@@ -954,7 +828,7 @@ void Simulator::step()
 
     if (adaptiveDt)
     {
-        const float maxAcceleration = reduceMaxAcceleration();
+        const float maxAcceleration = mAverager->maxAcceleration(mNextGpuAtoms, atomCount);
         updateTimestep(correctorPasses, maxAcceleration);
     }
 
