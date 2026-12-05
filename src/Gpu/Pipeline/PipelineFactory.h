@@ -37,7 +37,7 @@ class PipelineFactory
     public:
 
         //using Pipeline    = RenderPipeline;
-        using ComputePipeline    = ComputePipeline;
+        //using ComputePipeline    = ComputePipeline;
         using RenderPipelinePtr  = std::unique_ptr<RenderPipeline>;
         using ComputePipelinePtr = std::unique_ptr<ComputePipeline>;
         //--------------------------------------------------------------------------------------------------------------

@@ -24,7 +24,6 @@ class RenderObject
         using Mesh        = Gpu::Meshes::Mesh;
         using Texture     = Gpu::Rendering::Texture;
         using VulkanEngine= Gpu::VulkanEngine;
-        using VertexFormat= VertexFormat;
         using Descriptor  = Graphics::Geometry::GeometryDiscriptor;
 
         using MeshPtr     = std::unique_ptr<Mesh>;

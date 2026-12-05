@@ -2,7 +2,7 @@
 
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/VulkanEngine.h"
-#include "Gpu/ComputeContext.h"
+#include "Gpu/ComputeContext.h" // IWYU pragma: keep
 #include "Math/Math.h"
 #include "Simulation/Structures.h"
 

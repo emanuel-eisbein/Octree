@@ -5,7 +5,7 @@
 #include "Simulation/EnerGrad.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
-#include "Gpu/ComputeContext.h"
+#include "Gpu/ComputeContext.h" // IWYU pragma: keep
 #include "Graphics/Vertices.h"
 
 #include <algorithm>
@@ -518,32 +518,36 @@ void Simulator::genNormalDistribution()
     const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
     const float boxDim = cbrt(1.f*nAtoms) * freelength;
     const auto  box = vec3(boxDim, boxDim, boxDim);
-    const float rStandard = 0.05f;
-    const float rMax2     = boxDim * boxDim * 1.f / 16;
+    const float rStandard = 0.25f;
+    const float rMax2     = boxDim * boxDim * rStandard * rStandard;
 
     mParameter->box.store(box, std::memory_order_relaxed);
     mCpuAtoms.clear();
     mCpuAtoms.resize(nAtoms);
 
     // Die Verteilungen einmal anlegen statt pro Atom und Versuch.
-    std::normal_distribution<float> distX(0.f, box.x * rStandard);
-    std::normal_distribution<float> distY(0.f, box.y * rStandard);
-    std::normal_distribution<float> distZ(0.f, box.z * rStandard);
+    //std::normal_distribution<float> distX(0.f, box.x * rStandard);
+    //std::normal_distribution<float> distY(0.f, box.y * rStandard);
+    //std::normal_distribution<float> distZ(0.f, box.z * rStandard);
     std::normal_distribution<float> distM(1.f, 25.f);
+
+    std::uniform_real_distribution<float> distX(-box.x * rStandard, box.x * rStandard);
+    std::uniform_real_distribution<float> distY(-box.y * rStandard, box.y * rStandard);
+    std::uniform_real_distribution<float> distZ(-box.z * rStandard, box.z * rStandard);
 
     // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
     for (int i = 0; i < int(nAtoms); ++i)
     {
         while (true)
         {
-            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)};
+            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)*5e-1 };
             const float r2 = dot(p, p);
 
             if (r2 < rMax2)
             {
                 mCpuAtoms[i].pos  = p;
                 mCpuAtoms[i].mass = 1.0; //std::max(distM(mRandom), 1.f);
-                mCpuAtoms[i].vel = -glm::cross(p, {0.f, 0.f, 1.f}) * 1e-1f;
+                mCpuAtoms[i].vel = -glm::cross(p, {0.f, 0.f, 1.f}) * 1.8e-2f;
 
                 break;
             }
