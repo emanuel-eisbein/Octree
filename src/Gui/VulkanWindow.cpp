@@ -241,13 +241,13 @@ void VulkanWindow::mouseMoveEvent(QMouseEvent* event)
 
     if (event->buttons() & Qt::LeftButton)
     {
-        mTransform.rotY(delta.x() * 0.01f / M_PI);
-        mTransform.rotX(delta.y() * 0.01f / M_PI);
+        mTransform.rotY(delta.x() * 0.004f / M_PI);
+        mTransform.rotX(delta.y() * 0.004f / M_PI);
     }
 
     if (event->buttons() & Qt::RightButton)
     {
-        mTransform.rotZ(delta.x() * 0.01f / M_PI);
+        mTransform.rotZ(delta.x() * 0.002f / M_PI);
     }
 
     if (mScene != nullptr)
@@ -266,7 +266,7 @@ void VulkanWindow::wheelEvent(QWheelEvent* event)
 {
     const float delta = -event->angleDelta().y() * M_PI * 0.01 / 120;
 
-    mFovy = std::clamp(mFovy + delta, 0.01f, M_PIf -0.01f);
+    mFovy = std::clamp(mFovy + mFovy * delta, 0.001f, M_PIf -0.01f);
 
     updatePerspective(mScene);
 

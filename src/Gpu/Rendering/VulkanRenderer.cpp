@@ -9,6 +9,7 @@
 #include <QVulkanDeviceFunctions>
 
 #include <cstdio>
+#include <cstring>
 #include <qlogging.h>
 
 
@@ -41,6 +42,21 @@ void VulkanRenderer::startNextFrame()
     // Qt hat den Command Buffer bereits im Recording-Zustand; submitted und
     // presented wird er, sobald frameReady() aufgerufen wurde.
     VkCommandBuffer commandBuffer = mWindow->currentCommandBuffer();
+
+    // Aktuelle Lichtparameter in den gemappten Buffer kopieren. Der Buffer ist
+    // host-sichtbar + coherent; die Barrier unten macht die Host-Schreibzugriffe
+    // fuer den Fragment-Shader sichtbar.
+    const bool hasLightData =
+        (mScene != nullptr) &&
+        (mScene->light != nullptr) &&
+        (mLightParams != nullptr) &&
+        !mLightParams->empty() &&
+        (mLightSet != VK_NULL_HANDLE);
+
+    if (hasLightData)
+    {
+        std::memcpy(mLightParams->data(), mScene->light, sizeof(Light));
+    }
 
     // Instanced-Rendering: Binding 0 liefert die Mesh-Vertices, Binding 1 pro
     // Instanz einen RenderInstanceVertex aus dem Output-Buffer der Simulation.
@@ -77,6 +93,36 @@ void VulkanRenderer::startNextFrame()
             nullptr,
             1,
             &instanceBarrier,
+            0,
+            nullptr
+        );
+    }
+
+    // Die Lichtparameter wurden vom Host in den gemappten Buffer geschrieben.
+    // Die Barrier macht sie fuer den Fragment-Shader sichtbar. Sie steht wie
+    // die Instanz-Barrier vor dem Renderpass.
+    if (hasLightData)
+    {
+        VkBufferMemoryBarrier lightBarrier = {};
+        lightBarrier.sType               = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+        lightBarrier.srcAccessMask       = VK_ACCESS_HOST_WRITE_BIT;
+        lightBarrier.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT;
+        lightBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        lightBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        lightBarrier.buffer              = mLightParams->buffer();
+        lightBarrier.offset              = 0;
+        lightBarrier.size                = VK_WHOLE_SIZE;
+
+        mDeviceFunctions->vkCmdPipelineBarrier
+        (
+            commandBuffer,
+            VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0,
+            0,
+            nullptr,
+            1,
+            &lightBarrier,
             0,
             nullptr
         );
@@ -142,13 +188,10 @@ void VulkanRenderer::startNextFrame()
             mDeviceFunctions->vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
             mDeviceFunctions->vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-            // Push-Constants: pv (0), model (64), Licht (128), scale (208).
-            // Der Fragment-Block belegt 128..207; scale liegt dahinter, damit
-            // der Block auf einer 16-Byte-Grenze bleibt (kein Padding).
+            // Push-Constants: pv (0), model (64), scale (128). Die
+            // Lichtparameter kommen aus dem Storage-Buffer (Set 0).
             const uint32_t matrixSize  = sizeof(Math::mat4);
-            const uint32_t lightOffset = matrixSize * 2;              // 128
-            const uint32_t lightSize   = sizeof(Scene::Light);        // 80
-            const uint32_t scaleOffset = lightOffset + lightSize;     // 208
+            const uint32_t scaleOffset = matrixSize * 2;   // 128
             const float    scale       = mScene->instanceScale;
 
             mDeviceFunctions->vkCmdPushConstants
@@ -181,20 +224,20 @@ void VulkanRenderer::startNextFrame()
                 &scale
             );
 
-            // Das Licht liegt im Bereich 128..207, den auch der Vertex-Range
-            // (0..211) abdeckt. Bei ueberlappenden Ranges muss der Push alle
-            // Stages der ueberlappenden Range nennen, sonst meldet die
-            // Validierung VUID-vkCmdPushConstants-offset-01796.
-            if (mScene->light != nullptr)
+            // Licht-Buffer binden. Nur die PN-Pipeline besitzt das Set; die
+            // texturierte Variante nutzt Set 0 weiterhin fuer den Sampler.
+            if (hasLightData && !textured)
             {
-                mDeviceFunctions->vkCmdPushConstants
+                mDeviceFunctions->vkCmdBindDescriptorSets
                 (
                     commandBuffer,
+                    VK_PIPELINE_BIND_POINT_GRAPHICS,
                     pipeline->layout(),
-                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                    lightOffset,
-                    lightSize,
-                    mScene->light
+                    0,
+                    1,
+                    &mLightSet,
+                    0,
+                    nullptr
                 );
             }
 
@@ -314,6 +357,68 @@ void VulkanRenderer::initResources()
     if (mDeviceFunctions == nullptr) {qFatal("VulkanRenderer: no device functions");}
 
     if (!mWindow->initEngine()) {qFatal("Could not init the vulkanEngine!");}
+
+    // Lichtparameter: host-sichtbarer, gemappter Storage-Buffer. GpuArray legt
+    // den Speicher bereits HOST_VISIBLE|HOST_COHERENT an; die Defaults passen.
+    const Gpu::VulkanEngine* engine = mWindow->engine();
+
+    if (engine == nullptr || engine->bufferFactory() == nullptr)
+    {
+        qFatal("VulkanRenderer: no engine for the light buffer");
+    }
+
+    // Das C++-Struct muss exakt zum std430-Block in renderPN.frag passen.
+    static_assert(sizeof(Light) == 80, "LightParameter must match renderPN.frag");
+
+    mLightParams = std::make_unique<Gpu::GpuArray<Light>>(engine->bufferFactory());
+
+    if (!mLightParams->allocate(1))
+    {
+        qFatal("VulkanRenderer: could not allocate the light buffer");
+    }
+
+    VkDescriptorSetLayout lightLayout = engine->lightSetLayout();
+
+    VkDescriptorPoolSize poolSize = {};
+    poolSize.type            = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    poolSize.descriptorCount = 1;
+
+    VkDescriptorPoolCreateInfo poolInfo = {};
+    poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.maxSets       = 1;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes    = &poolSize;
+
+    if (mDeviceFunctions->vkCreateDescriptorPool(mDevice, &poolInfo, nullptr, &mLightPool) != VK_SUCCESS)
+    {
+        qFatal("VulkanRenderer: could not create the light descriptor pool");
+    }
+
+    VkDescriptorSetAllocateInfo setInfo = {};
+    setInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    setInfo.descriptorPool     = mLightPool;
+    setInfo.descriptorSetCount = 1;
+    setInfo.pSetLayouts        = &lightLayout;
+
+    if (mDeviceFunctions->vkAllocateDescriptorSets(mDevice, &setInfo, &mLightSet) != VK_SUCCESS)
+    {
+        qFatal("VulkanRenderer: could not allocate the light descriptor set");
+    }
+
+    VkDescriptorBufferInfo bufferInfo = {};
+    bufferInfo.buffer = mLightParams->buffer();
+    bufferInfo.offset = 0;
+    bufferInfo.range  = VK_WHOLE_SIZE;
+
+    VkWriteDescriptorSet write = {};
+    write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet          = mLightSet;
+    write.dstBinding      = 0;
+    write.descriptorCount = 1;
+    write.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    write.pBufferInfo     = &bufferInfo;
+
+    mDeviceFunctions->vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -328,6 +433,17 @@ void VulkanRenderer::releaseResources()
     // Simulator halten Buffer und Pipelines, die ueber die Engine-Factories
     // freigegeben werden. Wuerde die Engine zuerst sterben, liefe die
     // Freigabe gegen ein bereits zerstoertes Device.
+    // Licht-Buffer und Descriptor-Pool gehoeren ebenfalls zur Engine/Device
+    // und muessen vor releaseEngine() freigegeben werden.
+    if (mDevice != VK_NULL_HANDLE && mLightPool != VK_NULL_HANDLE)
+    {
+        mDeviceFunctions->vkDestroyDescriptorPool(mDevice, mLightPool, nullptr);
+    }
+
+    mLightPool = VK_NULL_HANDLE;
+    mLightSet  = VK_NULL_HANDLE;
+    mLightParams.reset(nullptr);
+
     if (mWindow != nullptr)
     {
         mWindow->prepareForDeviceRelease();

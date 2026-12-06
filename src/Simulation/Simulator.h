@@ -4,6 +4,8 @@
 #include "Simulation/Structures.h"
 
 #include "Gpu/Buffer.h"
+#include "Gpu/GpuArray.hpp"
+#include "Graphics/Vertices.h"
 
 #include <memory>
 #include <random>
@@ -53,6 +55,7 @@ class Simulator
     using CpuAtoms        = std::vector<Atom>;
     using CpuBranches     = std::vector<GpuBranch>;
     using Buffer          = Gpu::Buffer;
+    using GpuOutput       = Gpu::GpuArray<Graphics::RenderInstanceVertex>;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
@@ -122,12 +125,14 @@ class Simulator
         //--------------------------------------------------------------------------------------------------------------
  
         Buffer      mGpuInstances{};
+        GpuOutput   mGpuOutput;
         //--------------------------------------------------------------------------------------------------------------
 
         // local parameter
         float       mTheta{0.5};
         float       mDt{1e-3};
         Math::vec3  mBox;
+        //int         mTime{0};
 
         // Adaptive Zeitschrittweite. mAdaptiveDt ist der Wert fuer den
         // naechsten Schritt; mRequestedDt erkennt Laufzeit-Aenderungen an

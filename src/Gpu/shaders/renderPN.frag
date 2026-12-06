@@ -11,12 +11,12 @@ layout(location = 1) in vec3 vWorldPosition;
 layout(location = 2) in vec3 vBaseColor;
 layout(location = 0) out vec4 fragColor;
 
-// Der Block beginnt bei Offset 128 und ist mit 5x (vec3 + float) exakt 80 Byte
-// gross: Jede vec3 liegt auf einer 16-Byte-Grenze, der folgende float fuellt
-// die Luecke. Die Vertex-Stufe legt ihren scale-Wert dahinter bei Offset 208.
-layout(push_constant) uniform PushConstants
+// Die Lichtparameter kommen aus einem host-sichtbaren, gemappten Storage-
+// Buffer (Gpu::GpuArray<LightParameter>). std430 passt exakt zum C++-Struct:
+// Jede vec3 beginnt auf einer 16-Byte-Grenze, der folgende float fuellt die
+// Luecke. Der Vertex-Shader bekommt nur noch seine Matrizen und scale.
+layout(set = 0, binding = 0, std430) readonly buffer LightBlock
 {
-    layout(offset = 128)
     vec3  lightColor;
     float ambientStrength; 
     vec3  ambientColor;
@@ -27,30 +27,30 @@ layout(push_constant) uniform PushConstants
     float shininess;       
     vec3  cameraPosition;
     float lightStrength;   
-} pc;
+} light;
 // ---------------------------------------------------------------------------------------------------------------------
 
 void main()
 {
-    // Kamera kommt als Push-Constant (Default 0,0,4; Blick entlang -Z). Der
+    // Kamera kommt aus dem Licht-Buffer (Default 0,0,4; Blick entlang -Z). Der
     // Blickvektor zeigt pro Fragment von der Oberfläche zur Kamera.
-    const vec3 cameraPosition = pc.cameraPosition;
+    const vec3 cameraPosition = light.cameraPosition;
 
     // 2. Normalen und Materialfarbe
     vec3 N = normalize(vNormal);
-    vec3 L = normalize(pc.lightDirection);
+    vec3 L = normalize(light.lightDirection);
     vec3 V = normalize(cameraPosition - vWorldPosition);
 
     // 3. Ambient
-    //vec3 ambient = pc.ambientColor * pc.baseColor * pc.ambientStrength;
-    vec3 ambient = pc.ambientColor * vBaseColor * pc.ambientStrength;
+    //vec3 ambient = light.ambientColor * light.baseColor * light.ambientStrength;
+    vec3 ambient = light.ambientColor * vBaseColor * light.ambientStrength;
     //vBaseColor
 
     // 4. Diffuse (Lambert)
     float NdotL = max(dot(N, L), 0.0f);
 
-    //vec3 diffuse = NdotL * pc.lightColor * pc.baseColor * pc.diffuseStrength;
-    vec3 diffuse = NdotL * pc.lightColor * vBaseColor * pc.diffuseStrength;
+    //vec3 diffuse = NdotL * light.lightColor * light.baseColor * light.diffuseStrength;
+    vec3 diffuse = NdotL * light.lightColor * vBaseColor * light.diffuseStrength;
 
     // 5. Specular (Blinn-Phong): Half-Vector aus Licht- und Blickrichtung.
     // Nur auf der beleuchteten Seite, sonst glänzt auch die Schattenseite.
@@ -60,10 +60,10 @@ void main()
 
     if (NdotL > 0.0f)
     {
-        spec = pow(max(dot(N, H), 0.0f), pc.shininess);
+        spec = pow(max(dot(N, H), 0.0f), light.shininess);
     }
 
-    vec3 specular = spec * pc.specularStrength * pc.lightColor;
+    vec3 specular = spec * light.specularStrength * light.lightColor;
 
     // 6. Tiefenwirkung: weiter hinten liegende Kugeln werden dunkler. Der
     // Abstand zur Kamera waechst nach hinten; der Bereich 2..6 deckt die
@@ -73,7 +73,7 @@ void main()
     const float depthShade     = mix(1.0f, 0.35f, depth);
 
     // 7. Final color
-    vec3 finalColor = (ambient + diffuse + specular) * pc.lightStrength * depthShade;
+    vec3 finalColor = (ambient + diffuse + specular) * light.lightStrength * depthShade;
     finalColor = clamp(finalColor, 0.0f, 1.0f);
 
     fragColor = vec4(finalColor, 1.0);

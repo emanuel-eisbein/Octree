@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <glm/geometric.hpp>
 #include <memory>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vulkan/vulkan_core.h>
@@ -91,6 +92,7 @@ Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     , mEngine(engine)
     , mCompute((engine != nullptr) ? engine->computeContext() : nullptr)
     , mRandom(std::random_device{}())
+    , mGpuOutput(engine->bufferFactory())
 {
     assert(param != nullptr && engine != nullptr && mCompute != nullptr);
 
@@ -475,26 +477,26 @@ void Simulator::genNormalDistribution()
     // Die Verteilungen einmal anlegen statt pro Atom und Versuch.
     //std::normal_distribution<float> distX(0.f, box.x * rStandard);
     //std::normal_distribution<float> distY(0.f, box.y * rStandard);
-    //std::normal_distribution<float> distZ(0.f, box.z * rStandard);
+    std::normal_distribution<float> distZ(0.f, box.z * rStandard);
     std::normal_distribution<float> distM(1.f, 25.f);
 
     std::uniform_real_distribution<float> distX(-box.x * rStandard, box.x * rStandard);
     std::uniform_real_distribution<float> distY(-box.y * rStandard, box.y * rStandard);
-    std::uniform_real_distribution<float> distZ(-box.z * rStandard, box.z * rStandard);
+    //std::uniform_real_distribution<float> distZ(-box.z * rStandard, box.z * rStandard);
 
     // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
     for (int i = 0; i < int(nAtoms); ++i)
     {
         while (true)
         {
-            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)*5e-1 };
+            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)*1e-2 };
             const float r2 = dot(p, p);
 
             if (r2 < rMax2)
             {
                 mCpuAtoms[i].pos  = p;
                 mCpuAtoms[i].mass = 1.0; //std::max(distM(mRandom), 1.f);
-                mCpuAtoms[i].vel = -glm::cross(p, {0.f, 0.f, 1.f}) * 1.8e-2f;
+                mCpuAtoms[i].vel = -glm::cross(p, {0.f, 0.f, 1.f}) * 2.5e-3f;
 
                 break;
             }
@@ -538,6 +540,47 @@ void Simulator::updateInstances()
     mCompute->dispatch((push.atomCount + WorkGroubSize - 1u) / WorkGroubSize);
 
     isOutPutReady = mCompute->submitAndWait();
+
+    /*
+    if(mTime % 250 == 0)
+    {
+        if(mGpuOutput.size() == 0) mGpuOutput.allocate(mTreeBuilder->atomCount());
+        
+        auto* factory = mEngine->bufferFactory();
+
+        factory->copyBuffer
+        (
+            mGpuInstances.buffer, 
+            mGpuOutput.buffer(), 
+            mGpuOutput.bytes(), 
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_ACCESS_SHADER_WRITE_BIT,
+            VK_PIPELINE_STAGE_HOST_BIT,
+            VK_ACCESS_HOST_READ_BIT,
+            mEngine->computeQueue(), 
+            mEngine->computeQueueFamilyIndex()
+        );
+
+        std::string path = std::format("./step{:010}.xyz", mTime);
+        FILE* fh = fopen(path.c_str(), "w");
+
+        std::setlocale(LC_NUMERIC, "C");
+        
+        fprintf(fh, "%d\n", mTreeBuilder->atomCount());
+        fprintf(fh,"Box: %14.7e  %14.7e %14.7e\n", mBox.x, mBox.y, mBox.z);
+
+        for (int i = 0; i < mGpuOutput.size(); ++i) 
+        {
+            fprintf(fh, "Xx  %14.7e  %14.7e  %14.7e  %14.7e  %14.7e  %14.7e\n", 
+                mGpuOutput[i].position[0], mGpuOutput[i].position[1], mGpuOutput[i].position[2],
+                mGpuOutput[i].velocity[0], mGpuOutput[i].velocity[1], mGpuOutput[i].velocity[2]
+            );
+        }
+
+        fclose(fh);
+    }
+    ++mTime;
+    */
 
     mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
 }

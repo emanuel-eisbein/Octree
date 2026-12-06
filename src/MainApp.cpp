@@ -23,11 +23,9 @@ namespace {
 using Scene      = Graphics::Scene;
 using Descriptor = Graphics::Geometry::GeometryDiscriptor;
 
-// Push-Constants: pv (0), model (64), Licht (128..207), scale (208).
-// Der Vertex-Range reicht bis 212, weil scale hinter dem Fragment-Block
-// liegt; der Fragment-Block bleibt dadurch 16-Byte-aligned.
+// Push-Constants: pv (0), model (64), scale (128). Die Lichtparameter liegen
+// in einem host-sichtbaren Storage-Buffer, nicht mehr in Push-Constants.
 constexpr uint32_t kMatrixBytes = sizeof(Math::mat4) * 2;   // 128
-constexpr uint32_t kLightBytes  = sizeof(Scene::Light);     // 80
 
 // Baut die Render-Pipeline fuer eine Szene. Beide Szenen benutzen dasselbe
 // Push-Constant-Layout; nur das Vertex-Format und der Instanz-Schalter
@@ -45,8 +43,8 @@ bool createScenePipeline
     }
 
     unsigned push[2];
-    push[0] = kMatrixBytes + kLightBytes + sizeof(float);    // 212
-    push[1] = kLightBytes;                                   // 80
+    push[0] = kMatrixBytes + sizeof(float);    // 132: scale hinter den Matrizen
+    push[1] = 0;                               // keine Fragment-Push-Constants
 
     scene.pipeline = engine->pipelineFactory()->createRenderPipeline
     (
@@ -55,8 +53,7 @@ bool createScenePipeline
         engine->sampleCountFlagBits(),
         descriptor.vertexType,
         push,
-        descriptor.instanced,
-        kMatrixBytes
+        descriptor.instanced
     );
 
     return scene.pipeline != nullptr;

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Gui/VulkanWindow.h"
+#include "Gpu/GpuArray.hpp"
+#include "Gui/GuiParameter.h"
 
 namespace Graphics 
 {
@@ -89,6 +91,15 @@ class VulkanRenderer : public QVulkanWindowRenderer
         //--------------------------------------------------------------------------------------------------------------
 
         Scene*         mScene{nullptr};
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Lichtparameter: host-sichtbarer, gemappter Storage-Buffer. Der
+        // Renderer kopiert pro Frame den aktuellen Gui-Zustand hinein und
+        // bindet ihn als Descriptor-Set 0 an die PN-Pipeline.
+        using Light = Gui::LightParameter;
+        std::unique_ptr<Gpu::GpuArray<Light>> mLightParams{};
+        VkDescriptorPool                      mLightPool{VK_NULL_HANDLE};
+        VkDescriptorSet                       mLightSet{VK_NULL_HANDLE};
         //-------------------------------------------------------------------------------------------------------------- 
 };
 //----------------------------------------------------------------------------------------------------------------------

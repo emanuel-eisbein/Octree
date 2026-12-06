@@ -39,7 +39,7 @@ static constexpr const uint32_t OctantOffsetBitNumber = 8 * sizeof(uint32_t) - 3
 static constexpr const uint32_t OctantMask = 0b111 << OctantOffsetBitNumber;
 static constexpr const uint32_t IndexMask = ~OctantMask; 
 static constexpr const uint32_t MaxLevels = 32; 
-static constexpr const uint32_t WorkGroubSize = 128;
+static constexpr const uint32_t WorkGroubSize = 256;
 //---------------------------------------------------------------------------------------------------------------------- 
 
 struct Atom
@@ -222,7 +222,7 @@ static_assert(sizeof(Counters) == 8 + 4 * kMaxLevels, "Simulation::Counters must
 const uint OctantOffsetBitNumber = 32u - 3u;
 const uint OctantMask = 0x7u << OctantOffsetBitNumber;
 const uint IndexMask = ~OctantMask;
-const uint WorkGroubSize = 128; 
+const uint WorkGroubSize = 256; 
 //---------------------------------------------------------------------------------------------------------------------- 
 
 // 48 Byte: 3x vec3 (je 12 Byte dicht) + mass + epot + parent.

@@ -98,6 +98,9 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::createRenderPipeline
             vertexInput.attributeCount = 2;
             vertexInput.format         = VertexFormat::RenderPNVertex;
             vertexInput.withTexture    = false;
+            // renderPN.frag liest die Lichtparameter aus einem Storage-Buffer
+            // (Set 0, Binding 0) statt aus Push-Constants.
+            vertexInput.withLight      = true;
             vertexInput.instanced      = false;
 
             if (instanced)
@@ -456,36 +459,62 @@ PipelineFactory::RenderPipelinePtr PipelineFactory::create
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 
-    // Der Vertex-Shader bekommt Matrizen und Scale als Push-Constants, der
-    // Fragment-Shader die Lichtdaten. Beide Ranges muessen im Layout stehen,
-    // sonst schlaegt vkCmdPushConstants zur Laufzeit (bzw. die Validierung)
-    // an. Die Ranges duerfen sich im Offset ueberschneiden, solange sie
-    // unterschiedliche Stages haben; der Vertex-Range deckt deshalb auch den
-    // Bereich des Fragment-Blocks ab, wenn scale dahinter liegt.
+    // Der Vertex-Shader bekommt Matrizen und Scale als Push-Constants. Die
+    // Lichtparameter liegen im Storage-Buffer (Set 0), deshalb gibt es keinen
+    // Fragment-Push-Range mehr. Ranges mit Groesse 0 werden weggelassen, sonst
+    // lehnt die Validierung das Layout ab.
     VkPushConstantRange pushRanges[2]{};
-    pushRanges[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-    pushRanges[0].offset     = 0;
-    pushRanges[0].size       = vertexInput.sizePushConstants[0];
+    uint32_t            pushRangeCount = 0;
 
-    // Ohne expliziten Offset beginnt der Fragment-Block direkt hinter dem
-    // Vertex-Block (bisheriges Verhalten).
-    const uint32_t fragmentOffset = vertexInput.fragmentOffset > 0
-        ? vertexInput.fragmentOffset
-        : vertexInput.sizePushConstants[0];
+    if (vertexInput.sizePushConstants[0] > 0u)
+    {
+        pushRanges[pushRangeCount].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        pushRanges[pushRangeCount].offset     = 0;
+        pushRanges[pushRangeCount].size       = vertexInput.sizePushConstants[0];
+        ++pushRangeCount;
+    }
 
-    pushRanges[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    pushRanges[1].offset     = fragmentOffset;
-    pushRanges[1].size       = vertexInput.sizePushConstants[1];
+    if (vertexInput.sizePushConstants[1] > 0u)
+    {
+        // Ohne expliziten Offset beginnt der Fragment-Block direkt hinter dem
+        // Vertex-Block (bisheriges Verhalten).
+        const uint32_t fragmentOffset = vertexInput.fragmentOffset > 0
+            ? vertexInput.fragmentOffset
+            : vertexInput.sizePushConstants[0];
 
-    layoutInfo.pushConstantRangeCount = 2;
-    layoutInfo.pPushConstantRanges    = pushRanges;
+        pushRanges[pushRangeCount].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        pushRanges[pushRangeCount].offset     = fragmentOffset;
+        pushRanges[pushRangeCount].size       = vertexInput.sizePushConstants[1];
+        ++pushRangeCount;
+    }
 
+    if (pushRangeCount > 0u)
+    {
+        layoutInfo.pushConstantRangeCount = pushRangeCount;
+        layoutInfo.pPushConstantRanges    = pushRanges;
+    }
+
+    // Descriptor-Sets: PN-Pipelines lesen den Licht-Buffer (Set 0), die
+    // texturierten Varianten den Sampler (Set 0). Beide zusammen wuerden
+    // Light auf Set 0 und Textur auf Set 1 legen; aktuell tritt nur jeweils
+    // eine Variante auf.
+    VkDescriptorSetLayout setLayouts[2] = {};
+    uint32_t              setLayoutCount = 0;
+
+    if (vertexInput.withLight)
+    {
+        setLayouts[setLayoutCount++] = mEngine->lightSetLayout();
+    }
 
     if (vertexInput.withTexture)
     {
-        auto layout = mEngine->textureSetLayout();
-        layoutInfo.setLayoutCount = 1;
-        layoutInfo.pSetLayouts    = &layout;
+        setLayouts[setLayoutCount++] = mEngine->textureSetLayout();
+    }
+
+    if (setLayoutCount > 0u)
+    {
+        layoutInfo.setLayoutCount = setLayoutCount;
+        layoutInfo.pSetLayouts    = setLayouts;
     }
 
     VkResult result = vkCreatePipelineLayout

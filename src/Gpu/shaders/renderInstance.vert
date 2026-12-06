@@ -12,18 +12,16 @@
 // Bewegungsdarstellung bereit. Die Position verschiebt die Kugel an den
 // Atomort.
 
-// Push-Constants: zwei Matrizen (128 Byte) und der Kugelradius.
-//
-// Der Fragment-Block (renderPN.frag) beginnt bei Offset 128 und ist 80 Byte
-// gross. scale liegt deshalb dahinter bei Offset 208: So bleibt der
-// Fragment-Block auf einer 16-Byte-Grenze und es entsteht keine Luecke.
+// Push-Constants: zwei Matrizen (128 Byte) und der Kugelradius. Die
+// Lichtparameter liegen im Storage-Buffer, deshalb folgt scale direkt hinter
+// den Matrizen.
 layout(push_constant) uniform PushConstants
 {
     mat4 pv;     // Offset   0
     mat4 rot;    // Offset  64
 
-    layout(offset = 208)
-    float scale; // Offset 208
+    layout(offset = 128)
+    float scale; // Offset 128
 } pc;
 
 layout(location = 0) in vec3 aPosition;
@@ -61,7 +59,7 @@ void main()
     // Mesh-Position plus Instanz-Offset. Die Modellmatrix skaliert beides
     // gemeinsam in den sichtbaren Bereich.
     const vec3  local   = aPosition * pc.scale + aInstancePosition;
-    const float vSquare = dot(aInstanceVelosety, aInstanceVelosety) * 5e-3f;
+    const float vSquare = dot(aInstanceVelosety, aInstanceVelosety) * 2e-2f;
 
     gl_Position = pc.pv * pc.rot * vec4(local, 1.0);
 
