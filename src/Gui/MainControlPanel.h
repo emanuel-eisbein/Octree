@@ -2,6 +2,7 @@
 
 #include <QWidget>
 
+class QCheckBox;
 class QPushButton;
 
 namespace Gui {
@@ -42,6 +43,7 @@ class MainControlPanel : public QWidget
 
         GuiParameter* mGuiParameter{nullptr};
         QPushButton* mStartButton{nullptr};
+        QCheckBox*   mRecordCheckBox{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------
