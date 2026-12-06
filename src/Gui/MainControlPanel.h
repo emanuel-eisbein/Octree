@@ -1,9 +1,12 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QWidget>
 
 class QCheckBox;
+class QDoubleSpinBox;
 class QPushButton;
+class QTimer;
 
 namespace Gui {
 
@@ -41,9 +44,17 @@ class MainControlPanel : public QWidget
 
     private:
 
-        GuiParameter* mGuiParameter{nullptr};
-        QPushButton* mStartButton{nullptr};
-        QCheckBox*   mRecordCheckBox{nullptr};
+        // Uebernimmt die aktuelle Simulator-Schrittweite in den Slider.
+        void syncTimestepFromSimulator();
+        //--------------------------------------------------------------------------------------------------------------
+
+        GuiParameter*    mGuiParameter{nullptr};
+        QPushButton*     mStartButton{nullptr};
+        QCheckBox*       mRecordCheckBox{nullptr};
+        QDoubleSpinBox*  mDtSpin{nullptr};
+        QTimer*          mDtSyncTimer{nullptr};
+        bool             mSyncingDt{false};
+        QElapsedTimer    mDtUserChange;
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

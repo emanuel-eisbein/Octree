@@ -13,10 +13,12 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <atomic>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <qtmetamacros.h>
 
@@ -95,6 +97,46 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
             emit shereScaleChanged(value);
         }
     );
+
+    // Zeitschrittweite: Der Slider zeigt waehrend der Simulation den
+    // tatsaechlich benutzten currentDt. Eine Nutzereingabe schreibt
+    // Parameter::dt; der Simulator setzt daraufhin seinen Regler auf den
+    // neuen Basiswert zurueck. Der Slider bleibt auch im Lauf aktiv.
+    mDtSpin = new QDoubleSpinBox(this);
+    mDtSpin->setDecimals(6);
+    mDtSpin->setRange
+    (
+        double(mGuiParameter->simulationParam.dtMin.load(std::memory_order_relaxed)),
+        double(mGuiParameter->simulationParam.dtMax.load(std::memory_order_relaxed))
+    );
+    mDtSpin->setSingleStep(1e-4);
+    mDtSpin->setValue(double(mGuiParameter->simulationParam.dt.load(std::memory_order_relaxed)));
+
+    auto* dtW = new CustomSlider
+    (
+        new QLabel("Timestep", this),
+        mDtSpin,
+        this,
+        1000000
+    );
+
+    connect(mDtSpin, &QDoubleSpinBox::valueChanged, this, [this](double value)
+    {
+        // Der Sync-Timer schreibt currentDt in das SpinBox; das darf nicht
+        // als Nutzereingabe zurueck in Parameter::dt laufen.
+        if (mSyncingDt)
+        {
+            return;
+        }
+
+        mDtUserChange.restart();
+        mGuiParameter->simulationParam.dt.store(float(value), std::memory_order_relaxed);
+    });
+
+    mDtSyncTimer = new QTimer(this);
+    mDtSyncTimer->setInterval(50);
+
+    connect(mDtSyncTimer, &QTimer::timeout, this, [this]() { syncTimestepFromSimulator(); });
 
     mStartButton = new QPushButton(this);
     mStartButton->setText("Start");
@@ -192,6 +234,19 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
 
         emit simulationToggled(running);
 
+        if (running)
+        {
+            mDtSyncTimer->start();
+        }
+        else
+        {
+            mDtSyncTimer->stop();
+
+            // Noch den zuletzt benutzten Wert anzeigen, sofern der Nutzer
+            // nicht gerade selbst editiert hat.
+            syncTimestepFromSimulator();
+        }
+
         if (mRecordCheckBox != nullptr && !running)
         {
             mRecordCheckBox->setEnabled(true);
@@ -206,9 +261,54 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(8);
     layout->addLayout(parameterRow);
+    layout->addWidget(dtW);
     layout->addWidget(spherScaleW);
     layout->addLayout(buttonRow);
     layout->addStretch();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void MainControlPanel::syncTimestepFromSimulator()
+{
+    if (mDtSpin == nullptr)
+    {
+        return;
+    }
+
+    // Der Sync-Timer darf eine laufende Nutzereingabe nicht ueberschreiben.
+    if (mSyncingDt)
+    {
+        return;
+    }
+
+    // Direkt nach einer Eingabe braucht der Simulator einen Schritt, bis
+    // currentDt den neuen Basiswert widerspiegelt. Solange nicht
+    // zuruecksetzen, sonst springt der Slider kurz auf den alten Wert.
+    if (mDtUserChange.isValid() && mDtUserChange.elapsed() < 150)
+    {
+        return;
+    }
+
+    if (mDtSpin->hasFocus())
+    {
+        return;
+    }
+
+    const double current = double(mGuiParameter->simulationParam.currentDt.load(std::memory_order_relaxed));
+    const double shown   = mDtSpin->value();
+
+    // Halbe Slider-Aufloesung (scale = 1e6): kleinere Differenzen waeren nur
+    // ein unnoetiges setValue.
+    if (std::fabs(current - shown) <= 0.5e-6)
+    {
+        return;
+    }
+
+    // CustomSlider uebernimmt den Wert in den Slider; diese Markierung
+    // verhindert, dass er als Nutzereingabe in Parameter::dt zurueckfliesst.
+    mSyncingDt = true;
+    mDtSpin->setValue(current);
+    mSyncingDt = false;
 }
 //----------------------------------------------------------------------------------------------------------------------
 

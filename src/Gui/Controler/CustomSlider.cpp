@@ -5,9 +5,20 @@
 
 namespace Gui::Controler { //-------------------------------------------------------------------------------------------
 
-CustomSlider::CustomSlider(QLabel* label, QDoubleSpinBox* spinBox, QWidget* parent): QWidget(parent)
+CustomSlider::CustomSlider(QLabel* label, QDoubleSpinBox* spinBox, QWidget* parent, int scale)
+    : QWidget(parent)
 {
-    const int scale = 1000;
+    if (scale <= 0)
+    {
+        scale = 1000;
+    }
+
+    // 1000 -> 3 Nachkommastellen, 1000000 -> 6.
+    int decimals = 0;
+    for (int value = scale; value >= 10; value /= 10)
+    {
+        ++decimals;
+    }
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 4, 0, 4);
@@ -23,18 +34,19 @@ CustomSlider::CustomSlider(QLabel* label, QDoubleSpinBox* spinBox, QWidget* pare
 
     hLayout->addWidget(spinBox);
 
+    spinBox->setDecimals(decimals);
+    spinBox->setFixedWidth(100);
+
     auto* slider = new QSlider (Qt::Horizontal, widget);
     slider->setRange(int(spinBox->minimum() * scale), int(spinBox->maximum() * scale));
-    slider->setValue(int(spinBox->value() * scale));
-    spinBox->setDecimals(3);
-    spinBox->setFixedWidth(100);
+    slider->setValue(qRound(spinBox->value() * scale));
 
     connect
     (
         slider, 
         &QSlider::valueChanged,
         spinBox, 
-        [spinBox](int value)
+        [spinBox, scale](int value)
         {
             spinBox->setValue(value * 1.0 / scale);
         }
@@ -46,7 +58,7 @@ CustomSlider::CustomSlider(QLabel* label, QDoubleSpinBox* spinBox, QWidget* pare
         spinBox,
         &QDoubleSpinBox::valueChanged,
         slider, 
-        [slider](double value)
+        [slider, scale](double value)
         {
             slider->setValue(qRound(value * scale));
         }
