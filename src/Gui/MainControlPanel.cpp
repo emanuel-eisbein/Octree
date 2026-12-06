@@ -5,11 +5,14 @@
 
 #include <QCheckBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 #include <atomic>
@@ -23,6 +26,52 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
 {
     using CustomSlider = Controler::CustomSlider;
     assert(gui != nullptr);
+
+    // Atomzahl (unsigned) und mittlere freie Weglaenge. Beide Werte wirken nur
+    // beim Initialisieren; eine Aenderung setzt deshalb isInitzialsed zurueck,
+    // damit der naechste Start den Zustand neu aufbaut.
+    auto* atomCountSpin = new QSpinBox(this);
+    atomCountSpin->setRange(1, 10000000);
+    atomCountSpin->setSingleStep(1000);
+    atomCountSpin->setValue(int(mGuiParameter->simulationParam.nAtoms.load(std::memory_order_relaxed)));
+
+    auto* freeLengthSpin = new QDoubleSpinBox(this);
+    freeLengthSpin->setRange(0.001, 1000000.0);
+    freeLengthSpin->setDecimals(3);
+    freeLengthSpin->setSingleStep(1.0);
+    freeLengthSpin->setValue(double(mGuiParameter->simulationParam.freelength.load(std::memory_order_relaxed)));
+
+    connect(atomCountSpin, &QSpinBox::valueChanged, this, [this](int value)
+    {
+        auto& param = mGuiParameter->simulationParam;
+        param.nAtoms.store(unsigned(value), std::memory_order_relaxed);
+        param.isInitzialsed.store(false, std::memory_order_release);
+    });
+
+    connect(freeLengthSpin, &QDoubleSpinBox::valueChanged, this, [this](double value)
+    {
+        auto& param = mGuiParameter->simulationParam;
+        param.freelength.store(float(value), std::memory_order_relaxed);
+        param.isInitzialsed.store(false, std::memory_order_release);
+    });
+
+    auto* atomCountGroup = new QWidget(this);
+    auto* atomCountLayout = new QVBoxLayout(atomCountGroup);
+    atomCountLayout->setContentsMargins(0, 0, 0, 0);
+    atomCountLayout->setSpacing(2);
+    atomCountLayout->addWidget(new QLabel("Atoms", atomCountGroup));
+    atomCountLayout->addWidget(atomCountSpin);
+
+    auto* freeLengthGroup = new QWidget(this);
+    auto* freeLengthLayout = new QVBoxLayout(freeLengthGroup);
+    freeLengthLayout->setContentsMargins(0, 0, 0, 0);
+    freeLengthLayout->setSpacing(2);
+    freeLengthLayout->addWidget(new QLabel("Mean free path", freeLengthGroup));
+    freeLengthLayout->addWidget(freeLengthSpin);
+
+    auto* parameterRow = new QHBoxLayout();
+    parameterRow->addWidget(atomCountGroup);
+    parameterRow->addWidget(freeLengthGroup);
 
     auto* spherScaleSpin = new QDoubleSpinBox(parent);
     spherScaleSpin->setRange(0.01, 100.0);
@@ -122,7 +171,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
 
     // Der Button ist ein Toggle: gedrueckt = Simulation laeuft, losgelassen =
     // gestoppt. Der Text zeigt jeweils die naechste Aktion.
-    connect(mStartButton, &QPushButton::toggled, this, [this](bool running)
+    connect(mStartButton, &QPushButton::toggled, this, [this, atomCountSpin, freeLengthSpin](bool running)
     {
         mStartButton->setText(running ? "Stop" : "Start");
 
@@ -135,6 +184,11 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
         {
             mRecordCheckBox->setEnabled(false);
         }
+
+        // Atomzahl und freie Weglaenge werden beim Initialisieren gelesen und
+        // duerfen waehrend des Laufs nicht geaendert werden.
+        atomCountSpin->setEnabled(!running);
+        freeLengthSpin->setEnabled(!running);
 
         emit simulationToggled(running);
 
@@ -151,6 +205,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(8);
+    layout->addLayout(parameterRow);
     layout->addWidget(spherScaleW);
     layout->addLayout(buttonRow);
     layout->addStretch();

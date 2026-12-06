@@ -12,10 +12,13 @@
 #include "Simulation/Simulator.h"
 #include "Simulation/Structures.h"
 
+#include <QVulkanFunctions>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <stdexcept>
+#include <vulkan/vulkan_core.h>
 
 
 namespace {
@@ -227,6 +230,75 @@ void MainApp::onVulkanAboutToRelease()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+bool MainApp::resizeSimulationInstances(uint32_t nAtoms)
+{
+    if (mEngine == nullptr || mSimulationScene == nullptr || nAtoms == 0u)
+    {
+        return false;
+    }
+
+    const VkDeviceSize needed = VkDeviceSize(nAtoms) * sizeof(Simulation::Output);
+
+    if (mSimulationScene->instances.size == needed)
+    {
+        return true;
+    }
+
+    // Der alte Instanz-Buffer wird evtl. noch gezeichnet. Vor dem Zerstoeren
+    // warten, bis die GPU ihn nicht mehr benutzt. MainApp wird mit Qt-Headern
+    // uebersetzt, die VK_NO_PROTOTYPES setzen; die Funktion kommt deshalb
+    // ueber die von QVulkanInstance aufgeloesten Device-Funktionen.
+    auto* deviceFunctions = mInstance.deviceFunctions(mEngine->device());
+
+    if (deviceFunctions == nullptr ||
+        deviceFunctions->vkDeviceWaitIdle(mEngine->device()) != VK_SUCCESS)
+    {
+        fprintf(stderr, "MainApp: vkDeviceWaitIdle before instance resize failed\n");
+        return false;
+    }
+
+    auto* factory = mEngine->bufferFactory();
+    factory->destroyBuffer(&mSimulationScene->instances);
+
+    uint32_t instanceFamilies[2] =
+    {
+        mEngine->graphicsQueueFamilyIndex(),
+        mEngine->computeQueueFamilyIndex()
+    };
+
+    uint32_t instanceFamilyCount = 0;
+
+    if (mEngine->hasComputeQueue() && instanceFamilies[0] != instanceFamilies[1])
+    {
+        instanceFamilyCount = 2;
+    }
+
+    const VkFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT  |
+                          VK_BUFFER_USAGE_TRANSFER_DST_BIT   |
+                          VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+
+    if (!factory->createBuffer
+    (
+        needed,
+        usage,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+        &mSimulationScene->instances,
+        instanceFamilies,
+        instanceFamilyCount
+    ))
+    {
+        fprintf(stderr, "MainApp: could not resize the instance buffer to %u atoms\n", nAtoms);
+        return false;
+    }
+
+    // Bis die Simulation den neuen Zustand veroeffentlicht, nichts zeichnen.
+    mSimulationScene->instanceCount = 0u;
+
+    return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void MainApp::onSimulationToggled(bool running)
 {
     if (mSimulation == nullptr)
@@ -236,6 +308,16 @@ void MainApp::onSimulationToggled(bool running)
 
     if (running)
     {
+        // Nach einer Parameteraenderung kann sich die Atomzahl unterscheiden.
+        // Dann muss der Instanz-Buffer der Szene zur neuen Groesse passen,
+        // sonst schlaegt swapInstances() dauerhaft fehl.
+        const uint32_t nAtoms = mWindow->guiParameter()->simulationParam.nAtoms.load(std::memory_order_relaxed);
+
+        if (!resizeSimulationInstances(nAtoms))
+        {
+            return;
+        }
+
         mSimulation->start();
 
         // Die Instanzdaten entstehen im Worker; der Timer schaltet um, sobald
@@ -274,6 +356,11 @@ void MainApp::updateActiveScene()
         simulation.isOutPutReady.store(false, std::memory_order_release);
     }
     else return;
+
+    // Nach der ersten Initialisierung bzw. nach einer Groessenaenderung die
+    // tatsaechliche Instanzzahl aus dem Buffer uebernehmen.
+    mSimulationScene->instanceCount =
+        uint32_t(mSimulationScene->instances.size / sizeof(Simulation::Output));
 
     const auto  box    = simulation.box.load(std::memory_order_relaxed);
     const float extent = std::max({ box.x, box.y, box.z });

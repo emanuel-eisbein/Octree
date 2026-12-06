@@ -394,6 +394,10 @@ void Simulator::run()
 
     if (!isInitzialsed)
     {
+        // Ein alter Publish-Status darf den ersten Upload nach der erneuten
+        // Initialisierung nicht ueberspringen.
+        mParameter->isOutPutReady.store(false, std::memory_order_release);
+
         if(initialise())
         {
             mParameter->isInitzialsed.store(true, std::memory_order_release);
@@ -450,6 +454,16 @@ bool Simulator::initialise()
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
     mBox   = mParameter->box.load(std::memory_order_relaxed);
     mDt    = mParameter->dt.load(std::memory_order_relaxed);
+
+    // Bei einer erneuten Initialisierung (Parameter wurden geaendert) zuerst
+    // die alten Puffer freigeben, sonst leckt jeder Neustart GPU-Speicher.
+    // Das Warten stellt sicher, dass weder Renderer noch Compute-Queue die
+    // Puffer noch benutzen.
+    if (mGpuAtoms.buffer != VK_NULL_HANDLE || mGpuInstances.buffer != VK_NULL_HANDLE)
+    {
+        vkDeviceWaitIdle(mEngine->device());
+        releaseBuffers();
+    }
 
     start = std::chrono::steady_clock::now();
     if (!buildBuffers()) return false;

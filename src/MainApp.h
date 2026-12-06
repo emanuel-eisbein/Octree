@@ -4,6 +4,7 @@
 #include <QTimer>
 #include <QVulkanInstance>
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -79,6 +80,7 @@ class MainApp: public QObject
 
         ScenePtr buildDefaultScene();
         ScenePtr buildSimulationScene();
+        bool resizeSimulationInstances(uint32_t nAtoms);
         void updatedSimulationData();
         //--------------------------------------------------------------------------------------------------------------
 
