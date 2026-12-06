@@ -211,9 +211,23 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
         param.outputEnabled.store(true, std::memory_order_relaxed);
     });
 
+    auto* angularMomentumSpin = new QDoubleSpinBox(this);
+    angularMomentumSpin->setRange(0, 1);
+    angularMomentumSpin->setSingleStep(1e-3);
+    angularMomentumSpin->setValue(mGuiParameter->simulationParam.angularMomentum.load(std::memory_order_relaxed));
+
+    connect(angularMomentumSpin, &QDoubleSpinBox::valueChanged, this, [this](float value)
+    {
+        auto& param = mGuiParameter->simulationParam;
+        param.angularMomentum.store(value, std::memory_order_relaxed);
+        param.isInitzialsed.store(false, std::memory_order_release);
+    });
+
+    auto* angularMomentumW = new CustomSlider(new QLabel("Angular Momentum", this), angularMomentumSpin, this);
+
     // Der Button ist ein Toggle: gedrueckt = Simulation laeuft, losgelassen =
     // gestoppt. Der Text zeigt jeweils die naechste Aktion.
-    connect(mStartButton, &QPushButton::toggled, this, [this, atomCountSpin, freeLengthSpin](bool running)
+    connect(mStartButton, &QPushButton::toggled, this, [this, atomCountSpin, freeLengthSpin, angularMomentumW](bool running)
     {
         mStartButton->setText(running ? "Stop" : "Start");
 
@@ -231,6 +245,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
         // duerfen waehrend des Laufs nicht geaendert werden.
         atomCountSpin->setEnabled(!running);
         freeLengthSpin->setEnabled(!running);
+        angularMomentumW->setEnabled(!running);
 
         emit simulationToggled(running);
 
@@ -261,6 +276,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(8);
     layout->addLayout(parameterRow);
+    layout->addWidget(angularMomentumW);
     layout->addWidget(dtW);
     layout->addWidget(spherScaleW);
     layout->addLayout(buttonRow);

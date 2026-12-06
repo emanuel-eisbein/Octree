@@ -21,7 +21,7 @@ struct LightParameter
     float midColor2R{1.f}, midColor2G{1.f}, midColor2B{0.f};
     float lowColorR{0.f}, lowColorG{0.f}, lowColorB{1.f};
     float heightColorR{1.f}, heightColorG{0.f}, heightColorB{0.f};
-    float maxValue{5e1f};
+    float maxValue{3.5e2f};
 };
 //----------------------------------------------------------------------------------------------------------------------
 

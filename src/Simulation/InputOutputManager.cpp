@@ -1,6 +1,6 @@
 #include "InputOutputManager.h"
 
-#include "Gpu/Buffer.h"
+#include "Gpu/Buffer.h" // IWYU pragma: keep
 #include "Gpu/ComputeContext.h"
 #include "Gpu/Pipeline/ComputePipeline.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
@@ -210,6 +210,7 @@ void InputOutputManager::genNormalDistribution(CpuAtoms& atoms)
     const auto  box        = vec3(boxDim, boxDim, boxDim);
     const float rStandard  = 0.25f;
     const float rMax2      = boxDim * boxDim * rStandard * rStandard;
+    const float angularMomentum = mParameter->angularMomentum.load(std::memory_order_relaxed);
 
     mParameter->box.store(box, std::memory_order_relaxed);
     atoms.clear();
@@ -233,7 +234,7 @@ void InputOutputManager::genNormalDistribution(CpuAtoms& atoms)
             {
                 atoms[i].pos  = p;
                 atoms[i].mass = 1.0f;
-                atoms[i].vel  = -glm::cross(p, {0.f, 0.f, 1.f}) * 2.5e-3f;
+                atoms[i].vel  = -glm::cross(p, {0.f, 0.f, 1.f}) * angularMomentum;
 
                 break;
             }

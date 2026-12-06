@@ -21,8 +21,8 @@ CustomSlider::CustomSlider(QLabel* label, QDoubleSpinBox* spinBox, QWidget* pare
     }
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 4, 0, 4);
-    layout->setSpacing(8);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
     layout->addWidget(label);
     label->setAlignment(Qt::AlignCenter);
 
