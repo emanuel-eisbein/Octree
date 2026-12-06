@@ -1,7 +1,10 @@
 #pragma once
 
 #include "Math/Math.h"
+
 #include <atomic>
+#include <cstdint>
+#include <string>
 
 
 namespace Simulation { //-----------------------------------------------------------------------------------------------
@@ -29,6 +32,14 @@ struct Parameter
     // Erlaubte Verschiebung durch Beschleunigung pro Schritt (reduzierte
     // Einheiten). Kleiner = konservativer. Wirkt als Obergrenze fuer dt.
     std::atomic<float>      dtAccelerationTolerance{1e-1f};
+
+    // Datei-Input/Output. inputFileName leer = Atome werden zufaellig
+    // erzeugt. outputEnabled=false schreibt nichts auf die Platte (Default);
+    // outputFrequency ist dann der Abstand zwischen zwei Snapshots.
+    std::string             inputFileName{};
+    std::string             outputDir{"~/"};
+    std::atomic<bool>       outputEnabled{false};
+    std::atomic<uint32_t>   outputFrequency{100};
 };
 //----------------------------------------------------------------------------------------------------------------------
 

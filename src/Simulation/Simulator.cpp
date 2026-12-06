@@ -3,6 +3,7 @@
 #include "Simulation/TreeBuilder.h"
 #include "Simulation/Averager.h"
 #include "Simulation/EnerGrad.h"
+#include "Simulation/InputOutputManager.h"
 #include "Gpu/BufferFactory.h"
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/ComputeContext.h" // IWYU pragma: keep
@@ -92,13 +93,14 @@ Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     , mEngine(engine)
     , mCompute((engine != nullptr) ? engine->computeContext() : nullptr)
     , mRandom(std::random_device{}())
-    , mGpuOutput(engine->bufferFactory())
+    , mGpuCapture(engine->bufferFactory())
 {
     assert(param != nullptr && engine != nullptr && mCompute != nullptr);
 
-    mTreeBuilder = std::make_unique<TreeBuilder>(engine);
-    mAverager    = std::make_unique<Averager>(engine);
-    mEnerGrad    = std::make_unique<EnerGrad>(engine);
+    mTreeBuilder  = std::make_unique<TreeBuilder>(engine);
+    mAverager     = std::make_unique<Averager>(engine);
+    mEnerGrad     = std::make_unique<EnerGrad>(engine);
+    mInputOutput  = std::make_unique<InputOutputManager>(param);
 
     createPipelines();
 }
@@ -142,6 +144,12 @@ void Simulator::start()
         return;
     }
 
+    // Der I/O-Thread laeuft, bevor der Simulations-Thread Snapshots anbietet.
+    if (mInputOutput != nullptr)
+    {
+        mInputOutput->start();
+    }
+
     // hier warten bis wert geschrieben wurde
     mParameter->isRunning.store(true, std::memory_order_release);
     mThread  = std::thread(&Simulator::run, this);
@@ -159,6 +167,13 @@ void Simulator::stop()
     if (mThread.joinable())
     {
         mThread.join();
+    }
+
+    // Erst nach dem Simulations-Thread stoppen: Bis dahin koennen noch
+    // Snapshots angeboten werden. stop() schreibt den letzten fertig.
+    if (mInputOutput != nullptr)
+    {
+        mInputOutput->stop();
     }
 }
 //----------------------------------------------------------------------------------------------------------------------
@@ -387,6 +402,8 @@ void Simulator::run()
         else isRunning = false;
     }
 
+    uint32_t stepIndex = 0u;
+
     while (isRunning)
     {
         auto start = std::chrono::steady_clock::now();
@@ -395,7 +412,11 @@ void Simulator::run()
         printf("simulation step: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
         updateInstances();
-        
+
+        // Datei-Snapshot nur alle Parameter::outputFrequency Schritte und nur,
+        // wenn der I/O-Thread den letzten schon weggeschrieben hat.
+        writeSnapshotIfDue(++stepIndex);
+
         // hier nicht blockierend lesen, wenn gerade geschrieben wird weiter machen und beim nächsten mal lesen
         isRunning = mParameter->isRunning.load(std::memory_order_relaxed);
     }
@@ -404,13 +425,28 @@ void Simulator::run()
 
 bool Simulator::initialise()
 {
+    // Startzustand: aus Datei laden, falls konfiguriert, sonst zufaellig
+    // erzeugen. Beides legt die Box fest.
     auto start = std::chrono::steady_clock::now();
-    genNormalDistribution();
-    auto end = std::chrono::steady_clock::now();
-    printf("genNormalDistribution(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
+    const bool loaded = (mInputOutput != nullptr) && mInputOutput->readAtoms(mCpuAtoms, mBox);
 
-    // genNormalDistribution() legt die Box fest; die lokalen Parameter
-    // muessen deshalb erst danach geladen werden.
+    if (loaded)
+    {
+        mParameter->nAtoms.store(uint32_t(mCpuAtoms.size()), std::memory_order_relaxed);
+        mParameter->box.store(mBox, std::memory_order_relaxed);
+    }
+    else
+    {
+        genNormalDistribution();
+    }
+
+    auto end = std::chrono::steady_clock::now();
+    printf("%s: %lfms\n",
+           loaded ? "readAtoms()" : "genNormalDistribution()",
+           std::chrono::duration<double, std::milli>(end - start).count());
+
+    // Der Startzustand legt die Box fest; die lokalen Parameter muessen
+    // deshalb erst danach geladen werden.
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
     mBox   = mParameter->box.load(std::memory_order_relaxed);
     mDt    = mParameter->dt.load(std::memory_order_relaxed);
@@ -541,48 +577,71 @@ void Simulator::updateInstances()
 
     isOutPutReady = mCompute->submitAndWait();
 
-    /*
-    if(mTime % 250 == 0)
-    {
-        if(mGpuOutput.size() == 0) mGpuOutput.allocate(mTreeBuilder->atomCount());
-        
-        auto* factory = mEngine->bufferFactory();
-
-        factory->copyBuffer
-        (
-            mGpuInstances.buffer, 
-            mGpuOutput.buffer(), 
-            mGpuOutput.bytes(), 
-            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_ACCESS_SHADER_WRITE_BIT,
-            VK_PIPELINE_STAGE_HOST_BIT,
-            VK_ACCESS_HOST_READ_BIT,
-            mEngine->computeQueue(), 
-            mEngine->computeQueueFamilyIndex()
-        );
-
-        std::string path = std::format("./step{:010}.xyz", mTime);
-        FILE* fh = fopen(path.c_str(), "w");
-
-        std::setlocale(LC_NUMERIC, "C");
-        
-        fprintf(fh, "%d\n", mTreeBuilder->atomCount());
-        fprintf(fh,"Box: %14.7e  %14.7e %14.7e\n", mBox.x, mBox.y, mBox.z);
-
-        for (int i = 0; i < mGpuOutput.size(); ++i) 
-        {
-            fprintf(fh, "Xx  %14.7e  %14.7e  %14.7e  %14.7e  %14.7e  %14.7e\n", 
-                mGpuOutput[i].position[0], mGpuOutput[i].position[1], mGpuOutput[i].position[2],
-                mGpuOutput[i].velocity[0], mGpuOutput[i].velocity[1], mGpuOutput[i].velocity[2]
-            );
-        }
-
-        fclose(fh);
-    }
-    ++mTime;
-    */
-
     mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void Simulator::writeSnapshotIfDue(uint32_t step)
+{
+    if (mInputOutput == nullptr || mParameter == nullptr)
+    {
+        return;
+    }
+
+    // Ohne explizite Freigabe wird nichts auf die Platte geschrieben.
+    if (!mParameter->outputEnabled.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+
+    const uint32_t frequency = mParameter->outputFrequency.load(std::memory_order_relaxed);
+
+    // 0 schaltet die Dateiausgabe ebenfalls ab.
+    if (frequency == 0u || (step % frequency) != 0u)
+    {
+        return;
+    }
+
+    // Wenn der I/O-Thread noch mit dem letzten Snapshot beschaeftigt ist,
+    // wird dieser Schritt uebersprungen statt den Simulator zu blockieren.
+    if (!mInputOutput->idle())
+    {
+        return;
+    }
+
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u)
+    {
+        return;
+    }
+
+    if (mGpuCapture.size() != atomCount && !mGpuCapture.allocate(atomCount))
+    {
+        return;
+    }
+
+    // mGpuAtoms ist nach step() der aktuelle Zustand. Der Readback laeuft auf
+    // dem Simulator-Thread, weil er dieselbe Compute-Queue benutzt wie die
+    // Passes; die Textausgabe selbst macht danach der I/O-Thread.
+    if (!mEngine->bufferFactory()->copyBuffer
+    (
+        mGpuAtoms.buffer,
+        mGpuCapture.buffer(),
+        mGpuCapture.bytes(),
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT,
+        VK_ACCESS_HOST_READ_BIT,
+        mEngine->computeQueue(),
+        mEngine->computeQueueFamilyIndex()
+    ))
+    {
+        return;
+    }
+
+    CpuAtoms snapshot(mGpuCapture.data(), mGpuCapture.data() + atomCount);
+    mInputOutput->writeSnapshot(step, std::move(snapshot), mBox);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

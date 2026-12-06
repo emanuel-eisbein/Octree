@@ -40,6 +40,7 @@ set(APP_SOURCES
     "${SOURCE_DIR}/Simulation/Averager.cpp"
     "${SOURCE_DIR}/Simulation/Simulator.cpp"
     "${SOURCE_DIR}/Simulation/EnerGrad.cpp"
+    "${SOURCE_DIR}/Simulation/InputOutputManager.cpp"
     "${SOURCE_DIR}/Simulation/TreeBuilder.cpp"
     "${SOURCE_DIR}/MainApp.cpp"
     "${SOURCE_DIR}/main.cpp"
@@ -82,6 +83,7 @@ set(APP_HEADERS
     "${SOURCE_DIR}/Simulation/Averager.h"
     "${SOURCE_DIR}/Simulation/Simulator.h"
     "${SOURCE_DIR}/Simulation/EnerGrad.h"
+    "${SOURCE_DIR}/Simulation/InputOutputManager.h"
     "${SOURCE_DIR}/Simulation/TreeBuilder.h"
     "${SOURCE_DIR}/MainApp.h"
 )

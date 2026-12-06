@@ -28,6 +28,7 @@ namespace Simulation { //-------------------------------------------------------
 class TreeBuilder;
 class Averager;
 class EnerGrad;
+class InputOutputManager;
 
 // Compute-Simulation auf einem eigenen Thread.
 //
@@ -50,12 +51,13 @@ class Simulator
     using AveragerPtr     = std::unique_ptr<Averager>;
     using EnerGradPtr     = std::unique_ptr<EnerGrad>;
     using PipelinePtr     = std::unique_ptr<ComputePipeline>;
+    using InputOutputPtr  = std::unique_ptr<InputOutputManager>;
     //------------------------------------------------------------------------------------------------------------------
 
     using CpuAtoms        = std::vector<Atom>;
     using CpuBranches     = std::vector<GpuBranch>;
     using Buffer          = Gpu::Buffer;
-    using GpuOutput       = Gpu::GpuArray<Graphics::RenderInstanceVertex>;
+    using GpuCapture      = Gpu::GpuArray<Atom>;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
@@ -88,6 +90,7 @@ class Simulator
         void genNormalDistribution();
         
         void updateInstances();
+        void writeSnapshotIfDue(uint32_t step);
         void wrapPositions();
         void step();
         void firstIntegral();
@@ -125,14 +128,14 @@ class Simulator
         //--------------------------------------------------------------------------------------------------------------
  
         Buffer      mGpuInstances{};
-        GpuOutput   mGpuOutput;
+        GpuCapture  mGpuCapture;
+        InputOutputPtr mInputOutput{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 
         // local parameter
         float       mTheta{0.5};
         float       mDt{1e-3};
         Math::vec3  mBox;
-        //int         mTime{0};
 
         // Adaptive Zeitschrittweite. mAdaptiveDt ist der Wert fuer den
         // naechsten Schritt; mRequestedDt erkennt Laufzeit-Aenderungen an
