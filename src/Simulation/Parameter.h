@@ -17,7 +17,7 @@ struct Parameter
     std::atomic<unsigned>   nAtoms{100096};
     std::atomic<float>      freelength{100};
     std::atomic<Math::vec3> box{{1.f, 1.f, 1.f}};
-    std::atomic<float>      angularMomentum{2.8e-2f};
+    std::atomic<float>      angularMomentum{0.028f};
     std::atomic<float>      theta{1.f};
 
     // Zeitschrittweite. dt ist der Start-/Basiswert; ist adaptiveDt gesetzt,

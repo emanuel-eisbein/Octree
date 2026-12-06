@@ -213,7 +213,8 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
 
     auto* angularMomentumSpin = new QDoubleSpinBox(this);
     angularMomentumSpin->setRange(0, 1);
-    angularMomentumSpin->setSingleStep(1e-3);
+    angularMomentumSpin->setDecimals(4);
+    angularMomentumSpin->setSingleStep(1e-4);
     angularMomentumSpin->setValue(mGuiParameter->simulationParam.angularMomentum.load(std::memory_order_relaxed));
 
     connect(angularMomentumSpin, &QDoubleSpinBox::valueChanged, this, [this](float value)
@@ -223,7 +224,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
         param.isInitzialsed.store(false, std::memory_order_release);
     });
 
-    auto* angularMomentumW = new CustomSlider(new QLabel("Angular Momentum", this), angularMomentumSpin, this);
+    auto* angularMomentumW = new CustomSlider(new QLabel("Angular Momentum", this), angularMomentumSpin, this, int(1e4));
 
     // Der Button ist ein Toggle: gedrueckt = Simulation laeuft, losgelassen =
     // gestoppt. Der Text zeigt jeweils die naechste Aktion.
