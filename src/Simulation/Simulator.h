@@ -8,7 +8,6 @@
 #include "Graphics/Vertices.h"
 
 #include <memory>
-#include <random>
 #include <thread>
 #include <vulkan/vulkan_core.h>
 
@@ -87,9 +86,7 @@ class Simulator
 
         void run();
         bool initialise();
-        void genNormalDistribution();
-        
-        void updateInstances();
+
         void writeSnapshotIfDue(uint32_t step);
         void wrapPositions();
         void step();
@@ -101,12 +98,10 @@ class Simulator
 
         std::thread     mThread{};
         Parameter*      mParameter{nullptr};
-        std::mt19937    mRandom;
         VulkanEngine*   mEngine{nullptr};
         ComputeContext* mCompute{nullptr};   // gehoert der VulkanEngine
         //--------------------------------------------------------------------------------------------------------------
 
-        PipelinePtr    mUpdateInstancesPipeline{};
         PipelinePtr    mFirstIntegralPipeline{};
         PipelinePtr    mSecondIntegralPipeline{};
         PipelinePtr    mIntegrateVelocitiesPipeline{};

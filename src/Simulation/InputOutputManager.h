@@ -7,13 +7,27 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
 
+namespace Gpu
+{
+    class VulkanEngine;
+    class ComputeContext;
+    struct Buffer;
+}
+
+namespace Gpu::Pipeline
+{
+    class ComputePipeline;
+}
+
 namespace Simulation { //-----------------------------------------------------------------------------------------------
 
-// Kapselt das Datei-Input/Output der Simulation.
+// Kapselt Datei-Input/Output und die GPU-seitigen Veroeffentlichungsschritte
+// der Simulation.
 //
 // Schreiben laeuft auf einem eigenen Worker-Thread: Der Simulator uebergibt
 // einen Snapshot (Atomzustand + Box), der Manager schreibt ihn, waehrend die
@@ -25,18 +39,21 @@ namespace Simulation { //-------------------------------------------------------
 // Schritt benoetigt; ein Thread wuerde dort nur zusaetzliche Synchronisation
 // kosten.
 //
-// Der Manager fasst keine Vulkan-Handles an. Den GPU->CPU-Readback erledigt
-// der Simulator und uebergibt bereits vorliegende CpuAtoms. Dadurch laeuft der
-// Worker-Thread ausschliesslich auf Host-Daten und braucht keine Sperre mit
-// der Compute-Queue.
+// Zusaetzlich erzeugt der Manager die zufaellige Startverteilung und
+// veroeffentlicht den Atomzustand ueber updateInstances() im Instanz-Buffer
+// der Scene. Diese beiden Aufgaben laufen auf dem Simulator-Thread und
+// benutzen dessen Compute-Queue; der Schreib-Worker arbeitet weiterhin
+// ausschliesslich auf Host-Daten.
 class InputOutputManager
 {
-    using CpuAtoms = std::vector<Atom>;
+    using CpuAtoms    = std::vector<Atom>;
+    using Buffer      = Gpu::Buffer;
+    using PipelinePtr = std::unique_ptr<Gpu::Pipeline::ComputePipeline>;
     //------------------------------------------------------------------------------------------------------------------
 
     public:
 
-        explicit InputOutputManager(Parameter* parameter);
+        InputOutputManager(Parameter* parameter, Gpu::VulkanEngine* engine);
         ~InputOutputManager();
         //--------------------------------------------------------------------------------------------------------------
 
@@ -57,6 +74,25 @@ class InputOutputManager
         // oder die Datei nicht gelesen werden kann; atoms bleibt dann
         // unveraendert.
         bool readAtoms(CpuAtoms& atoms, Math::vec3& box);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Erzeugt eine zufaellige Startverteilung in atoms und legt die daraus
+        // resultierende Box in Parameter::box ab. Wird nur benutzt, wenn keine
+        // Eingabedatei geladen wurde.
+        void genNormalDistribution(CpuAtoms& atoms);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Kopiert den aktuellen Atomzustand in den Instanz-Buffer der Scene.
+        // Parameter::isOutPutReady verhindert, dass derselbe Zustand mehrfach
+        // veroeffentlicht wird. Gibt true zurueck, wenn der Zustand
+        // veroeffentlicht ist.
+        bool updateInstances
+        (
+            const Buffer&     atoms,
+            Buffer&           instances,
+            uint32_t          atomCount,
+            const Math::vec3& box
+        );
         //--------------------------------------------------------------------------------------------------------------
 
         // Uebergibt einen Snapshot an den Schreib-Thread (move, kein Copy).
@@ -87,6 +123,10 @@ class InputOutputManager
         //--------------------------------------------------------------------------------------------------------------
 
         Parameter*              mParameter{nullptr};
+        Gpu::ComputeContext*    mCompute{nullptr};
+        PipelinePtr             mUpdateInstancesPipeline{};
+        std::mt19937            mRandom;
+        //--------------------------------------------------------------------------------------------------------------
         mutable std::mutex      mMutex;
         std::condition_variable mWake;
         std::thread             mThread;

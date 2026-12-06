@@ -1,10 +1,18 @@
 #include "InputOutputManager.h"
 
+#include "Gpu/Buffer.h"
+#include "Gpu/ComputeContext.h"
+#include "Gpu/Pipeline/ComputePipeline.h"
+#include "Gpu/Pipeline/PipelineFactory.h"
+#include "Gpu/VulkanEngine.h"
+
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <glm/geometric.hpp>
 #include <iomanip>
 #include <locale>
 #include <system_error>
@@ -13,6 +21,20 @@
 using namespace Simulation;
 
 namespace {
+
+// Beschreibt ein Storage-Buffer-Binding fuer den updateInstances-Shader.
+VkDescriptorSetLayoutBinding makeInstancesBinding(uint32_t binding)
+{
+    VkDescriptorSetLayoutBinding result = {};
+
+    result.binding         = binding;
+    result.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    result.descriptorCount = 1;
+    result.stageFlags      = VK_SHADER_STAGE_COMPUTE_BIT;
+
+    return result;
+}
+//----------------------------------------------------------------------------------------------------------------------
 
 // Ersetzt ein fuehrendes "~/" bzw. "~" durch $HOME. std::filesystem macht das
 // nicht selbst, und ein literal angelegtes "~"-Verzeichnis waere unangenehm.
@@ -46,10 +68,28 @@ std::string expandHome(const std::string& path)
 
 } // namespace
 
-InputOutputManager::InputOutputManager(Parameter* parameter)
+InputOutputManager::InputOutputManager(Parameter* parameter, Gpu::VulkanEngine* engine)
     : mParameter(parameter)
+    , mCompute((engine != nullptr) ? engine->computeContext() : nullptr)
+    , mRandom(std::random_device{}())
 {
     assert(parameter != nullptr);
+    assert(engine != nullptr && mCompute != nullptr);
+
+    // Die Veroeffentlichung der Instanzen gehoert zum Ausgabepfad; die
+    // Pipeline wird deshalb hier statt im Simulator angelegt.
+    VkDescriptorSetLayoutBinding bindings[2];
+    for (uint32_t i = 0; i < 2; ++i) bindings[i] = makeInstancesBinding(i);
+
+    mUpdateInstancesPipeline = engine->pipelineFactory()->createComputePipeline
+    (
+        engine->renderShaderDir() + "updateInstances.comp.spv",
+        bindings,
+        2,
+        sizeof(float) * 4
+    );
+
+    assert(mUpdateInstancesPipeline != nullptr);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
@@ -157,6 +197,102 @@ bool InputOutputManager::readAtoms(CpuAtoms& atoms, Math::vec3& box)
     atoms = std::move(loaded);
 
     return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void InputOutputManager::genNormalDistribution(CpuAtoms& atoms)
+{
+    using namespace Math;
+
+    const auto  nAtoms     = mParameter->nAtoms.load(std::memory_order_relaxed);
+    const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
+    const float boxDim     = cbrt(1.f * nAtoms) * freelength;
+    const auto  box        = vec3(boxDim, boxDim, boxDim);
+    const float rStandard  = 0.25f;
+    const float rMax2      = boxDim * boxDim * rStandard * rStandard;
+
+    mParameter->box.store(box, std::memory_order_relaxed);
+    atoms.clear();
+    atoms.resize(nAtoms);
+
+    // Die Verteilungen einmal anlegen statt pro Atom und Versuch.
+    std::normal_distribution<float> distZ(0.f, box.z * rStandard);
+
+    std::uniform_real_distribution<float> distX(-box.x * rStandard, box.x * rStandard);
+    std::uniform_real_distribution<float> distY(-box.y * rStandard, box.y * rStandard);
+
+    // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
+    for (int i = 0; i < int(nAtoms); ++i)
+    {
+        while (true)
+        {
+            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom) * 1e-2f};
+            const float r2 = dot(p, p);
+
+            if (r2 < rMax2)
+            {
+                atoms[i].pos  = p;
+                atoms[i].mass = 1.0f;
+                atoms[i].vel  = -glm::cross(p, {0.f, 0.f, 1.f}) * 2.5e-3f;
+
+                break;
+            }
+        }
+    }
+
+    printf("Atoms ready!\n");
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool InputOutputManager::updateInstances
+(
+    const Buffer&     atoms,
+    Buffer&           instances,
+    uint32_t          atomCount,
+    const Math::vec3& box
+)
+{
+    if (mParameter->isOutPutReady.load(std::memory_order_relaxed))
+    {
+        return true;
+    }
+
+    if (mCompute == nullptr || mUpdateInstancesPipeline == nullptr)
+    {
+        return false;
+    }
+
+    const struct Push
+    {
+        uint32_t atomCount;
+        float    bx;
+        float    by;
+        float    bz;
+    } push
+    {
+        atomCount,
+        box.x,
+        box.y,
+        box.z
+    };
+
+    bool isOutPutReady = mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 0, atoms.buffer) &&
+                         mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 1, instances.buffer);
+
+    if (!isOutPutReady) return false;
+
+    isOutPutReady = mCompute->begin();
+    if (!isOutPutReady) return false;
+
+    mCompute->bind(*mUpdateInstancesPipeline);
+    mCompute->push(&push, sizeof(Push));
+    mCompute->dispatch((push.atomCount + WorkGroubSize - 1u) / WorkGroubSize);
+
+    isOutPutReady = mCompute->submitAndWait();
+
+    mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
+
+    return isOutPutReady;
 }
 //----------------------------------------------------------------------------------------------------------------------
 

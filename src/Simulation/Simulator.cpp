@@ -92,7 +92,6 @@ Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     : mParameter(param)
     , mEngine(engine)
     , mCompute((engine != nullptr) ? engine->computeContext() : nullptr)
-    , mRandom(std::random_device{}())
     , mGpuCapture(engine->bufferFactory())
 {
     assert(param != nullptr && engine != nullptr && mCompute != nullptr);
@@ -100,7 +99,7 @@ Simulator::Simulator(Parameter* param, VulkanEngine* engine)
     mTreeBuilder  = std::make_unique<TreeBuilder>(engine);
     mAverager     = std::make_unique<Averager>(engine);
     mEnerGrad     = std::make_unique<EnerGrad>(engine);
-    mInputOutput  = std::make_unique<InputOutputManager>(param);
+    mInputOutput  = std::make_unique<InputOutputManager>(param, engine);
 
     createPipelines();
 }
@@ -113,7 +112,6 @@ Simulator::~Simulator()
 
     releaseBuffers();
 
-    mUpdateInstancesPipeline.reset(nullptr);
     mFirstIntegralPipeline.reset(nullptr);
     mSecondIntegralPipeline.reset(nullptr);
     mIntegrateVelocitiesPipeline.reset(nullptr);
@@ -338,14 +336,6 @@ void Simulator::createPipelines()
     VkDescriptorSetLayoutBinding bindings[3];
     for (uint32_t i = 0; i < 3; ++i) bindings[i] = makeStorageBinding(i);
 
-    mUpdateInstancesPipeline = pipelines->createComputePipeline
-    (
-        shaderDir + "updateInstances.comp.spv",
-        bindings,
-        2,
-        sizeof(float) * 4
-    );
-
     mFirstIntegralPipeline = pipelines->createComputePipeline
     (
         shaderDir + "firstIntegral.comp.spv",
@@ -378,7 +368,6 @@ void Simulator::createPipelines()
         sizeof(WrapPush)
     );
 
-    assert(mUpdateInstancesPipeline     != nullptr);
     assert(mFirstIntegralPipeline       != nullptr);
     assert(mSecondIntegralPipeline      != nullptr);
     assert(mIntegrateVelocitiesPipeline  != nullptr);
@@ -401,7 +390,7 @@ void Simulator::run()
         if(initialise())
         {
             mParameter->isInitzialsed.store(true, std::memory_order_release);
-            updateInstances();
+            mInputOutput->updateInstances(mGpuAtoms, mGpuInstances, mTreeBuilder->atomCount(), mBox);
         }
         else isRunning = false;
     }
@@ -415,7 +404,7 @@ void Simulator::run()
         auto end = std::chrono::steady_clock::now();
         printf("simulation step: %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
-        updateInstances();
+        mInputOutput->updateInstances(mGpuAtoms, mGpuInstances, mTreeBuilder->atomCount(), mBox);
 
         // Datei-Snapshot nur alle Parameter::outputFrequency Schritte und nur,
         // wenn der I/O-Thread den letzten schon weggeschrieben hat.
@@ -441,7 +430,7 @@ bool Simulator::initialise()
     }
     else
     {
-        genNormalDistribution();
+        mInputOutput->genNormalDistribution(mCpuAtoms);
     }
 
     auto end = std::chrono::steady_clock::now();
@@ -506,92 +495,6 @@ bool Simulator::initialise()
     printf("calculateAcceleration(): %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     return true;
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void Simulator::genNormalDistribution()
-{
-    using namespace Math;
-
-    const auto  nAtoms = mParameter->nAtoms.load(std::memory_order_relaxed);
-    const auto  freelength = mParameter->freelength.load(std::memory_order_relaxed);
-    const float boxDim = cbrt(1.f*nAtoms) * freelength;
-    const auto  box = vec3(boxDim, boxDim, boxDim);
-    const float rStandard = 0.25f;
-    const float rMax2     = boxDim * boxDim * rStandard * rStandard;
-
-    mParameter->box.store(box, std::memory_order_relaxed);
-    mCpuAtoms.clear();
-    mCpuAtoms.resize(nAtoms);
-
-    // Die Verteilungen einmal anlegen statt pro Atom und Versuch.
-    //std::normal_distribution<float> distX(0.f, box.x * rStandard);
-    //std::normal_distribution<float> distY(0.f, box.y * rStandard);
-    std::normal_distribution<float> distZ(0.f, box.z * rStandard);
-    std::normal_distribution<float> distM(1.f, 25.f);
-
-    std::uniform_real_distribution<float> distX(-box.x * rStandard, box.x * rStandard);
-    std::uniform_real_distribution<float> distY(-box.y * rStandard, box.y * rStandard);
-    //std::uniform_real_distribution<float> distZ(-box.z * rStandard, box.z * rStandard);
-
-    // mRandom ist nicht threadsicher, deshalb bleibt die Erzeugung seriell.
-    for (int i = 0; i < int(nAtoms); ++i)
-    {
-        while (true)
-        {
-            const vec3 p{distX(mRandom), distY(mRandom), distZ(mRandom)*1e-2 };
-            const float r2 = dot(p, p);
-
-            if (r2 < rMax2)
-            {
-                mCpuAtoms[i].pos  = p;
-                mCpuAtoms[i].mass = 1.0; //std::max(distM(mRandom), 1.f);
-                mCpuAtoms[i].vel = -glm::cross(p, {0.f, 0.f, 1.f}) * 2.5e-3f;
-
-                break;
-            }
-        }
-    }
-
-    printf("Atoms ready!\n");
-}
-//----------------------------------------------------------------------------------------------------------------------
-
-void Simulator::updateInstances()
-{
-    bool isOutPutReady = mParameter->isOutPutReady.load(std::memory_order_relaxed);
-    
-    if(isOutPutReady) return;
-
-    const struct Push
-    {
-        uint32_t atomCount;
-        float bx; 
-        float by; 
-        float bz;
-    } push
-    {
-        mTreeBuilder->atomCount(), 
-        mBox.x, 
-        mBox.y, 
-        mBox.z
-    };
-
-    isOutPutReady = mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 0, mGpuAtoms.buffer) &&
-                    mCompute->setStorageBuffer(*mUpdateInstancesPipeline, 1, mGpuInstances.buffer);
-    
-    if(!isOutPutReady) return;
-
-    isOutPutReady = mCompute->begin();
-    if(!isOutPutReady) return;
-
-    mCompute->bind(*mUpdateInstancesPipeline);
-    mCompute->push(&push, sizeof(Push));
-    mCompute->dispatch((push.atomCount + WorkGroubSize - 1u) / WorkGroubSize);
-
-    isOutPutReady = mCompute->submitAndWait();
-
-    mParameter->isOutPutReady.store(isOutPutReady, std::memory_order_release);
 }
 //----------------------------------------------------------------------------------------------------------------------
 
