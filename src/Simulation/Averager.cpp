@@ -1,7 +1,7 @@
 #include "Averager.h"
 
 #include "Gpu/BufferFactory.h"
-#include "Gpu/ComputeContext.h"
+#include "Gpu/ComputeContext.h" // IWYU pragma: keep
 #include "Gpu/Pipeline/PipelineFactory.h"
 #include "Gpu/VulkanEngine.h"
 #include "Simulation/Structures.h"
@@ -136,7 +136,7 @@ void Averager::createPipelines()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool Averager::calculate
+bool Averager::calculateCenterOfMass
 (
     const Gpu::Buffer& atoms,
     const Gpu::Buffer& branches,

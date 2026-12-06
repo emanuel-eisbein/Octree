@@ -359,8 +359,7 @@ void MainApp::updateActiveScene()
 
     // Nach der ersten Initialisierung bzw. nach einer Groessenaenderung die
     // tatsaechliche Instanzzahl aus dem Buffer uebernehmen.
-    mSimulationScene->instanceCount =
-        uint32_t(mSimulationScene->instances.size / sizeof(Simulation::Output));
+    mSimulationScene->instanceCount = uint32_t(mSimulationScene->instances.size / sizeof(Simulation::Output));
 
     const auto  box    = simulation.box.load(std::memory_order_relaxed);
     const float extent = std::max({ box.x, box.y, box.z });
@@ -390,7 +389,7 @@ MainApp::ScenePtr MainApp::buildDefaultScene()
     Descriptor descriptor = {};
     descriptor.meshType    = Descriptor::MeshTyp::SphereMesh;
     descriptor.vertexType  = Graphics::VertexFormat::RenderPNVertex;
-    descriptor.param       = 8;
+    descriptor.param       = 10;
     descriptor.instanced   = false;
 
     scene->objects.push_back(mEngine->createRenderObject(descriptor));
@@ -441,7 +440,7 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
     Descriptor descriptor = {};
     descriptor.meshType    = Descriptor::MeshTyp::SphereMesh;
     descriptor.vertexType  = Graphics::VertexFormat::RenderPNVertex;
-    descriptor.param       = 8;
+    descriptor.param       = 2;
     descriptor.instanced   = true;
 
     scene->objects.push_back(mEngine->createRenderObject(descriptor));

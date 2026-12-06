@@ -21,12 +21,16 @@ layout(set = 0, binding = 0, std430) readonly buffer LightBlock
     float ambientStrength; 
     vec3  ambientColor;
     float diffuseStrength; 
-    vec3  baseColor;
+    vec3  midColor1;
     float specularStrength;
     vec3  lightDirection;
     float shininess;       
     vec3  cameraPosition;
-    float lightStrength;   
+    float lightStrength;
+    float midColor2R, midColor2G, midColor2B; 
+    float lowColorR, lowColorG, lowColorB;
+    float heightColorR, heightColorG, heightColorB; 
+    float maxValue;  
 } light;
 // ---------------------------------------------------------------------------------------------------------------------
 

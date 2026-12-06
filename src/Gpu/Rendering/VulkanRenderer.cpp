@@ -368,7 +368,7 @@ void VulkanRenderer::initResources()
     }
 
     // Das C++-Struct muss exakt zum std430-Block in renderPN.frag passen.
-    static_assert(sizeof(Light) == 80, "LightParameter must match renderPN.frag");
+    static_assert(sizeof(Light) == 120, "LightParameter must match renderPN.frag");
 
     mLightParams = std::make_unique<Gpu::GpuArray<Light>>(engine->bufferFactory());
 

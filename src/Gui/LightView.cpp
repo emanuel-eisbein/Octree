@@ -8,9 +8,11 @@
 #include <QLabel>
 #include <QSlider>
 #include <QDoubleSpinBox>
+#include <QScrollArea>
 
 #include <cassert>
 #include <qboxlayout.h>
+#include <qlabel.h>
 #include <qslider.h>
 #include <qspinbox.h>
 #include <qwidget.h>
@@ -89,11 +91,23 @@ LightView::LightView(LightParameter* param, QWidget* parent) : QWidget(parent), 
 {
     assert(param != nullptr);
 
-    auto* layout = new QVBoxLayout(this);
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+
+    auto* content = new QWidget;
+    auto* layout = new QVBoxLayout(content);
+
     layout->setContentsMargins(8, 8, 8, 8);
     layout->setSpacing(8);
+
+    scrollArea->setWidget(content);
+
+    auto* mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->addWidget(scrollArea);
     
-    QColor color = QColor::fromRgbF(mParameter->baseColor[0], mParameter->baseColor[1], mParameter->baseColor[2]);
+    QColor color = QColor::fromRgbF(mParameter->midColor1[0], mParameter->midColor1[1], mParameter->midColor1[2]);
 
     auto updateButtonColor = [this](QPushButton* button, const QColor& color)
     {
@@ -104,20 +118,69 @@ LightView::LightView(LightParameter* param, QWidget* parent) : QWidget(parent), 
         );
     };
 
-    auto* baseColorButton = new QPushButton("Base Color", parent);
-    updateButtonColor(baseColorButton, color);
+    color = QColor::fromRgbF(mParameter->lowColorR, mParameter->lowColorG, mParameter->lowColorB);
+    auto* lowColorButton = new QPushButton("Low Color", parent);
+    updateButtonColor(lowColorButton, color);
 
-    connect(baseColorButton, &QPushButton::clicked,this, 
-        [this, baseColorButton, updateButtonColor]()
+    connect(lowColorButton, &QPushButton::clicked,this, 
+        [this, lowColorButton, updateButtonColor]()
         {
             QColor color = QColorDialog::getColor(color, this, "Base Color");
             if (!color.isValid()) return;
-            color.getRgbF(&mParameter->baseColor[0], &mParameter->baseColor[1], &mParameter->baseColor[2]);
-            updateButtonColor(baseColorButton, color);
+            color.getRgbF(&mParameter->lowColorR, &mParameter->lowColorG, &mParameter->lowColorB);
+            updateButtonColor(lowColorButton, color);
         }
     );    
 
-    layout->addWidget(baseColorButton);
+    layout->addWidget(lowColorButton);
+
+    color = QColor::fromRgbF(mParameter->midColor1[0], mParameter->midColor1[1], mParameter->midColor1[2]);
+    auto* midColor1Button = new QPushButton("Mid Color 1", parent);
+    updateButtonColor(midColor1Button, color);
+
+    connect(midColor1Button, &QPushButton::clicked,this, 
+        [this, midColor1Button, updateButtonColor]()
+        {
+            QColor color = QColorDialog::getColor(color, this, "Base Color");
+            if (!color.isValid()) return;
+            color.getRgbF(&mParameter->midColor1[0], &mParameter->midColor1[1], &mParameter->midColor1[2]);
+            updateButtonColor(midColor1Button, color);
+        }
+    );    
+
+    layout->addWidget(midColor1Button);
+
+    color = QColor::fromRgbF(mParameter->midColor2R, mParameter->midColor2G, mParameter->midColor2B);
+    auto* midColor2Button = new QPushButton("Mid Color 2", parent);
+    updateButtonColor(midColor2Button, color);
+
+    connect(midColor2Button, &QPushButton::clicked,this, 
+        [this, midColor2Button, updateButtonColor]()
+        {
+            QColor color = QColorDialog::getColor(color, this, "Base Color");
+            if (!color.isValid()) return;
+            color.getRgbF(&mParameter->midColor2R, &mParameter->midColor2G, &mParameter->midColor2B);
+            updateButtonColor(midColor2Button, color);
+        }
+    );   
+    
+    layout->addWidget(midColor2Button);
+
+    color = QColor::fromRgbF(mParameter->heightColorR, mParameter->heightColorG, mParameter->heightColorB);
+    auto* heightColorButton = new QPushButton("Height Color", parent);
+    updateButtonColor(heightColorButton, color);
+
+    connect(heightColorButton, &QPushButton::clicked,this, 
+        [this, heightColorButton, updateButtonColor]()
+        {
+            QColor color = QColorDialog::getColor(color, this, "Base Color");
+            if (!color.isValid()) return;
+            color.getRgbF(&mParameter->heightColorR, &mParameter->heightColorG, &mParameter->heightColorB);
+            updateButtonColor(heightColorButton, color);
+        }
+    );   
+
+    layout->addWidget(heightColorButton);
 
     auto* lightColor = new QPushButton("Light Color", parent);
     color = QColor::fromRgbF(mParameter->lightColor[0], mParameter->lightColor[1], mParameter->lightColor[2]);
@@ -152,6 +215,20 @@ LightView::LightView(LightParameter* param, QWidget* parent) : QWidget(parent), 
     );    
 
     layout->addWidget(ambientColor);
+
+    auto* maxValueSpin = new QDoubleSpinBox(this);
+    maxValueSpin->setRange(1, 1e4);
+    maxValueSpin->setSingleStep(1);
+    maxValueSpin->setValue(mParameter->maxValue);
+
+    connect(maxValueSpin, &QDoubleSpinBox::valueChanged, this, [this](float value)
+    {
+        mParameter->maxValue = value;
+    });
+
+    auto* maxValueW = new CustomSlider(new QLabel("Max value", this), maxValueSpin, this);
+
+    layout->addWidget(maxValueW);
 
     auto* lightIntensitySpin = new QDoubleSpinBox(parent);
     lightIntensitySpin->setRange(0.0, 1.0);

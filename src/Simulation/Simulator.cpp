@@ -468,7 +468,7 @@ bool Simulator::initialise()
     printf("buildTree():             %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     start = std::chrono::steady_clock::now();
-    if (!mAverager->calculate
+    if (!mAverager->calculateCenterOfMass
         (
             mGpuAtoms, 
             mGpuBranches, 
@@ -782,7 +782,7 @@ void Simulator::step()
     firstIntegral();
 
     // center of mass des Praediktors
-    if (!mAverager->calculate
+    if (!mAverager->calculateCenterOfMass
         (
             mNextGpuAtoms, 
             mGpuBranches, 
@@ -822,7 +822,7 @@ void Simulator::step()
 
         secondIntegral();
 
-        if (!mAverager->calculate
+        if (!mAverager->calculateCenterOfMass
             (
                 mNextGpuAtoms, 
                 mGpuBranches, 

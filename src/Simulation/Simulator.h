@@ -5,7 +5,6 @@
 
 #include "Gpu/Buffer.h"
 #include "Gpu/GpuArray.hpp"
-#include "Graphics/Vertices.h"
 
 #include <memory>
 #include <thread>

@@ -64,7 +64,7 @@ class Averager
 
         // levelCount ist die Anzahl nicht-leerer Ebenen
         // (TreeBuilder::levelCount()). branchCount dient nur der Validierung.
-        bool calculate
+        bool calculateCenterOfMass
         (
             const Gpu::Buffer& atoms,
             const Gpu::Buffer& branches,
