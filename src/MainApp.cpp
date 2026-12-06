@@ -403,9 +403,6 @@ MainApp::ScenePtr MainApp::buildSimulationScene()
     // angelegt, aber erst durch den Start/Stop-Button gestartet.
     mSimulation = std::make_unique<Simulation::Simulator>(&mWindow->guiParameter()->simulationParam, mEngine);
 
-    // TODO rausnehmen, wenn GpuSimulator fertig ist
-    //mSimulation = std::make_unique<Simulation::CpuSimulator>(&mWindow->guiParameter()->simulationParam, mEngine);
-
     return scene;
 }
 //----------------------------------------------------------------------------------------------------------------------

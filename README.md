@@ -184,6 +184,6 @@ docs/
   not included in the repository.
 - Simulation data is single precision (FP32) with 32-bit atomics for broad
   desktop-GPU compatibility.
-- `CpuSimulator` is kept as a reference implementation and is not wired into
-  the application by default.
+- `CpuSimulator` is kept as a non-built reference implementation under
+  `docs/dead-code/` and is not wired into the application.
 - No license file is currently included.

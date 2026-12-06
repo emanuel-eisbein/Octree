@@ -4,9 +4,14 @@ Diese Anleitung beschreibt einen konkreten, inkrementellen Weg, den bestehenden
 CPU-Barnes-Hut-Simulator (`Simulation::CpuSimulator`) als reinen Compute-Pfad
 auf die GPU zu portieren. Der Renderer muss dafür nicht angefasst werden.
 
+> **Hinweis:** Der CpuSimulator wird nicht mehr gebaut und liegt nur noch als
+> Referenz unter `docs/dead-code/`. Zwischenstände, die im Text erwähnt werden
+> (u. a. `OctreeBuilder`, `Inizialiser`, `Atom2OctantPass`), wurden entfernt;
+> der aktive Pfad ist `Simulator` + `TreeBuilder`.
+
 ## 1. Ziel und Scope
 
-- Ausgangspunkt: `src/Simulation/CpuSimulator.cpp` (BFS-Oktree, kompakte
+- Ausgangspunkt: `docs/dead-code/CpuSimulator.cpp` (BFS-Oktree, kompakte
   Atom-Ranges, `parent = (octant << 29) | branchId`).
 - Ziel: Dieselbe Simulation auf der Compute-Queue, ohne CPU-Roundtrips pro
   Schritt. Readback nur zur Validierung.

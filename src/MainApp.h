@@ -29,7 +29,6 @@ namespace Gpu
 namespace Simulation
 {
     class Simulator;
-    //class CpuSimulator;
 }
 //----------------------------------------------------------------------------------------------------------------------
 class MainApp: public QObject
