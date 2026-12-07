@@ -2,6 +2,7 @@
 #include "Gui/GpuView.h"
 #include "Gui/MainControlPanel.h"
 #include "Gui/LightView.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <QHBoxLayout>
 #include <QWidget>

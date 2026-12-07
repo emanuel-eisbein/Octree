@@ -7,6 +7,7 @@
 #include "Graphics/Scene.h"
 #include "Math/Math.h"
 
+#include <QCoreApplication>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QResizeEvent>

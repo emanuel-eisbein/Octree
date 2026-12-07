@@ -1,6 +1,7 @@
 #include "GpuView.h"
 #include "Gui/VulkanWindow.h"
 #include "Gui/MainWindow.h"
+#include "Gpu/VulkanEngine.h"
 
 #include <QPalette>
 #include <QVBoxLayout>
