@@ -11,7 +11,9 @@ into a GPU compute playground. The German companion documents live in
 [`docs/`](docs/).
 
 > **Branch note:** This is the Linux/Vulkan implementation (`linux-vulkan`).
-> The early macOS/Metal prototypes are not part of this repository.
+> Linux is the primary development platform; the same sources also produce the
+> packaged Windows build (see [Windows](#windows)). The early macOS/Metal
+> prototypes are not part of this repository.
 
 ## Features
 
@@ -21,13 +23,16 @@ into a GPU compute playground. The German companion documents live in
   angle (`theta`).
 - **Adaptive timestep** driven by the maximum acceleration and the number of
   corrector passes.
-- **Instanced rendering** of all atoms as spheres (100,000 atoms by default).
+- **Instanced rendering** of all atoms as spheres (100,096 atoms by default).
 - **Separate compute queue** so simulation and rendering can submit without a
   shared lock.
 - **MSAA** (4× on the test system), depth testing and Blinn–Phong-style
   lighting.
 - **Runtime controls** for sphere scale, light/material colours and lighting
   intensities.
+- **xyz import/export** through *File > Open…* and *File > Save…*.
+- **Linux and Windows packages**: a native Linux build plus an MSVC `.exe`
+  with Qt and Vulkan DLLs, shaders and example data, built by GitHub Actions.
 - **Vulkan validation layer** enabled automatically when available.
 
 ## Requirements
@@ -41,7 +46,6 @@ into a GPU compute playground. The German companion documents live in
 | GLM | header-only matrix/vector maths |
 | stb_image | header-only image loader (`stb/stb_image.h`) |
 | GLSL compiler | `glslc` (preferred) or `glslangValidator` |
-| OpenMP | optional; currently not used by any source file |
 
 On Debian/Ubuntu the packages are roughly:
 
@@ -69,9 +73,10 @@ copies `src/resources/` to `build/resources/`.
 
 A ready-to-run Windows package is built by GitHub Actions on every push
 (`.github/workflows/build.yml`). Open the **Actions** tab, select a run and
-download the `VulkanQt-windows-x64` artifact; it contains `VulkanQt.exe`,
-the Qt and Vulkan DLLs, the shaders and `default.xyz`. The target machine only
-needs Windows 10/11 x64 and a Vulkan-capable graphics driver.
+download the `VulkanQt-windows-x64` artifact; it contains `VulkanQt.exe`, the
+Qt and Vulkan DLLs, the shaders, `resources/` and the example configuration
+`default.xyz`. The target machine only needs Windows 10/11 x64 and a
+Vulkan-capable graphics driver.
 
 For a local Windows build use the *x64 Native Tools Command Prompt for VS 2022*
 and Ninja (single-config, so the executable sits next to `shaders/`):
@@ -87,8 +92,8 @@ Qt 6 for MSVC 2022, the Vulkan SDK, GLM and stb_image must be installed; the
 Vulkan SDK has to be in `PATH` so that `glslc` is found. The application is
 linked as a GUI application, so no console window appears. Pass
 `-DVULKANQT_CONSOLE=ON` to keep the console with the timing and validation
-output. `default.xyz` is generated in the build directory and is loaded from
-next to the executable at runtime.
+output. `default.xyz` is generated in the build directory as an example
+configuration; load it with **File > Open**.
 
 ## Run
 
@@ -100,6 +105,12 @@ On launch a single sphere is shown. Press **Start** in the *Main Control*
 panel to initialise the simulation and switch to the instanced atom scene.
 Press **Stop** to halt it.
 
+Without an input file the start state is generated procedurally: a thin disc
+rotating around the z axis, controlled by `Atoms`, `Mean free path` and
+`Angular Momentum`. *File > Open…* replaces it with positions, velocities and
+box size from an xyz file; *File > Save…* writes the last simulated state in
+the same format. Both actions are disabled while the simulation runs.
+
 ## Controls
 
 | Input | Action |
@@ -109,6 +120,7 @@ Press **Stop** to halt it.
 | Mouse wheel | Change the field of view |
 | `F11` | Toggle fullscreen |
 | `Ctrl` + `\` | Show/hide the side panel |
+| `Ctrl` + `O` / `Ctrl` + `S` | Open / save an xyz configuration (disabled while running) |
 | **Start / Stop** | Start or stop the simulation worker |
 | **Sphere scale** | Scale the rendered atom radius |
 
@@ -168,16 +180,24 @@ Most simulation parameters are compile-time defaults in
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `nAtoms` | `100000` | number of particles |
+| `nAtoms` | `100096` | number of particles |
 | `freelength` | `100` | mean spacing used to size the box |
+| `angularMomentum` | `0.028` | rotation speed of the procedural start disc |
 | `theta` | `1.0` | Barnes–Hut opening criterion |
 | `dt` | `5e-4` | initial/base timestep |
 | `adaptiveDt` | `true` | enable adaptive timestep |
-| `dtMin` / `dtMax` | `1e-6` / `1e-2` | timestep bounds |
-| `dtAccelerationTolerance` | `1e-3` | acceleration-based step limit |
+| `dtMin` / `dtMax` | `1e-6` / `1e-1` | timestep bounds |
+| `dtAccelerationTolerance` | `1e-1` | acceleration-based step limit |
 
-The GUI currently exposes sphere scale and the lighting parameters; the
-simulation parameters are edited in the header.
+The *Main Control* panel exposes atom count, mean free path, angular momentum,
+base timestep, sphere scale and the record options; the remaining parameters
+are edited in the header. Changing atom count, mean free path or angular
+momentum discards a loaded input file, so the next **Start** generates the
+start state procedurally again.
+
+The build generates `build/default.xyz` as an example configuration
+(100,096 uniformly distributed atoms, mean spacing 100, zero velocity). It is
+not loaded automatically.
 
 ## Project layout
 
@@ -191,6 +211,10 @@ src/
   Simulation/     parameter block, shared structures, GPU tree builder,
                   averager, force pass, simulator and compute shaders
   Math/           GLM-based helpers
+tools/
+  generate_default_atoms.py   example xyz generator (build/default.xyz)
+.github/
+  workflows/build.yml         Linux + Windows CI and Windows deployment
 docs/
   vulkan-qt-tutorial.md      German Vulkan/Qt tutorial
   gpu-simulation-guide.md    German guide to the GPU Barnes–Hut port
@@ -205,8 +229,10 @@ docs/
 
 ## Notes and limitations
 
-- This branch targets Linux/Vulkan only; the early macOS/Metal prototypes are
-  not included in the repository.
+- Linux is the primary target; the Windows x64 package is built by CI and has
+  seen less testing on real hardware and driver combinations.
+- The startup disc and the example file `default.xyz` are two separate things:
+  the disc is generated at runtime, the file is only an import example.
 - Simulation data is single precision (FP32) with 32-bit atomics for broad
   desktop-GPU compatibility.
 - `CpuSimulator` is kept as a non-built reference implementation under
