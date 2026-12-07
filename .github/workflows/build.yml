@@ -77,6 +77,7 @@ jobs:
         uses: jakoch/install-vulkan-sdk-action@v1
         with:
           cache: true
+          install_runtime: true
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -128,9 +129,14 @@ jobs:
           # der .exe liegen, sonst startet die App nur auf Rechnern mit
           # installierter Vulkan-Runtime. Bewusst die x64-Variante waehlen:
           # die SDK-Installation enthaelt auch 32-Bit- und ARM-Loader.
+          # Der SDK-Cache der Action enthaelt kein runtime/-Verzeichnis; bei
+          # einem Cache-Hit wird der Runtime-Download uebersprungen. Als
+          # Fallback dient der Loader aus dem Windows-Systemverzeichnis, den
+          # die Action andernfalls selbst dorthin kopieren wuerde.
           $loader = @(
             "$env:VULKAN_SDK/runtime/x64/vulkan-1.dll",
-            "$env:VULKAN_SDK/Bin/vulkan-1.dll"
+            "$env:VULKAN_SDK/Bin/vulkan-1.dll",
+            "$env:SystemRoot/System32/vulkan-1.dll"
           ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
           if (-not $loader) { throw 'x64 vulkan-1.dll not found in the Vulkan SDK' }
