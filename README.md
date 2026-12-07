@@ -72,12 +72,20 @@ copies `src/resources/` to `build/resources/`.
 ### Windows
 
 A ready-to-run Windows package is built by GitHub Actions on every push
-(`.github/workflows/build.yml`). Open the **Actions** tab, select a run and
-download the `VulkanQt-windows-x64` artifact; it contains `VulkanQt.exe`, the
-Qt, Vulkan and MSVC runtime DLLs, the shaders, `resources/` and the example
-configuration `default.xyz`. Unpack it anywhere and start `VulkanQt.exe`; the
-target machine only needs Windows 10/11 x64 and a Vulkan-capable graphics
-driver. No Visual C++ redistributable has to be installed.
+(`.github/workflows/build.yml`). The latest package can be downloaded without a
+GitHub login:
+
+**https://github.com/emanuel-eisbein/Octree/releases/download/latest-build/VulkanQt-windows-x64.zip**
+
+The same release also contains `VulkanQt-linux-x64.tar.gz`. The `latest-build`
+release is replaced on every successful build. The Actions artifacts are still
+available, but GitHub requires a login to download those.
+
+The zip contains `VulkanQt.exe`, the Qt, Vulkan and MSVC runtime DLLs, the
+shaders, `resources/` and the example configuration `default.xyz`. Unpack it
+anywhere and start `VulkanQt.exe`; the target machine only needs Windows 10/11
+x64 and a Vulkan-capable graphics driver. No Visual C++ redistributable has to
+be installed.
 
 The CI also runs a smoke test on the GPU-less runner: SwiftShader provides a
 software Vulkan device, the packaged executable is started, and the step fails
