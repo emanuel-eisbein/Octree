@@ -261,9 +261,12 @@ jobs:
       - name: Update latest-build release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Ohne checkout kennt gh das Repository nicht aus dem Arbeitsverzeichnis.
+          GH_REPO: ${{ github.repository }}
         run: |
           if ! gh release view latest-build >/dev/null 2>&1; then
             gh release create latest-build \
+              --target "${GITHUB_SHA}" \
               --title "Latest build" \
               --notes "Automatically rebuilt from commit ${GITHUB_SHA}." \
               --prerelease
