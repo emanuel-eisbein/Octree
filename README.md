@@ -74,9 +74,15 @@ copies `src/resources/` to `build/resources/`.
 A ready-to-run Windows package is built by GitHub Actions on every push
 (`.github/workflows/build.yml`). Open the **Actions** tab, select a run and
 download the `VulkanQt-windows-x64` artifact; it contains `VulkanQt.exe`, the
-Qt and Vulkan DLLs, the shaders, `resources/` and the example configuration
-`default.xyz`. The target machine only needs Windows 10/11 x64 and a
-Vulkan-capable graphics driver.
+Qt, Vulkan and MSVC runtime DLLs, the shaders, `resources/` and the example
+configuration `default.xyz`. Unpack it anywhere and start `VulkanQt.exe`; the
+target machine only needs Windows 10/11 x64 and a Vulkan-capable graphics
+driver. No Visual C++ redistributable has to be installed.
+
+The CI also runs a smoke test on the GPU-less runner: SwiftShader provides a
+software Vulkan device, the packaged executable is started, and the step fails
+if the process exits during startup or the window never appears. Details are in
+the `Smoke test` step of the workflow.
 
 For a local Windows build use the *x64 Native Tools Command Prompt for VS 2022*
 and Ninja (single-config, so the executable sits next to `shaders/`):

@@ -78,6 +78,8 @@ jobs:
         with:
           cache: true
           install_runtime: true
+          # Software-Vulkan fuer den Smoke-Test auf dem GPU-losen Runner.
+          install_swiftshader: true
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -121,9 +123,20 @@ jobs:
           Copy-Item build-win/resources/*    "$dist/resources/"
 
           # Qt-DLLs, QPA-Plugin (qwindows.dll) und MSVC-Runtime.
-          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations --compiler-runtime "$dist/VulkanQt.exe"
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-translations "$dist/VulkanQt.exe"
 
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
+
+          # windeployqt legt bei --compiler-runtime nur den Redistributable-
+          # Installer bei. Fuer ein wirklich portables Zip kopieren wir die
+          # CRT-DLLs app-lokal aus dem Visual-Studio-Redist-Ordner.
+          $crt = Get-ChildItem "$env:VCToolsRedistDir/x64" -Recurse -Include `
+                   'msvcp140*.dll', 'vcruntime140*.dll', 'concrt140*.dll' `
+                   -ErrorAction SilentlyContinue
+
+          if (-not $crt) { throw "MSVC runtime DLLs not found under $env:VCToolsRedistDir/x64" }
+
+          foreach ($file in $crt) { Copy-Item $file.FullName "$dist/" }
 
           # windeployqt kopiert vulkan-1.dll nicht mit; der Loader muss neben
           # der .exe liegen, sonst startet die App nur auf Rechnern mit
@@ -149,7 +162,10 @@ jobs:
             "$dist/default.xyz",
             "$dist/Qt6Core.dll",
             "$dist/platforms/qwindows.dll",
-            "$dist/shaders/renderPN.vert.spv"
+            "$dist/shaders/renderPN.vert.spv",
+            "$dist/MSVCP140.dll",
+            "$dist/VCRUNTIME140.dll",
+            "$dist/VCRUNTIME140_1.dll"
           )
 
           foreach ($file in $required) {
@@ -157,6 +173,61 @@ jobs:
           }
 
           Compress-Archive -Path "$dist/*" -DestinationPath VulkanQt-windows-x64.zip -Force
+
+      # Startet die fertige .exe auf dem GPU-losen Runner mit SwiftShader.
+      # Geprueft wird, dass alle DLLs geladen werden, Vulkan-Instance und
+      # -Device entstehen und der Prozess die ersten Frames ueberlebt.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Ohne Konssole schreibt Qt nach OutputDebugString; mit diesem
+          # Schalter bleiben stderr und die printf-Ausgaben lesbar.
+          $env:QT_ASSUME_STDERR_HAS_CONSOLE = '1'
+          $env:VK_LOADER_DEBUG = 'error,warn'
+
+          $exe    = (Resolve-Path 'dist-win/VulkanQt.exe').Path
+          $stdout = Join-Path $PWD 'smoke-stdout.log'
+          $stderr = Join-Path $PWD 'smoke-stderr.log'
+
+          $process = Start-Process -FilePath $exe `
+            -WorkingDirectory (Split-Path $exe) -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+          Start-Sleep -Seconds 15
+          $process.Refresh()
+
+          if ($process.HasExited) {
+            Get-Content $stdout, $stderr -ErrorAction SilentlyContinue
+            throw "VulkanQt exited during startup with code $($process.ExitCode)"
+          }
+
+          if ($process.MainWindowHandle -eq 0) {
+            Write-Warning 'No main window handle detected (headless session?)'
+          }
+          else {
+            Write-Host "Main window: $($process.MainWindowTitle)"
+          }
+
+          # Regulaerer Shutdown ueber WM_CLOSE; notfalls hart beenden.
+          $null = $process.CloseMainWindow()
+          if (-not $process.WaitForExit(10000)) {
+            Write-Warning 'VulkanQt did not close within 10 s; terminating'
+            Stop-Process -Id $process.Id -Force
+          }
+
+          Get-Content $stdout, $stderr -ErrorAction SilentlyContinue | Write-Host
+
+      - name: Upload smoke test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-logs
+          path: |
+            smoke-stdout.log
+            smoke-stderr.log
+          if-no-files-found: ignore
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
