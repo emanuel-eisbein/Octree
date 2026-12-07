@@ -133,17 +133,28 @@ void InputOutputManager::stop()
 
 bool InputOutputManager::readAtoms(CpuAtoms& atoms, Math::vec3& box)
 {
-    if (mParameter == nullptr || mParameter->inputFileName.empty())
+    if (mParameter == nullptr)
     {
         return false;
     }
 
-    std::ifstream in(mParameter->inputFileName, std::ios::binary);
+    return readAtoms(mParameter->inputFileName, atoms, box);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool InputOutputManager::readAtoms(const std::string& path, CpuAtoms& atoms, Math::vec3& box)
+{
+    if (path.empty())
+    {
+        return false;
+    }
+
+    const std::string file = expandHome(path);
+    std::ifstream in(file, std::ios::binary);
 
     if (!in)
     {
-        fprintf(stderr, "InputOutputManager: could not open input file '%s'\n",
-                mParameter->inputFileName.c_str());
+        fprintf(stderr, "InputOutputManager: could not open input file '%s'\n", file.c_str());
         return false;
     }
 
@@ -161,8 +172,7 @@ bool InputOutputManager::readAtoms(CpuAtoms& atoms, Math::vec3& box)
 
     if (!in || atomCount == 0u)
     {
-        fprintf(stderr, "InputOutputManager: invalid header in '%s'\n",
-                mParameter->inputFileName.c_str());
+        fprintf(stderr, "InputOutputManager: invalid header in '%s'\n", file.c_str());
         return false;
     }
 
@@ -183,7 +193,7 @@ bool InputOutputManager::readAtoms(CpuAtoms& atoms, Math::vec3& box)
         if (!in)
         {
             fprintf(stderr, "InputOutputManager: truncated input file '%s' at atom %u\n",
-                    mParameter->inputFileName.c_str(), i);
+                    file.c_str(), i);
             return false;
         }
 
@@ -350,12 +360,12 @@ void InputOutputManager::run()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
-bool InputOutputManager::writeFile(const Snapshot& snapshot) const
+bool InputOutputManager::saveAtoms(const std::string& path, const CpuAtoms& atoms, const Math::vec3& box) const
 {
-    const std::string path = stepPath(snapshot.step);
+    const std::string file = expandHome(path);
 
     std::error_code ec;
-    const std::filesystem::path filePath(path);
+    const std::filesystem::path filePath(file);
 
     if (filePath.has_parent_path())
     {
@@ -369,23 +379,23 @@ bool InputOutputManager::writeFile(const Snapshot& snapshot) const
         }
     }
 
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
 
     if (!out)
     {
-        fprintf(stderr, "InputOutputManager: could not open output file '%s'\n", path.c_str());
+        fprintf(stderr, "InputOutputManager: could not open output file '%s'\n", file.c_str());
         return false;
     }
 
     out.imbue(std::locale::classic());
-    out << snapshot.atoms.size() << '\n';
+    out << atoms.size() << '\n';
     out << std::scientific << std::setprecision(7);
 
-    out << "Box: " << snapshot.box.x << ' '
-                   << snapshot.box.y << ' '
-                   << snapshot.box.z << '\n';
+    out << "Box: " << box.x << ' '
+                   << box.y << ' '
+                   << box.z << '\n';
 
-    for (const Atom& atom : snapshot.atoms)
+    for (const Atom& atom : atoms)
     {
         out << "Xx  " << atom.pos.x << ' '
                        << atom.pos.y << ' '
@@ -396,6 +406,12 @@ bool InputOutputManager::writeFile(const Snapshot& snapshot) const
     }
 
     return out.good();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool InputOutputManager::writeFile(const Snapshot& snapshot) const
+{
+    return saveAtoms(stepPath(snapshot.step), snapshot.atoms, snapshot.box);
 }
 //----------------------------------------------------------------------------------------------------------------------
 

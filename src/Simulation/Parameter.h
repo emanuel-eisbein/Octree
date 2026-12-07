@@ -35,10 +35,17 @@ struct Parameter
     std::atomic<float>      dtAccelerationTolerance{1e-1f};
 
     // Datei-Input/Output. inputFileName leer = Atome werden zufaellig
-    // erzeugt. outputEnabled=false schreibt nichts auf die Platte (Default);
-    // outputFrequency ist dann der Abstand zwischen zwei Snapshots.
+    // erzeugt. Der Build legt eine Standardkonfiguration im Build-Ordner ab
+    // und reicht deren absoluten Pfad ueber DEFAULT_INPUT_FILE herein.
+#ifdef DEFAULT_INPUT_FILE
+    std::string             inputFileName{DEFAULT_INPUT_FILE};
+#else
     std::string             inputFileName{};
+#endif
     std::string             outputDir{"~/"};
+
+    // outputEnabled=false schreibt nichts auf die Platte (Default);
+    // outputFrequency ist dann der Abstand zwischen zwei Snapshots.
     std::atomic<bool>       outputEnabled{false};
     std::atomic<uint32_t>   outputFrequency{100};
 };

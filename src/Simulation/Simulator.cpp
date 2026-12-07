@@ -440,6 +440,12 @@ bool Simulator::initialise()
 
     // Der Startzustand legt die Box fest; die lokalen Parameter muessen
     // deshalb erst danach geladen werden.
+    return initialiseFromAtoms();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool Simulator::initialiseFromAtoms()
+{
     mTheta = mParameter->theta.load(std::memory_order_relaxed);
     mBox   = mParameter->box.load(std::memory_order_relaxed);
     mDt    = mParameter->dt.load(std::memory_order_relaxed);
@@ -454,9 +460,9 @@ bool Simulator::initialise()
         releaseBuffers();
     }
 
-    start = std::chrono::steady_clock::now();
+    auto start = std::chrono::steady_clock::now();
     if (!buildBuffers()) return false;
-    end = std::chrono::steady_clock::now();
+    auto end = std::chrono::steady_clock::now();
     printf("buildBuffers():          %lfms\n", std::chrono::duration<double, std::milli>(end - start).count());
 
     // Erster Build direkt aus den Host-Atomen. Das Ergebnis landet in
@@ -498,6 +504,120 @@ bool Simulator::initialise()
 }
 //----------------------------------------------------------------------------------------------------------------------
 
+bool Simulator::loadFromFile(const std::string& path)
+{
+    if (mInputOutput == nullptr || mParameter == nullptr)
+    {
+        return false;
+    }
+
+    // Zuerst vollstaendig lesen. Bei einem Fehler bleibt der bisherige
+    // Zustand samt Puffern unveraendert.
+    CpuAtoms     atoms;
+    Math::vec3   box;
+
+    if (!mInputOutput->readAtoms(path, atoms, box))
+    {
+        return false;
+    }
+
+    mParameter->isOutPutReady.store(false, std::memory_order_release);
+    mParameter->isInitzialsed.store(false, std::memory_order_release);
+
+    mCpuAtoms = std::move(atoms);
+    mParameter->inputFileName = path;
+    mParameter->nAtoms.store(uint32_t(mCpuAtoms.size()), std::memory_order_relaxed);
+    mParameter->box.store(box, std::memory_order_relaxed);
+
+    if (!initialiseFromAtoms())
+    {
+        return false;
+    }
+
+    // Beim naechsten Start mit dem geladenen Zustand beginnen, nicht mit der
+    // adaptierten Schrittweite der vorherigen Konfiguration.
+    mAdaptiveDtInitialised = false;
+
+    mParameter->isInitzialsed.store(true, std::memory_order_release);
+    mInputOutput->updateInstances(mGpuAtoms, mGpuInstances, mTreeBuilder->atomCount(), mBox);
+
+    return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool Simulator::captureAtoms(CpuAtoms& atoms)
+{
+    if (mTreeBuilder == nullptr || mEngine == nullptr)
+    {
+        return false;
+    }
+
+    const uint32_t atomCount = mTreeBuilder->atomCount();
+
+    if (atomCount == 0u || mGpuAtoms.buffer == VK_NULL_HANDLE)
+    {
+        return false;
+    }
+
+    if (mGpuCapture.size() != atomCount && !mGpuCapture.allocate(atomCount))
+    {
+        return false;
+    }
+
+    // mGpuAtoms ist nach step() der aktuelle Zustand. Der Readback laeuft auf
+    // dem Simulator-Thread, weil er dieselbe Compute-Queue benutzt wie die
+    // Passes.
+    if (!mEngine->bufferFactory()->copyBuffer
+    (
+        mGpuAtoms.buffer,
+        mGpuCapture.buffer(),
+        mGpuCapture.bytes(),
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_ACCESS_SHADER_WRITE_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT,
+        VK_ACCESS_HOST_READ_BIT,
+        mEngine->computeQueue(),
+        mEngine->computeQueueFamilyIndex()
+    ))
+    {
+        return false;
+    }
+
+    atoms.assign(mGpuCapture.data(), mGpuCapture.data() + atomCount);
+
+    return true;
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+bool Simulator::saveToFile(const std::string& path)
+{
+    if (mInputOutput == nullptr || mParameter == nullptr)
+    {
+        return false;
+    }
+
+    // Speichern nur bei gestoppter Simulation (das Menue ist dann freigegeben).
+    if (mParameter->isRunning.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+
+    if (!mParameter->isInitzialsed.load(std::memory_order_acquire))
+    {
+        return false;
+    }
+
+    CpuAtoms atoms;
+
+    if (!captureAtoms(atoms))
+    {
+        return false;
+    }
+
+    return mInputOutput->saveAtoms(path, atoms, mBox);
+}
+//----------------------------------------------------------------------------------------------------------------------
+
 void Simulator::writeSnapshotIfDue(uint32_t step)
 {
     if (mInputOutput == nullptr || mParameter == nullptr)
@@ -526,38 +646,16 @@ void Simulator::writeSnapshotIfDue(uint32_t step)
         return;
     }
 
-    const uint32_t atomCount = mTreeBuilder->atomCount();
-
-    if (atomCount == 0u)
-    {
-        return;
-    }
-
-    if (mGpuCapture.size() != atomCount && !mGpuCapture.allocate(atomCount))
-    {
-        return;
-    }
-
     // mGpuAtoms ist nach step() der aktuelle Zustand. Der Readback laeuft auf
     // dem Simulator-Thread, weil er dieselbe Compute-Queue benutzt wie die
     // Passes; die Textausgabe selbst macht danach der I/O-Thread.
-    if (!mEngine->bufferFactory()->copyBuffer
-    (
-        mGpuAtoms.buffer,
-        mGpuCapture.buffer(),
-        mGpuCapture.bytes(),
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-        VK_ACCESS_SHADER_WRITE_BIT,
-        VK_PIPELINE_STAGE_HOST_BIT,
-        VK_ACCESS_HOST_READ_BIT,
-        mEngine->computeQueue(),
-        mEngine->computeQueueFamilyIndex()
-    ))
+    CpuAtoms snapshot;
+
+    if (!captureAtoms(snapshot))
     {
         return;
     }
 
-    CpuAtoms snapshot(mGpuCapture.data(), mGpuCapture.data() + atomCount);
     mInputOutput->writeSnapshot(step, std::move(snapshot), mBox);
 }
 //----------------------------------------------------------------------------------------------------------------------

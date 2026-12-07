@@ -12,12 +12,14 @@
 #include "Simulation/Simulator.h"
 #include "Simulation/Structures.h"
 
+#include <QMessageBox>
 #include <QVulkanFunctions>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <stdexcept>
+#include <string>
 #include <vulkan/vulkan_core.h>
 
 
@@ -116,6 +118,22 @@ MainApp::MainApp(QObject* parent) : QObject(parent)
         &Gui::MainWindow::simulationToggled,
         this,
         &MainApp::onSimulationToggled
+    );
+
+    connect
+    (
+        mWindow.get(),
+        &Gui::MainWindow::openConfigurationRequested,
+        this,
+        &MainApp::onOpenConfiguration
+    );
+
+    connect
+    (
+        mWindow.get(),
+        &Gui::MainWindow::saveConfigurationRequested,
+        this,
+        &MainApp::onSaveConfiguration
     );
 
     // Die Simulation initialisiert im Worker. Sobald die Instanzdaten
@@ -332,6 +350,72 @@ void MainApp::onSimulationToggled(bool running)
         // noch umschalten. Danach ist kein Polling mehr noetig.
         updateActiveScene();
         mSceneTimer.stop();
+    }
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void MainApp::onOpenConfiguration(const QString& path)
+{
+    if (mSimulation == nullptr || mWindow == nullptr)
+    {
+        return;
+    }
+
+    // Die Menueaktion ist waehrend des Laufs gesperrt; stop() ist trotzdem
+    // idempotent und stellt sicher, dass kein Worker mehr auf den Puffern
+    // arbeitet, die loadFromFile() ersetzt.
+    mSimulation->stop();
+    mSceneTimer.stop();
+
+    if (!mSimulation->loadFromFile(path.toStdString()))
+    {
+        QMessageBox::warning
+        (
+            mWindow.get(),
+            "Open configuration",
+            QString("Could not read the configuration:\n%1").arg(path)
+        );
+        return;
+    }
+
+    auto& simulation = mWindow->guiParameter()->simulationParam;
+
+    const uint32_t nAtoms = simulation.nAtoms.load(std::memory_order_relaxed);
+
+    // Die geladene Datei kann eine andere Atomzahl haben als die Szene.
+    if (!resizeSimulationInstances(nAtoms))
+    {
+        QMessageBox::warning
+        (
+            mWindow.get(),
+            "Open configuration",
+            "Could not resize the render buffer for the loaded atom count."
+        );
+        return;
+    }
+
+    // loadFromFile() hat den Zustand bereits veroeffentlicht; hier nur noch in
+    // die Szene uebernehmen und sofort anzeigen.
+    updateActiveScene();
+}
+//----------------------------------------------------------------------------------------------------------------------
+
+void MainApp::onSaveConfiguration(const QString& path)
+{
+    if (mSimulation == nullptr || mWindow == nullptr)
+    {
+        return;
+    }
+
+    if (!mSimulation->saveToFile(path.toStdString()))
+    {
+        QMessageBox::warning
+        (
+            mWindow.get(),
+            "Save configuration",
+            QString("Could not write the configuration:\n%1\n\n"
+                    "Start the simulation once so there is a state to save.").arg(path)
+        );
     }
 }
 //----------------------------------------------------------------------------------------------------------------------

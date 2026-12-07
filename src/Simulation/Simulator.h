@@ -7,6 +7,7 @@
 #include "Gpu/GpuArray.hpp"
 
 #include <memory>
+#include <string>
 #include <thread>
 #include <vulkan/vulkan_core.h>
 
@@ -77,6 +78,17 @@ class Simulator
         bool swapInstances(Buffer& buffer);
         //--------------------------------------------------------------------------------------------------------------
 
+        // Laedt eine xyz-Datei, baut Puffer und Baum neu und veroeffentlicht
+        // den Zustand fuer die Szene. Nur bei gestoppter Simulation aufrufen;
+        // bei einem Lesefehler bleibt der bisherige Zustand erhalten.
+        bool loadFromFile(const std::string& path);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Schreibt den zuletzt berechneten Atomzustand im Snapshot-Format.
+        // Nur bei gestoppter Simulation aufrufen.
+        bool saveToFile(const std::string& path);
+        //--------------------------------------------------------------------------------------------------------------
+
     private:
 
         bool buildBuffers();
@@ -85,6 +97,8 @@ class Simulator
 
         void run();
         bool initialise();
+        bool initialiseFromAtoms();
+        bool captureAtoms(CpuAtoms& atoms);
 
         void writeSnapshotIfDue(uint32_t step);
         void wrapPositions();

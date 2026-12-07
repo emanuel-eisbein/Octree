@@ -64,6 +64,12 @@ class MainApp: public QObject
         void onSimulationToggled(bool running);
         //-------------------------------------------------------------------------------------------------------------- 
 
+        // Datei-Menue: Konfiguration laden bzw. den letzten Zustand speichern.
+        // Beide Slots laufen nur bei gestoppter Simulation.
+        void onOpenConfiguration(const QString& path);
+        void onSaveConfiguration(const QString& path);
+        //--------------------------------------------------------------------------------------------------------------
+
         // Wird vom VulkanWindow gemeldet, bevor Engine und Device zerstoert
         // werden. Gibt Simulator und Szenen frei, solange die GPU-Handles
         // noch gueltig sind.

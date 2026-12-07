@@ -47,6 +47,10 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     {
         auto& param = mGuiParameter->simulationParam;
         param.nAtoms.store(unsigned(value), std::memory_order_relaxed);
+
+        // Eine geladene Datei wuerde Atomzahl/Verteilung beim naechsten Start
+        // ueberschreiben. Ab hier wieder zufaellig erzeugen.
+        param.inputFileName.clear();
         param.isInitzialsed.store(false, std::memory_order_release);
     });
 
@@ -54,6 +58,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     {
         auto& param = mGuiParameter->simulationParam;
         param.freelength.store(float(value), std::memory_order_relaxed);
+        param.inputFileName.clear();
         param.isInitzialsed.store(false, std::memory_order_release);
     });
 
@@ -221,6 +226,7 @@ MainControlPanel::MainControlPanel(GuiParameter* gui, QWidget* parent) : QWidget
     {
         auto& param = mGuiParameter->simulationParam;
         param.angularMomentum.store(value, std::memory_order_relaxed);
+        param.inputFileName.clear();
         param.isInitzialsed.store(false, std::memory_order_release);
     });
 

@@ -76,6 +76,17 @@ class InputOutputManager
         bool readAtoms(CpuAtoms& atoms, Math::vec3& box);
         //--------------------------------------------------------------------------------------------------------------
 
+        // Liest eine explizit angegebene xyz-Datei (Open-Menue). Format wie
+        // die Ausgabe: Atomzahl, "Box: bx by bz", danach pro Atom
+        // "Xx px py pz vx vy vz". atoms bleibt bei einem Fehler unveraendert.
+        bool readAtoms(const std::string& path, CpuAtoms& atoms, Math::vec3& box);
+        //--------------------------------------------------------------------------------------------------------------
+
+        // Schreibt einen Atomzustand im selben Format wie die Snapshots
+        // (Save-Menue). Erzeugt fehlende Verzeichnisse.
+        bool saveAtoms(const std::string& path, const CpuAtoms& atoms, const Math::vec3& box) const;
+        //--------------------------------------------------------------------------------------------------------------
+
         // Erzeugt eine zufaellige Startverteilung in atoms und legt die daraus
         // resultierende Box in Parameter::box ab. Wird nur benutzt, wenn keine
         // Eingabedatei geladen wurde.

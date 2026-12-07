@@ -3,6 +3,7 @@
 #include "Gui/GuiParameter.h"
 #include "Gui/MainControlPanel.h"
 #include <QMainWindow>
+#include <QString>
 
 #include <vector>
 
@@ -49,6 +50,12 @@ class MainWindow : public QMainWindow
         void shereScaleChanged();
         //--------------------------------------------------------------------------------------------------------------
 
+        // Datei-Menue. MainApp liest bzw. schreibt die Konfiguration; das
+        // Fenster kuemmert sich nur um Dialog und Menuezustand.
+        void openConfigurationRequested(const QString& path);
+        void saveConfigurationRequested(const QString& path);
+        //--------------------------------------------------------------------------------------------------------------
+
         // Wird vom VulkanWindow ueber GpuView weitergereicht, sobald Device
         // und Engine bereit sind.
         void vulkanIsReady(Gpu::VulkanEngine* engine);
@@ -73,6 +80,8 @@ class MainWindow : public QMainWindow
         SidePanels mSidePanels;
         GuiParameter mGui{};
         bool       mSidePanelVisable{true};
+        QAction*   mOpenAction{nullptr};
+        QAction*   mSaveAction{nullptr};
         //--------------------------------------------------------------------------------------------------------------
 };
 //----------------------------------------------------------------------------------------------------------------------

@@ -8,6 +8,8 @@
 #include <QMenuBar>
 #include <QApplication>
 #include <QActionGroup>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QWindowStateChangeEvent>
 #include <QWindow>
 #include <qnamespace.h>
@@ -106,6 +108,62 @@ void MainWindow::buildMenue()
 {
 
     auto* fileMenu = menuBar()->addMenu("&File");
+
+    mOpenAction = fileMenu->addAction("&Open...");
+    mOpenAction->setShortcut(QKeySequence::Open);
+
+    connect(mOpenAction, &QAction::triggered, this, [this]()
+    {
+        const QString path = QFileDialog::getOpenFileName
+        (
+            this,
+            "Open configuration",
+            QString(),
+            "XYZ files (*.xyz);;All files (*)"
+        );
+
+        if (!path.isEmpty())
+        {
+            emit openConfigurationRequested(path);
+        }
+    });
+
+    mSaveAction = fileMenu->addAction("&Save...");
+    mSaveAction->setShortcut(QKeySequence::Save);
+
+    connect(mSaveAction, &QAction::triggered, this, [this]()
+    {
+        QString path = QFileDialog::getSaveFileName
+        (
+            this,
+            "Save configuration",
+            "configuration.xyz",
+            "XYZ files (*.xyz);;All files (*)"
+        );
+
+        if (path.isEmpty())
+        {
+            return;
+        }
+
+        if (QFileInfo(path).suffix().isEmpty())
+        {
+            path += ".xyz";
+        }
+
+        emit saveConfigurationRequested(path);
+    });
+
+    // Beide Dateiaktionen greifen auf den Simulatorzustand zu und sind
+    // deshalb nur bei gestoppter Simulation erlaubt.
+    connect(this, &MainWindow::simulationToggled, this, [this](bool running)
+    {
+        if (mOpenAction != nullptr) mOpenAction->setEnabled(!running);
+        if (mSaveAction != nullptr) mSaveAction->setEnabled(!running);
+    });
+
+    fileMenu->addSeparator();
+
     auto* quitAction = fileMenu->addAction("&Quit");
     quitAction->setShortcut(QKeySequence::Quit);
     connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);

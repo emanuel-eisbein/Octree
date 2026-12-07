@@ -247,6 +247,33 @@ endforeach()
 add_custom_target(copy_resources ALL DEPENDS ${RESOURCE_OUTPUTS})
 add_dependencies(${PROJECT_NAME} copy_resources)
 
+# --- Standard-Atomkonfiguration ---------------------------------------------
+# Eine gleichverteilte Startkonfiguration (100096 Atome, mittlerer Abstand
+# 100) wird im Build-Ordner erzeugt. Der absolute Pfad wird einkompiliert,
+# damit die Simulation unabhaengig vom Arbeitsverzeichnis startet.
+set(DEFAULT_XYZ          "${CMAKE_CURRENT_BINARY_DIR}/default.xyz")
+set(DEFAULT_XYZ_SCRIPT   "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_default_atoms.py")
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+
+if(Python3_Interpreter_FOUND)
+    add_custom_command(
+        OUTPUT "${DEFAULT_XYZ}"
+        COMMAND "${Python3_EXECUTABLE}" "${DEFAULT_XYZ_SCRIPT}" "${DEFAULT_XYZ}"
+        DEPENDS "${DEFAULT_XYZ_SCRIPT}"
+        COMMENT "Generating default atom configuration"
+        VERBATIM
+    )
+
+    add_custom_target(default_atoms ALL DEPENDS "${DEFAULT_XYZ}")
+    add_dependencies(${PROJECT_NAME} default_atoms)
+else()
+    message(WARNING
+        "Python3 not found: ${DEFAULT_XYZ} must be created manually for the "
+        "default simulation configuration."
+    )
+endif()
+
 ########################################################################################################################
 
 # Metal backen #########################################################################################################
@@ -265,6 +292,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 # compile
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     $<$<CONFIG:Debug>:DEBUG>
+    DEFAULT_INPUT_FILE="${DEFAULT_XYZ}"
 )
 
 # linking
