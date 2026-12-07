@@ -8,8 +8,10 @@
 #include <QMenuBar>
 #include <QApplication>
 #include <QActionGroup>
+#include <QAction>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QKeySequence>
 #include <QWindowStateChangeEvent>
 #include <QWindow>
 #include <qnamespace.h>

@@ -41,7 +41,7 @@ into a GPU compute playground. The German companion documents live in
 | GLM | header-only matrix/vector maths |
 | stb_image | header-only image loader (`stb/stb_image.h`) |
 | GLSL compiler | `glslc` (preferred) or `glslangValidator` |
-| OpenMP | used by the CPU reference simulator |
+| OpenMP | optional; currently not used by any source file |
 
 On Debian/Ubuntu the packages are roughly:
 
@@ -64,6 +64,31 @@ cmake --build build -j
 Shaders are compiled to `build/shaders/*.spv` and loaded relative to the
 executable, so keep the `shaders/` folder next to the binary. The build also
 copies `src/resources/` to `build/resources/`.
+
+### Windows
+
+A ready-to-run Windows package is built by GitHub Actions on every push
+(`.github/workflows/build.yml`). Open the **Actions** tab, select a run and
+download the `VulkanQt-windows-x64` artifact; it contains `VulkanQt.exe`,
+the Qt and Vulkan DLLs, the shaders and `default.xyz`. The target machine only
+needs Windows 10/11 x64 and a Vulkan-capable graphics driver.
+
+For a local Windows build use the *x64 Native Tools Command Prompt for VS 2022*
+and Ninja (single-config, so the executable sits next to `shaders/`):
+
+```bat
+cmake -S . -B build-win -G Ninja ^
+  -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_PREFIX_PATH=C:/Qt/6.8.0/msvc2022_64
+cmake --build build-win
+```
+
+Qt 6 for MSVC 2022, the Vulkan SDK, GLM and stb_image must be installed; the
+Vulkan SDK has to be in `PATH` so that `glslc` is found. The application is
+linked as a GUI application, so no console window appears. Pass
+`-DVULKANQT_CONSOLE=ON` to keep the console with the timing and validation
+output. `default.xyz` is generated in the build directory and is loaded from
+next to the executable at runtime.
 
 ## Run
 

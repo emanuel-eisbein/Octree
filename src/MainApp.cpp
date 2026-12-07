@@ -13,6 +13,8 @@
 #include "Simulation/Structures.h"
 
 #include <QMessageBox>
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QVulkanFunctions>
 
 #include <algorithm>
@@ -85,6 +87,18 @@ MainApp::MainApp(QObject* parent) : QObject(parent)
     }
     
     mWindow = std::make_unique<Gui::MainWindow>(&mInstance);
+
+    // Ein ausgeliefertes Paket legt default.xyz neben die Binary. Der
+    // einkompilierte DEFAULT_INPUT_FILE zeigt auf den Build-Ordner und ist nur
+    // auf dem Build-Rechner gueltig, deshalb hat die Datei neben der Binary
+    // Vorrang. Fehlt sie, bleibt der Build-Pfad als Entwicklungs-Fallback.
+    const QString localDefault =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/default.xyz");
+
+    if (QFileInfo::exists(localDefault))
+    {
+        mWindow->guiParameter()->simulationParam.inputFileName = localDefault.toStdString();
+    }
 
     mVulkanWindow = (mWindow->gpuView() != nullptr) ? mWindow->gpuView()->vulkanWindow() : nullptr;
 

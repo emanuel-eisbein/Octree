@@ -266,7 +266,9 @@ void VulkanWindow::wheelEvent(QWheelEvent* event)
 {
     const float delta = -event->angleDelta().y() * M_PI * 0.01 / 120;
 
-    mFovy = std::clamp(mFovy + mFovy * delta, 0.001f, M_PIf -0.01f);
+    // float(M_PI) statt M_PIf: Letzteres ist eine GCC-Erweiterung und unter
+    // MSVC nicht definiert.
+    mFovy = std::clamp(mFovy + mFovy * delta, 0.001f, float(M_PI) - 0.01f);
 
     updatePerspective(mScene);
 

@@ -94,7 +94,12 @@ find_package(Qt6 REQUIRED COMPONENTS
     Gui
 )
 
-find_package(OpenMP REQUIRED)
+# OpenMP wird derzeit in keinem Quelltext benutzt und ist unter MSVC nur
+# eingeschraenkt verfuegbar. Nur dort suchen, wo es ohnehin vorhanden ist;
+# so haengt der Windows-Build nicht von OpenMP ab.
+if(NOT WIN32)
+    find_package(OpenMP REQUIRED)
+endif()
 
 # --- Vulkan-Backend ---------------------------------------------------------
 # Qt bringt keinen eigenen Vulkan-Loader mit. Der System-Loader (libvulkan.so
@@ -293,13 +298,45 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     $<$<CONFIG:Debug>:DEBUG>
     DEFAULT_INPUT_FILE="${DEFAULT_XYZ}"
+    # M_PI, M_PI_4 & Co. sind unter MSVC nur mit diesem Schalter sichtbar.
+    $<$<CXX_COMPILER_ID:MSVC>:_USE_MATH_DEFINES>
+    $<$<CXX_COMPILER_ID:MSVC>:NOMINMAX>
+    $<$<CXX_COMPILER_ID:MSVC>:WIN32_LEAN_AND_MEAN>
+)
+
+# Die Quelltexte sind UTF-8 (Umlaute in Kommentaren). Ohne diesen Schalter
+# interpretiert MSVC sie in der System-Codepage und warnt bei jedem Vorkommen.
+target_compile_options(${PROJECT_NAME} PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/utf-8>
 )
 
 # linking
+set(PLATFORM_LIBS "")
+
+if(NOT WIN32)
+    # libatomic gibt es nur mit GCC/Clang; MSVC bringt die Atomics selbst mit.
+    list(APPEND PLATFORM_LIBS OpenMP::OpenMP_CXX atomic)
+endif()
+
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Widgets
     Qt6::Gui
     Vulkan::Vulkan
-    atomic
-    OpenMP::OpenMP_CXX
+    ${PLATFORM_LIBS}
 )
+
+# Unter Windows standardmaessig als GUI-Anwendung linken, damit beim Start kein
+# Konsolenfenster erscheint. Fuer Diagnoseausgaben (Timing, Validierung) laesst
+# sich das per -DVULKANQT_CONSOLE=ON abschalten.
+option(VULKANQT_CONSOLE "Keep the console window on Windows" OFF)
+
+if(WIN32 AND NOT VULKANQT_CONSOLE)
+    set_target_properties(${PROJECT_NAME} PROPERTIES WIN32_EXECUTABLE TRUE)
+
+    # Qt bildet unter Windows WinMain auf main() ab. Je nach Qt-Version wird
+    # das Entrypoint-Objekt bereits ueber Qt6::Core eingebunden; der
+    # TARGET-Check haelt den Build auch mit Paketen ohne diesen Namen stabil.
+    if(TARGET Qt6::EntryPointPrivate)
+        target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::EntryPointPrivate)
+    endif()
+endif()
